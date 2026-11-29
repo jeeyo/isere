@@ -10,7 +10,7 @@ isere_import.cmake    finds isère and the board's toolchain; keep it identical 
 isere.json            the app's name, description, version and env
 app/index.js          the handler: every request that isn't a file in app/
 app/*.js              other modules index.js imports, by file name
-app/<anything else>   served as it is at its path, and readable with isere.asset()
+app/<anything else>   served as it is at its path (an index.html at its directory too), and readable with isere.asset()
 isere/                isère (submodule); its examples/jwks is a larger example (JWT verification)
 ```
 
@@ -53,7 +53,7 @@ There is no routing table. What a file does follows from where it is:
   }
   ```
 - **Other `*.js` files at the top** are modules, imported by file name (`./jwt.js`). They are not served. `.js` files in subdirectories are static files (for a browser).
-- **Every other file** is served as it is at its path (`app/logo.svg` at `/logo.svg`, `app/.well-known/jwks.json` at `/.well-known/jwks.json`) from flash, without touching JS, with a content type from its extension. Only `GET` and `HEAD`; other methods answer 405. Paths match exactly, without the query. The same file can be read from JS with `isere.asset()`; see [Data in flash](#data-in-flash-assets).
+- **Every other file** is served as it is at its path (`app/logo.svg` at `/logo.svg`, `app/.well-known/jwks.json` at `/.well-known/jwks.json`) from flash, without touching JS, with a content type from its extension (text as UTF-8). An `index.html` is served at its directory too: `app/index.html` at `/`, `app/docs/index.html` at `/docs/`, and then `index.js` never sees those paths. Only `GET` and `HEAD`; other methods answer 405. Paths match exactly, without the query. The same file can be read from JS with `isere.asset()`; see [Data in flash](#data-in-flash-assets).
 - **Names starting with `.`** are left out (`.gitignore`, `.DS_Store`), except `.well-known/`.
 - isère's own endpoints are always there: `GET /__version` (name and version from `isere.json`, build ID and engine) and `GET /__metrics` (see [Measuring](#measuring)). Don't use these paths.
 
