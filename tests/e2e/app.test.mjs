@@ -45,6 +45,17 @@ describe('app (warm engine)', () => {
     assert.equal((await request(server.url, '/?a=b')).status, 200);
   });
 
+  it('serves an index.html at its directory too, as UTF-8 HTML', async () => {
+    for (const path of ['/t_dir/', '/t_dir/index.html', '/t_dir/?a=b']) {
+      const res = await request(server.url, path);
+      assert.equal(res.status, 200, path);
+      assert.equal(res.headers['content-type'], 'text/html; charset=utf-8', path);
+      assert.equal(res.body, '<!doctype html>\n<p>isère index</p>\n', path);
+    }
+    // only the directory with its slash; without it, the path is index.js's (a 404 here)
+    assert.equal((await request(server.url, '/t_dir')).body, 'not found\n');
+  });
+
   it('reads an app asset in slices, without loading it whole', async () => {
     const res = await request(server.url, '/__test/asset');
     assert.equal(res.status, 200, res.body);

@@ -57,7 +57,7 @@ The same options apply to an app project that includes isère (see [`examples/he
 |---|---|
 | `smoke.test.mjs` | `/__version`, the JS handler, 404, sequential and keep-alive requests, malformed requests, clients disconnecting mid-request, HEAD |
 | `http.test.mjs` | in-place parsing (criterion 3): long header values, many headers, chunked bodies, 431/413 budgets, ambiguous framing (400), two requests in one segment, a request a few bytes at a time, memory proportional to the request |
-| `app.test.mjs` | files served as they are and everything else through index.js, modules and dotfiles not served, 405 for files, exact paths, files and built-ins never touching the engine, module state kept between requests, resident memory of index.js, a failing request freeing its memory |
+| `app.test.mjs` | files served as they are (index.html at its directory too, text as UTF-8) and everything else through index.js, modules and dotfiles not served, 405 for files, exact paths, files and built-ins never touching the engine, module state kept between requests, resident memory of index.js, a failing request freeing its memory |
 | `risky.test.mjs` | handlers that throw, never answer, loop, recurse without end, allocate a lot, return NUL bytes, bad headers or statuses, leave timers behind (after #33's findings) |
 | `metrics.test.mjs` | `Server-Timing`, `/__metrics`, NDJSON, and calibration within ±10% (criterion 6) |
 | `jwt.test.mjs` | JWT verification (criterion 2) against the server's own JWKS over loopback, an external JWKS over HTTP and over HTTPS: valid, bad signature, expired, malformed, unknown `kid`, rotation, cooldown, TTL, unreachable host, ≥1 KB tokens, RS256 and ES256 |

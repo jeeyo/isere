@@ -10,7 +10,9 @@
 #                        (/__version, /__metrics) goes to its default export's fetch()
 #   *.js (at the top)    modules index.js and each other import, by file name ("./jwt.js")
 #   everything else      static files, served as they are at their path (app/a/b.txt at
-#                        /a/b.txt, GET and HEAD only) and readable from JS with isere.asset()
+#                        /a/b.txt, GET and HEAD only) and readable from JS with isere.asset();
+#                        an index.html is also served at its directory (app/index.html at /,
+#                        app/docs/index.html at /docs/)
 # Names starting with "." are left out (.gitignore, .DS_Store, .claude/), except .well-known/.
 #
 # With several directories, later ones are laid over earlier ones: a file of the same name
@@ -43,10 +45,10 @@ endfunction()
 function(content_type name out_var)
   string(REGEX MATCH "\\.[^./]+$" ext "${name}")
   string(TOLOWER "${ext}" ext)
+  # (a CMake list splits at ;, so text types get their charset after the lookup)
   set(types
-    .html "text/html; charset=utf-8" .htm "text/html; charset=utf-8"
-    .txt "text/plain; charset=utf-8" .md "text/markdown; charset=utf-8"
-    .css "text/css; charset=utf-8" .js "text/javascript; charset=utf-8" .mjs "text/javascript; charset=utf-8"
+    .html text/html .htm text/html .txt text/plain .md text/markdown
+    .css text/css .js text/javascript .mjs text/javascript
     .json "application/json" .xml "application/xml" .webmanifest "application/manifest+json"
     .svg "image/svg+xml" .png "image/png" .jpg "image/jpeg" .jpeg "image/jpeg" .gif "image/gif"
     .webp "image/webp" .ico "image/x-icon" .wasm "application/wasm" .pdf "application/pdf"
@@ -58,6 +60,9 @@ function(content_type name out_var)
       math(EXPR i "${i} + 1")
       list(GET types ${i} type)
     endif()
+  endif()
+  if(type MATCHES "^text/")
+    string(APPEND type "; charset=utf-8")
   endif()
   set(${out_var} "${type}" PARENT_SCOPE)
 endfunction()
@@ -160,9 +165,11 @@ foreach(i RANGE ${last})
 endforeach()
 
 # each static file is stored once and listed twice: as an asset for isere.asset(), and as a
-# route that serves it; index.js comes last and takes every other path
+# route that serves it (an index.html as two: its own path and its directory's); index.js
+# comes last and takes every other path
 set(asset_entries "")
 set(route_entries "")
+set(num_routes 1)
 list(LENGTH file_names num_files)
 if(num_files GREATER 0)
   math(EXPR last "${num_files} - 1")
@@ -173,16 +180,23 @@ if(num_files GREATER 0)
     string(APPEND arrays "static const char __file_${i}[] = { ${bytes} };\n")
     content_type("${name}" type)
     c_string("${type}" type)
-    c_string("/${name}" url)
+    set(urls "/${name}")
+    if(name MATCHES "(^|/)index\\.html$")
+      string(REGEX REPLACE "index\\.html$" "" dir_url "/${name}")
+      list(APPEND urls "${dir_url}")
+    endif()
     c_string("${name}" name)
     string(APPEND asset_entries "  { ${name}, __file_${i}, ${bytes_LEN} },\n")
-    string(APPEND route_entries "  { \"GET\", ${url}, ISERE_ROUTE_STATIC, -1, ${type}, __file_${i}, ${bytes_LEN} },\n")
+    foreach(url IN LISTS urls)
+      c_string("${url}" url)
+      string(APPEND route_entries "  { \"GET\", ${url}, ISERE_ROUTE_STATIC, -1, ${type}, __file_${i}, ${bytes_LEN} },\n")
+      math(EXPR num_routes "${num_routes} + 1")
+    endforeach()
   endforeach()
 else()
   set(asset_entries "  { NULL, NULL, 0 },\n")
 endif()
 string(APPEND route_entries "  { \"*\", \"*\", ISERE_ROUTE_JS, ${index_module}, NULL, NULL, 0 },\n")
-math(EXPR num_routes "${num_files} + 1")
 
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/config.json.tmp" "${config}")
 c_bytes("${CMAKE_CURRENT_BINARY_DIR}/config.json.tmp" config_bytes)
