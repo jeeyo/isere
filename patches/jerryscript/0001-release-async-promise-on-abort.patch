@@ -1,0 +1,19 @@
+diff --git a/jerry-core/vm/opcodes.c b/jerry-core/vm/opcodes.c
+index 2bcf59f..9804cbd 100644
+--- a/jerry-core/vm/opcodes.c
++++ b/jerry-core/vm/opcodes.c
+@@ -770,6 +770,14 @@ opfunc_resume_executable_object (vm_executable_object_t *executable_object_p, /*
+ 
+     /* All resources are released. */
+     executable_object_p->extended_object.u.cls.u2.executable_obj_flags |= ECMA_EXECUTABLE_OBJECT_COMPLETED;
++
++    if (jcontext_has_pending_abort ())
++    {
++      /* An abort unwinds past VM_OC_ASYNC_EXIT, which would have taken over the
++       * reference to the iterator (an async function's promise) taken above. */
++      ecma_deref_if_object (executable_object_p->iterator);
++      executable_object_p->iterator = ECMA_VALUE_UNDEFINED;
++    }
+     return result;
+   }
+ 

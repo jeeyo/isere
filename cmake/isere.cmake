@@ -48,6 +48,33 @@ function(_isere_git_describe dir out)
   set(${out} "${id}" PARENT_SCOPE)
 endfunction()
 
+# Fixes isère carries for a third-party library until upstream has them: applies
+# patches/<name>/*.patch to its checkout at configure time. Applying is idempotent
+# (a patch already in place is skipped), so reconfiguring and fresh checkouts both work.
+function(_isere_apply_patches name dir)
+  file(GLOB patches "${ISERE_DIR}/patches/${name}/*.patch")
+  if(NOT patches)
+    return()
+  endif()
+  find_package(Git REQUIRED)
+  list(SORT patches)
+  foreach(patch IN LISTS patches)
+    execute_process(COMMAND ${GIT_EXECUTABLE} apply --reverse --check "${patch}"
+      WORKING_DIRECTORY "${dir}" RESULT_VARIABLE applied OUTPUT_QUIET ERROR_QUIET)
+    if(applied EQUAL 0)
+      continue()
+    endif()
+    execute_process(COMMAND ${GIT_EXECUTABLE} apply "${patch}"
+      WORKING_DIRECTORY "${dir}" RESULT_VARIABLE failed ERROR_VARIABLE err)
+    if(failed)
+      message(FATAL_ERROR "can't apply ${patch} to ${dir}:\n${err}"
+        "Is the ${name} submodule at the commit isère pins? git -C ${ISERE_DIR} submodule update ${dir}")
+    endif()
+    get_filename_component(patch_name "${patch}" NAME)
+    message(STATUS "isère: applied ${name}/${patch_name}")
+  endforeach()
+endfunction()
+
 # everything but main.c and the app: built once, linked into every app
 function(_isere_build_core)
   set(ROOT "${ISERE_DIR}")
@@ -179,6 +206,7 @@ function(_isere_build_core)
     if(NOT TARGET amalgam)
       add_custom_target(amalgam)
     endif()
+    _isere_apply_patches(jerryscript "${JERRYSCRIPT_DIR}")
     # not under <build>/isere: that is isère's own Linux executable
     add_subdirectory(${JERRYSCRIPT_DIR}/jerry-core ${CMAKE_BINARY_DIR}/isere_deps/jerry-core)
     add_subdirectory(${JERRYSCRIPT_DIR}/jerry-ext ${CMAKE_BINARY_DIR}/isere_deps/jerry-ext)

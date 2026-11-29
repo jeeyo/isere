@@ -59,13 +59,9 @@ describe('engine cleanup per request', () => {
   it('a handler that throws asynchronously', () => leavesNothing('/__test/throw-async', { status: 500 }));
   it('a handler that never answers (deadline)', () => leavesNothing('/__test/never', { status: 504, times: 6 }));
   it('a busy loop interrupted at the deadline', () => leavesNothing('/__test/busy-loop', { status: 504, times: 6 }));
-  // JerryScript keeps about 240 bytes of each async function it aborts mid-await, so
-  // enough of these run it out of heap (and the instance is replaced). Known; a fix in
-  // the JerryScript binding is still to come.
-  it('an endless await loop interrupted at the deadline', async (t) => {
-    if (server.version.runtime === 'jerryscript') t.todo('JerryScript leaks ~240 B per aborted async function');
-    await leavesNothing('/__test/await-loop', { status: 504, times: 6 });
-  });
+  // JerryScript used to keep the promise of an async function aborted after an await
+  // (patches/jerryscript/0001-release-async-promise-on-abort.patch)
+  it('an endless await loop interrupted at the deadline', () => leavesNothing('/__test/await-loop', { status: 504, times: 6 }));
   it('a fetch still in flight at the response', async () => {
     await leavesNothing(() => `/__test/fetch-pending?url=${encodeURIComponent(`${server.url}/__test/slow?ms=100`)}`, { times: 10 });
   });
