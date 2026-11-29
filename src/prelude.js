@@ -265,8 +265,8 @@
     spin: function (ms) { native.spin(Number(ms)); },
     // allocates and frees `bytes` through the engine's allocator
     alloc: function (bytes) { native.alloc(Number(bytes)); },
-    // a read-only data file listed under "assets" in routes.json, or null. It stays in
-    // flash: read(offset, length) copies just that slice into a Uint8Array, and
+    // a file of the app (anything but its .js modules and config.json, by its path in the
+    // app directory: "dict.bin", ".well-known/jwks.json"), or null. It stays in flash: read(offset, length) copies just that slice into a Uint8Array, and
     // text(offset, length) decodes it as UTF-8, so large tables need not live in the JS heap.
     asset: function (name) {
       name = String(name);
@@ -348,43 +348,68 @@
     modules[index] = ns;
   };
 
+  // calls a module's handler, in either style, and returns what it returned: a Response, a
+  // Lambda-style object or a string, or a promise of one (send() takes all of them)
+  function invoke(ns, request, method, path, query, flat, body) {
+    if (ns && ns['default'] && typeof ns['default'].fetch === 'function') {
+      return ns['default'].fetch(request, env, ctx);
+    }
+    if (ns && typeof ns.handler === 'function') {
+      var obj = {};
+      for (var j = 0; j + 1 < flat.length; j += 2) {
+        obj[flat[j]] = obj[flat[j]] === undefined ? flat[j + 1] : obj[flat[j]] + ', ' + flat[j + 1];
+      }
+      var parsed = body;
+      try {
+        var json = JSON.parse(body);
+        if (json !== null && typeof json === 'object') parsed = json;
+      } catch (e) {}
+      var event = { httpMethod: method, path: path, query: query, headers: obj, body: parsed, isBase64Encoded: false };
+      var context = {
+        functionName: 'handler', functionVersion: '1', memoryLimitInMB: 0,
+        callbackWaitsForEmptyEventLoop: false, env: env,
+      };
+      return new Promise(function (resolve, reject) {
+        var r = ns.handler(event, context, resolve);
+        if (r !== undefined && r !== null && typeof r.then === 'function') r.then(resolve, reject);
+        else if (r !== undefined) resolve(r);
+      });
+    }
+    throw new Error('module exports neither default.fetch nor handler');
+  }
+
+  // index.js is the app's one entry; it can hand a request on to another module, in
+  // either handler style: `import * as admin from './admin.js'` ... `return isere.call(admin, request)`
+  g.isere.call = function (ns, request) {
+    if (ns && ns['default'] && typeof ns['default'].fetch === 'function') {
+      return Promise.resolve(ns['default'].fetch(request, env, ctx));
+    }
+    var url = new URL(request.url);
+    return request.text().then(function (body) {
+      // the headers as they arrived, so Lambda-style handlers keep their case
+      var flat = request._flat;
+      if (!flat) {
+        flat = [];
+        request.headers.forEach(function (v, k) { flat.push(k, v); });
+      }
+      return invoke(ns, request, request.method, url.pathname, url.search.replace(/^\?/, ''), flat, body);
+    });
+  };
+
   g.__isere_dispatch = function (index, id, method, path, query, flat, body) {
     var ns = modules[index];
     var result;
     try {
-      if (ns && ns['default'] && typeof ns['default'].fetch === 'function') {
-        var headers = new Headers();
-        for (var i = 0; i + 1 < flat.length; i += 2) headers.append(flat[i], flat[i + 1]);
-        var host = headers.get('host') || 'localhost';
-        var request = new Request('http://' + host + path + (query ? '?' + query : ''), {
-          method: method,
-          headers: headers,
-          body: method === 'GET' || method === 'HEAD' ? null : body,
-        });
-        result = ns['default'].fetch(request, env, ctx);
-      } else if (ns && typeof ns.handler === 'function') {
-        var obj = {};
-        for (var j = 0; j + 1 < flat.length; j += 2) {
-          obj[flat[j]] = obj[flat[j]] === undefined ? flat[j + 1] : obj[flat[j]] + ', ' + flat[j + 1];
-        }
-        var parsed = body;
-        try {
-          var json = JSON.parse(body);
-          if (json !== null && typeof json === 'object') parsed = json;
-        } catch (e) {}
-        var event = { httpMethod: method, path: path, query: query, headers: obj, body: parsed, isBase64Encoded: false };
-        var context = {
-          functionName: 'handler', functionVersion: '1', memoryLimitInMB: 0,
-          callbackWaitsForEmptyEventLoop: false, env: env,
-        };
-        result = new Promise(function (resolve, reject) {
-          var r = ns.handler(event, context, resolve);
-          if (r !== undefined && r !== null && typeof r.then === 'function') r.then(resolve, reject);
-          else if (r !== undefined) resolve(r);
-        });
-      } else {
-        throw new Error('module exports neither default.fetch nor handler');
-      }
+      var headers = new Headers();
+      for (var i = 0; i + 1 < flat.length; i += 2) headers.append(flat[i], flat[i + 1]);
+      var host = headers.get('host') || 'localhost';
+      var request = new Request('http://' + host + path + (query ? '?' + query : ''), {
+        method: method,
+        headers: headers,
+        body: method === 'GET' || method === 'HEAD' ? null : body,
+      });
+      request._flat = flat;
+      result = invoke(ns, request, method, path, query, flat, body);
     } catch (e) {
       sendError(id, e);
       return;

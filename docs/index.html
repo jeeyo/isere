@@ -120,12 +120,12 @@
 <p>Serverless platforms let you deploy a function and forget about servers. isère brings that model to a microcontroller: a board on your desk, or a $5 chip in a device, serving functions over HTTP.</p>
 <ul>
   <li><strong>A function is a JavaScript module</strong> in the Cloudflare Workers style, so the same code runs on isère, on Workers, or in Node. QuickJS and JerryScript both run it.</li>
-  <li><strong>Many functions per board</strong>, each routed by method and path. Static files are served without touching JavaScript at all.</li>
+  <li><strong>One function per board</strong>, <code>index.js</code>, which sees every request and does its own routing. Other files in the app are served as they are, without touching JavaScript at all.</li>
   <li><strong>Functions don't hurt each other.</strong> One that throws, hangs, loops forever, recurses without end or runs the engine out of memory fails that one call with a 5xx.</li>
   <li><strong>The platform APIs functions expect</strong>: <code>Request</code>, <code>Response</code>, <code>Headers</code>, <code>URL</code>, <code>fetch</code> over HTTP and HTTPS, <code>crypto.subtle</code>, timers, and configuration through <code>env</code>.</li>
   <li><strong>Every call is measured</strong>: wall time, CPU time, bytes allocated, peak heap and the heap it left behind, in a <code>Server-Timing</code> header and at <code>/__metrics</code>.</li>
 </ul>
-<pre><code>// a function: a module in app/, routed in app/routes.json
+<pre><code>// app/index.js: every request that isn't a file in app/ comes here
 export default {
   async fetch(request, env) {
     return new Response('hello from isère\n')

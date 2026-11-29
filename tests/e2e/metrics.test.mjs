@@ -102,9 +102,9 @@ describe('metrics', () => {
     assert.ok(m.device.heap_size > 0);
   });
 
-  it('aggregates per endpoint: count, p50/p99 latency, mean CPU and allocation', async () => {
+  it('aggregates per route (index.js, and each static file): count, p50/p99 latency, mean CPU and allocation', async () => {
     for (let i = 0; i < 20; i++) await request(server.url, '/');
-    const r = route(await metrics(server.url), '/');
+    const r = route(await metrics(server.url), '*');
     assert.ok(r.count >= 20);
     assert.ok(r.p50_us > 0 && r.p99_us >= r.p50_us, `p50 ${r.p50_us} p99 ${r.p99_us}`);
     assert.ok(r.mean_cpu_us >= 0);

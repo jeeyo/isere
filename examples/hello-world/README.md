@@ -5,8 +5,8 @@ A starting point for your own [isère](https://github.com/jeeyo/isere) app: HTTP
 ```
 CMakeLists.txt        your project: includes isère, builds the app into firmware
 isere_import.cmake    finds isère and sets up the board's toolchain (copied from isère, keep it identical)
-app/routes.json       routes and config
-app/hello.js          GET / : one endpoint
+app/index.js          the handler: every request that isn't a file in app/
+app/config.json       config, the handler's env
 isere/                isère, as a git submodule
 ```
 
@@ -55,7 +55,7 @@ The board gets its address by DHCP over Ethernet and prints `isere: ip A.B.C.D` 
 
 ## Writing the app
 
-- `app/routes.json` maps methods and paths to JavaScript modules (or static files), and its `"config"` object reaches every handler as `env`.
+- `app/index.js` answers every request except isère's own `/__version` and `/__metrics` and the other files in `app/`, which are served as they are. It branches on the path itself. `app/config.json` reaches it as `env`.
 - Each `*.js` file in `app/` is a module. A handler exports a Workers-style `fetch(request, env)` or a Lambda-style `handler(event, context)`.
 - More directories can be added: `isere_add_app(hello_world APP_DIRS app more)`; later directories' config wins.
 

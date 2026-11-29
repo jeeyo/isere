@@ -5,10 +5,11 @@ JWT verification against a cached JWKS, as an [isère](https://github.com/jeeyo/
 ```
 CMakeLists.txt        includes isère, builds the app into firmware
 isere_import.cmake    finds isère and sets up the board's toolchain (copied from isère, keep it identical)
-app/routes.json       routes, and the JWKS settings as config
+app/index.js          the handler: sends /verify to verify.js, 404 for anything else
+app/config.json       the JWKS settings, the handler's env
 app/verify.js         GET /verify: checks Authorization: Bearer <jwt> against the JWKS, 200 with the claims or 401
 app/jwt.js            JWT parsing and RS256/ES256 verification with crypto.subtle, and the JWKS cache
-app/jwks.json         GET /.well-known/jwks.json: the board's own public keys, served from flash without JS
+app/.well-known/jwks.json  the board's own public keys, served from flash at /.well-known/jwks.json without JS
 ```
 
 | Config | Meaning | Default |
@@ -36,6 +37,6 @@ cmake --build build-k64f -j                                  # build-k64f/isere_
 
 In a repository of its own, add isère as the `isere/` submodule instead, as [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) does, and drop `-DISERE_PATH`.
 
-The keys in `app/jwks.json` are isère's demo keys; their private halves are in isère's `tests/e2e/keys/` for the tests and protect nothing. Put your own public keys there, or point `jwks_url` at your identity provider's JWKS.
+The keys in `app/.well-known/jwks.json` are isère's demo keys; their private halves are in isère's `tests/e2e/keys/` for the tests and protect nothing. Put your own public keys there, or point `jwks_url` at your identity provider's JWKS.
 
 On the FRDM-K64F an RS256 verification costs about 90 ms of CPU. `tests/e2e/jwt.test.mjs` in isère tests this app on Linux and on the board.

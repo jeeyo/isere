@@ -7,7 +7,7 @@ isère is a small serverless runtime for microcontrollers. You write HTTP endpoi
 The aim is to show that a microcontroller can host a small, real-world service: verifying JWTs against a cached JWKS, publishing its own keys, and reporting live CPU and memory figures for every request. It is a personal project, not a general-purpose platform.
 
 ```js
-// an endpoint: a module in app/, routed from app/routes.json
+// app/index.js: every request that isn't a file in app/ comes here
 export default {
   async fetch(request, env) {
     return new Response('hello from isère\n')
@@ -17,7 +17,7 @@ export default {
 
 ## Build your own app
 
-An app is a directory of JavaScript modules and a `routes.json`. Your project includes isère the way projects include the Raspberry Pi Pico SDK:
+An app is a directory: `index.js` handles every request, other files in it are served as they are, and an optional `config.json` reaches the handler as `env`. There is no routing table; `index.js` branches on the path itself. Your project includes isère the way projects include the Raspberry Pi Pico SDK:
 
 ```cmake
 cmake_minimum_required(VERSION 3.19)

@@ -48,7 +48,9 @@ void isere_metrics_deinit(void);
 int isere_metrics_enabled(void);
 
 // records a finished request against a route (or ISERE_METRICS_ROUTE_NONE)
-void isere_metrics_record(int route, int status, const isere_request_metrics_t *m);
+// path: the request's path, for the NDJSON line (index.js answers many paths)
+void isere_metrics_record(int route, int status, const char *path, size_t path_len,
+  const isere_request_metrics_t *m);
 
 // boot timing
 void isere_metrics_mark_boot(uint64_t boot_us);

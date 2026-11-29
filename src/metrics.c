@@ -192,7 +192,8 @@ static route_stats_t *__route(int route)
   return &__m.routes[route];
 }
 
-void isere_metrics_record(int route, int status, const isere_request_metrics_t *m)
+void isere_metrics_record(int route, int status, const char *path, size_t path_len,
+  const isere_request_metrics_t *m)
 {
   if (!__m.enabled) {
     return;
@@ -217,11 +218,22 @@ void isere_metrics_record(int route, int status, const isere_request_metrics_t *
   r->hist[__bucket(m->wall_us)]++;
 
   if (__m.ndjson) {
-    const char *path = (route >= 0 && (uint32_t)route < __m.num_routes) ? __m.paths[route] : "(unrouted)";
-    printf("{\"t\":\"req\",\"path\":\"%s\",\"status\":%d,\"wall_us\":%" PRIu64 ",\"cpu_us\":%" PRIu64
+    // the request's own path (JSON-escaped), or (unrouted) for what never reached a route
+    fputs("{\"t\":\"req\",\"path\":\"", stdout);
+    if (route < 0 || (uint32_t)route >= __m.num_routes || path_len == 0) {
+      fputs("(unrouted)", stdout);
+    } else {
+      for (size_t i = 0; i < path_len; i++) {
+        unsigned char c = (unsigned char)path[i];
+        if (c == '"' || c == '\\') printf("\\%c", c);
+        else if (c < 0x20) printf("\\u%04x", c);
+        else putchar(c);
+      }
+    }
+    printf("\",\"status\":%d,\"wall_us\":%" PRIu64 ",\"cpu_us\":%" PRIu64
       ",\"alloc\":%" PRIu64 ",\"peak\":%zu,\"net\":%" PRId64 ",\"conn_bytes\":%" PRIu32
       ",\"call_us\":%" PRIu32 "}\n",
-      path, status, m->wall_us, m->cpu_ns / 1000, m->mem.allocated, m->mem.peak_in_use, m->mem.net,
+      status, m->wall_us, m->cpu_ns / 1000, m->mem.allocated, m->mem.peak_in_use, m->mem.net,
       m->conn_bytes, m->phase_us[ISERE_PHASE_CALL]);
     fflush(stdout);
   }

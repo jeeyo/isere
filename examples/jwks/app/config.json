@@ -1,0 +1,5 @@
+{
+  "jwks_url": "http://127.0.0.1:8080/.well-known/jwks.json",
+  "jwks_ttl_ms": 300000,
+  "jwks_refetch_cooldown_ms": 10000
+}

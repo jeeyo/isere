@@ -250,7 +250,7 @@ function(isere_add_app tgt)
     message(FATAL_ERROR "isere_add_app(${tgt}): call isere_init() after project() first")
   endif()
   if(NOT ARG_APP_DIRS)
-    message(FATAL_ERROR "isere_add_app(${tgt}): give at least one APP_DIRS directory with a routes.json")
+    message(FATAL_ERROR "isere_add_app(${tgt}): give at least one APP_DIRS directory")
   endif()
 
   set(app_dirs)
@@ -259,15 +259,15 @@ function(isere_add_app tgt)
   list(APPEND app_depends ${prelude_parts})
   foreach(dir IN LISTS ARG_APP_DIRS)
     get_filename_component(dir "${dir}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-    if(NOT EXISTS "${dir}/routes.json")
-      message(FATAL_ERROR "isere_add_app(${tgt}): ${dir} has no routes.json")
+    if(NOT IS_DIRECTORY "${dir}")
+      message(FATAL_ERROR "isere_add_app(${tgt}): ${dir} is not a directory")
     endif()
     list(APPEND app_dirs "${dir}")
-    file(GLOB app_files CONFIGURE_DEPENDS "${dir}/*")
+    file(GLOB_RECURSE app_files CONFIGURE_DEPENDS LIST_DIRECTORIES false "${dir}/*")
     list(APPEND app_depends ${app_files})
   endforeach()
 
-  # the app: routes, modules, config and the prelude, regenerated when any of them change
+  # the app: modules, static files, config and the prelude, regenerated when any of them change
   set(gen "${CMAKE_CURRENT_BINARY_DIR}/isere_gen/${tgt}")
   string(REPLACE ";" "|" app_dirs_arg "${app_dirs}")
   add_custom_command(

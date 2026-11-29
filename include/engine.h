@@ -17,8 +17,8 @@ extern "C" {
 // ---------------------------------------------------------------------------
 // What httpd sees: src/engine.c, the same for both engines.
 //
-// Warm mode (the default) keeps one engine instance for the whole process: every
-// endpoint's module is evaluated once at boot and each request is a fresh call.
+// Warm mode (the default) keeps one engine instance for the whole process: index.js
+// and everything it imports is evaluated once at boot and each request is a fresh call.
 // Cold mode builds an instance for every request and frees it afterwards, which
 // is how isère used to work; it stays for comparison and to test cleanup.
 // ISERE_JS_MODE=cold|warm selects it on Linux.
@@ -31,7 +31,7 @@ void isere_engine_gc(void);
 // bytes the warm instance's engine holds on its heap (0 in cold mode)
 size_t isere_engine_heap_used(void);
 
-// starts handling a JS route; the engine queues a response and calls
+// starts handling a request for index.js; the engine queues a response and calls
 // isere_request_complete() later. Returns <0 if it could not start.
 int isere_engine_dispatch(isere_request_t *req);
 
@@ -43,7 +43,8 @@ typedef struct js_vm js_vm_t;
 // a stored reference to a JS function, owned by the binding
 typedef void *js_ref_t;
 
-// module: load only this app module (cold mode), or -1 for every routed module (warm)
+// module: load only this app module (cold mode), or -1 for every JS route's module (warm);
+// with no routing that is the same: index.js and what it imports
 js_vm_t *js_vm_new(int module, uint32_t phase_us[ISERE_PHASE_COUNT]);
 // returns the number of objects still alive when the runtime was freed (QuickJS)
 uint32_t js_vm_free(js_vm_t *vm);

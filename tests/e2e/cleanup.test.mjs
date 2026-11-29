@@ -60,7 +60,6 @@ describe('engine cleanup in cold mode', { skip: isRemote && 'needs ISERE_JS_MODE
   it('an unhandled rejection', () => leavesNothing('/__test/rejection-unhandled'));
   it('a handler that throws', () => leavesNothing('/__test/throw', { status: 500 }));
   it('a handler that throws asynchronously', () => leavesNothing('/__test/throw-async', { status: 500 }));
-  it('a module that fails while loading', () => leavesNothing('/__test/module-error', { status: 500 }));
   it('a handler that never answers (deadline)', () => leavesNothing('/__test/never', { status: 504, times: 2 }));
   it('a busy loop interrupted at the deadline', () => leavesNothing('/__test/busy-loop', { status: 504, times: 2 }));
   it('an endless await loop interrupted at the deadline', () => leavesNothing('/__test/await-loop', { status: 504, times: 2 }));

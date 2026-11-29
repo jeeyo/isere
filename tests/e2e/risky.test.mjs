@@ -29,11 +29,6 @@ describe('risky handlers', () => {
     await stillServing();
   });
 
-  it('a module that fails to load answers 500', async () => {
-    assert.equal((await request(server.url, '/__test/module-error')).status, 500);
-    await stillServing();
-  });
-
   it('a body with a NUL is sent whole, and nothing more', async () => {
     const res = await request(server.url, '/__test/nul-body');
     assert.equal(res.status, 200);
