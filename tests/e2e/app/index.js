@@ -31,6 +31,7 @@ import * as fetchPending from './t_fetch_pending.js'
 import * as cryptoTest from './t_crypto.js'
 import * as globals from './t_globals.js'
 import * as asset from './t_asset.js'
+import * as ws from './t_ws.js'
 
 // path -> [module, methods ('*' for any)]
 const endpoints = {
@@ -67,6 +68,7 @@ const endpoints = {
   '/__test/crypto': [cryptoTest, 'GET'],
   '/__test/globals': [globals, 'GET'],
   '/__test/asset': [asset, 'GET'],
+  '/__test/ws': [ws, 'GET'],
 }
 
 export default {

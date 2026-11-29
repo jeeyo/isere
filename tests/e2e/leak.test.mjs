@@ -17,6 +17,7 @@ import path from 'node:path';
 import { isRemote, startServer } from './lib/target.mjs';
 import { request } from './lib/http.mjs';
 import { sign } from './lib/jwt.mjs';
+import { open, connect } from './lib/ws.mjs';
 
 const SMALL = 20;
 const LARGE = 120;
@@ -43,7 +44,8 @@ function bytes(report, kind) {
 }
 
 // the JS handler, built-ins, 404, static files, JWT verification with its loopback
-// fetch, failures and requests that leave timers or promises behind
+// fetch, failures, requests that leave timers or promises behind, and WebSockets
+// closed cleanly or dropped
 function mix(i) {
   const token = sign();
   return [
@@ -59,7 +61,27 @@ function mix(i) {
     ['/__test/echo', { method: 'POST', body: 'x'.repeat(100 + i) }],
     ['/__calibrate/alloc'],
     ['/__test/crypto'],
-  ][i % 12];
+    ['ws:clean'],
+    ['ws:drop'],
+  ][i % 14];
+}
+
+// a socket session: messages both ways, then a closing handshake or a dropped connection
+async function socket(url, kind) {
+  if (kind === 'ws:drop') {
+    const c = await connect(url, '/__test/ws');
+    c.end();
+    await c.closed;
+    return;
+  }
+  const ws = await open(url, '/__test/ws?mode=greet');
+  await ws.next(30_000);
+  ws.send('text');
+  await ws.next(30_000);
+  ws.send(new Uint8Array(300));
+  await ws.next(30_000);
+  ws.close();
+  await ws.closedEvent;
 }
 
 async function run(requests) {
@@ -70,9 +92,13 @@ async function run(requests) {
   });
   for (let i = 0; i < requests; i++) {
     const [p, opts] = mix(i);
-    await request(server.url, p, { timeoutMs: 30_000, ...opts });
+    if (p.startsWith('ws:')) await socket(server.url, p);
+    else await request(server.url, p, { timeoutMs: 30_000, ...opts });
   }
+  // one socket still open at shutdown
+  const lingering = await open(server.url, '/__test/ws');
   const result = await server.stop();
+  lingering.close();
   const tail = (text) => text.split('\n').slice(-15).join('\n');
   assert.ok(!result.hung, `server did not shut down on SIGINT under valgrind\n--- stderr ---\n${tail(result.stderr)}\n--- valgrind ---\n${tail(readFileSync(logFile, 'utf8'))}`);
   assert.equal(result.code, 0, `exit code ${result.code}\n${result.stderr.slice(-2000)}`);

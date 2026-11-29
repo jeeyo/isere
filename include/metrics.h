@@ -71,6 +71,20 @@ typedef enum {
 } isere_conn_event_t;
 void isere_metrics_conn(isere_conn_event_t event);
 
+// WebSockets
+typedef enum {
+  ISERE_WS_OPENED = 0,
+  ISERE_WS_CLOSED,
+  ISERE_WS_REFUSED,         // an upgrade answered 503: no room for another socket
+  ISERE_WS_MESSAGE_IN,
+  ISERE_WS_MESSAGE_OUT,
+  ISERE_WS_EVENT_COUNT
+} isere_ws_event_t;
+// bytes: a message's payload length
+void isere_metrics_ws(isere_ws_event_t event, size_t bytes);
+// one call into JS for a socket event, and whether it ran past its deadline
+void isere_metrics_ws_handler(uint64_t cpu_ns, uint64_t wall_us, int timed_out);
+
 // JS engine health
 void isere_metrics_js_leftover_objects(uint32_t count);
 void isere_metrics_js_instance(int created);

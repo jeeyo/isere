@@ -246,7 +246,7 @@ int http_parse_response(const char *buf, size_t len, http_response_head_t *resp,
 }
 
 // comma-separated list in a span contains `token` (case-insensitive)
-static int __list_contains(const char *buf, http_span_t list, const char *token)
+int http_list_contains(const char *buf, http_span_t list, const char *token)
 {
   size_t i = 0;
   while (i < list.len) {
@@ -295,8 +295,8 @@ static int __framing(const char *buf, const http_header_t *headers, size_t num_h
       if (++transfer_encodings > 1) return HTTP_PARSE_ERROR;
       if (!http_span_equals(buf, h->value, "chunked")) return HTTP_PARSE_ERROR;
     } else if (http_span_equals(buf, h->name, "connection")) {
-      close |= __list_contains(buf, h->value, "close");
-      keep_alive |= __list_contains(buf, h->value, "keep-alive");
+      close |= http_list_contains(buf, h->value, "close");
+      keep_alive |= http_list_contains(buf, h->value, "keep-alive");
     }
   }
 

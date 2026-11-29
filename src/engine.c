@@ -8,12 +8,18 @@
 #include "mem.h"
 #include "platform.h"
 #include "fetch.h"
+#include "ws.h"
 
 // Every stretch of JS work for a request goes through __run(): it sets the
 // request as current (for CPU and allocation accounting, and so setTimeout and
 // fetch know who called them), runs the work, then drains the promise jobs it
 // queued. The job queue is therefore empty at the start of every stretch, and
 // every job that runs belongs to the request whose stretch it is.
+//
+// Every stretch also has a deadline, after which the bindings' interrupt
+// handlers stop the script: the request's own, or ISERE_HANDLER_TIMEOUT_MS from
+// the start of a stretch no request owns (a timer or fetch callback after its
+// request finished, a WebSocket event).
 
 #ifndef ISERE_HANDLER_TIMEOUT_MS
 #define ISERE_HANDLER_TIMEOUT_MS 5000
@@ -32,6 +38,8 @@ static struct {
   struct uv__queue timers;
   uint32_t next_timer_id;
   isere_request_t *current;
+  uint64_t deadline_us;   // of the running stretch; 0 when no JS is running
+  uint32_t generation;    // of the warm instance; sockets belong to one
   char *overrides;
   size_t overrides_len;
 } __e;
@@ -115,7 +123,7 @@ isere_request_t *isere_js_find_request(uint32_t id)
 
 int isere_js_should_interrupt(void)
 {
-  return __e.current != NULL && platform_now_us() >= __e.current->deadline_us;
+  return __e.deadline_us != 0 && platform_now_us() >= __e.deadline_us;
 }
 
 static void __drain(js_vm_t *vm)
@@ -127,12 +135,16 @@ static void __drain(js_vm_t *vm)
 
 typedef int (*__work_fn)(js_vm_t *vm, void *arg);
 
-static int __run(js_vm_t *vm, isere_request_t *req, __work_fn fn, void *arg)
+// m: where the stretch's CPU and allocations are counted (NULL: nowhere)
+static int __run_with(js_vm_t *vm, isere_request_t *req, isere_request_metrics_t *m, uint64_t deadline_us,
+  __work_fn fn, void *arg)
 {
   isere_request_t *prev = __e.current;
+  uint64_t prev_deadline = __e.deadline_us;
   __e.current = req;
-  if (req != NULL) {
-    isere_metrics_stretch_begin(&req->metrics);
+  __e.deadline_us = deadline_us;
+  if (m != NULL) {
+    isere_metrics_stretch_begin(m);
   }
   uint64_t start = platform_now_us();
 
@@ -141,12 +153,19 @@ static int __run(js_vm_t *vm, isere_request_t *req, __work_fn fn, void *arg)
   __drain(vm);
   js_vm_leave(vm);
 
-  if (req != NULL) {
-    req->metrics.phase_us[ISERE_PHASE_CALL] += (uint32_t)(platform_now_us() - start);
+  if (m != NULL) {
+    m->phase_us[ISERE_PHASE_CALL] += (uint32_t)(platform_now_us() - start);
     isere_metrics_stretch_end();
   }
   __e.current = prev;
+  __e.deadline_us = prev_deadline;
   return r;
+}
+
+static int __run(js_vm_t *vm, isere_request_t *req, __work_fn fn, void *arg)
+{
+  uint64_t deadline = req != NULL ? req->deadline_us : platform_now_us() + __e.timeout_ms * 1000;
+  return __run_with(vm, req, req != NULL ? &req->metrics : NULL, deadline, fn, arg);
 }
 
 static js_request_t *__state(isere_request_t *req)
@@ -292,6 +311,10 @@ static js_vm_t *__new_warm(void)
   if (vm != NULL) {
     isere_metrics_js_instance(1);
   }
+  // sockets of an earlier instance never reach this one
+  if (++__e.generation == 0) {
+    __e.generation = 1;
+  }
   return vm;
 }
 
@@ -306,9 +329,12 @@ static int __after_run(js_vm_t *vm)
   isere_metrics_js_restart();
 
   int warm = vm == __e.warm;
+  uint32_t generation = __e.generation;
   if (warm) {
     // new requests go to a fresh instance straight away
     __e.warm = __new_warm();
+    // its sockets lived in the dead instance's heap
+    isere_ws_close_owner(generation, WS_CLOSE_INTERNAL);
   }
   __clear_timers(vm, 0);
   isere_fetch_cancel_vm(vm);
@@ -413,6 +439,66 @@ void isere_engine_fetch_done(js_vm_t *vm, uint32_t request_id, js_ref_t fn, cons
   }
 }
 
+// ---------------------------------------------------------------------------
+// WebSockets
+
+uint32_t isere_engine_generation(void)
+{
+  return __e.generation;
+}
+
+typedef struct {
+  uint32_t id;
+  int type;
+  const uint8_t *data;
+  size_t len;
+  int code;
+} __ws_arg_t;
+
+static int __deliver_ws(js_vm_t *vm, void *arg)
+{
+  __ws_arg_t *a = (__ws_arg_t *)arg;
+  return js_vm_ws_event(vm, a->id, a->type, a->data, a->len, a->code);
+}
+
+static void __ws_event(uint32_t owner, __ws_arg_t *a)
+{
+  js_vm_t *vm = __e.warm;
+  if (vm == NULL || owner != __e.generation) {
+    // the instance that opened the socket is gone
+    return;
+  }
+  // a socket event is a stretch of its own: counted, and stopped at its deadline
+  isere_request_metrics_t m;
+  memset(&m, 0, sizeof(m));
+  uint64_t start = platform_now_us();
+  uint64_t deadline = start + __e.timeout_ms * 1000;
+  __run_with(vm, NULL, &m, deadline, __deliver_ws, a);
+  uint64_t now = platform_now_us();
+  int timed_out = now >= deadline;
+  isere_metrics_ws_handler(m.cpu_ns, now - start, timed_out);
+  if (__after_run(vm)) {
+    return;
+  }
+  if (timed_out && a->type != JS_WS_CLOSE) {
+    // a listener that runs away loses its socket, not the server
+    static const char reason[] = "handler timed out";
+    isere_ws_close(a->id, WS_CLOSE_INTERNAL, reason, sizeof(reason) - 1);
+  }
+}
+
+void isere_engine_ws_message(uint32_t owner, uint32_t id, int text, const uint8_t *data, size_t len)
+{
+  __ws_arg_t a = { id, text ? JS_WS_TEXT : JS_WS_BINARY, data, len, 0 };
+  __ws_event(owner, &a);
+}
+
+void isere_engine_ws_closed(uint32_t owner, uint32_t id, int code, const char *reason, size_t reason_len)
+{
+  __ws_arg_t a = { id, JS_WS_CLOSE, (const uint8_t *)(reason != NULL ? reason : ""), reason != NULL ? reason_len : 0, code };
+  __ws_event(owner, &a);
+}
+
 void isere_engine_gc(void)
 {
   if (__e.warm != NULL) {
@@ -453,6 +539,7 @@ int isere_engine_init(void)
   if (__e.warm == NULL) {
     return -1;
   }
+  __e.generation = 1;
   isere_metrics_js_instance(1);
   for (int i = 0; i < ISERE_PHASE_COUNT; i++) {
     isere_metrics_mark_phase_boot((isere_phase_t)i, phases[i]);
@@ -476,6 +563,10 @@ void isere_engine_deinit(void)
     }
     __finalize(st);
   }
+
+  // open sockets are told the server is going away; their engine won't hear back
+  isere_ws_close_owner(__e.generation, WS_CLOSE_GOING_AWAY);
+  __e.generation = 0;
 
   if (__e.warm != NULL) {
     __clear_timers(__e.warm, 0);
