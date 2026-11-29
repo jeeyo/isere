@@ -42,9 +42,7 @@ The same options apply to an app project that includes isère (see [`examples/he
 
 | Environment (Linux) | Meaning |
 |---|---|
-| `ISERE_CONFIG` | JSON merged over the app's `config` (passed to handlers as `env`), e.g. `{"jwks_url":"https://…"}` |
-| `ISERE_JS_MODE` | `warm` (default) or `cold` |
-| `ISERE_JS_BYTECODE=1` | QuickJS: compile once and load instances from bytecode |
+| `ISERE_CONFIG` | JSON merged over `env` from `isere.json`, e.g. `{"jwks_url":"https://…"}` |
 | `ISERE_JS_LAZY=0` | load all of the prelude up front |
 | `ISERE_HANDLER_TIMEOUT_MS` | handler deadline (default 5000) |
 | `ISERE_HEAD_BUDGET`, `ISERE_BODY_BUDGET` | per-connection budgets (default 8 KB and 16 KB) |
@@ -59,15 +57,15 @@ The same options apply to an app project that includes isère (see [`examples/he
 |---|---|
 | `smoke.test.mjs` | `/__version`, the JS handler, 404, sequential and keep-alive requests, malformed requests, clients disconnecting mid-request, HEAD |
 | `http.test.mjs` | in-place parsing (criterion 3): long header values, many headers, chunked bodies, 431/413 budgets, ambiguous framing (400), two requests in one segment, a request a few bytes at a time, memory proportional to the request |
-| `routing.test.mjs` | endpoints routed by method and path, 405, exact paths, warm module state, resident memory per endpoint, a failing endpoint freeing its memory, no engine instance for unknown routes (cold mode) |
+| `app.test.mjs` | files served as they are and everything else through index.js, modules and dotfiles not served, 405 for files, exact paths, files and built-ins never touching the engine, module state kept between requests, resident memory of index.js, a failing request freeing its memory |
 | `risky.test.mjs` | handlers that throw, never answer, loop, recurse without end, allocate a lot, return NUL bytes, bad headers or statuses, leave timers behind (after #33's findings) |
 | `metrics.test.mjs` | `Server-Timing`, `/__metrics`, NDJSON, and calibration within ±10% (criterion 6) |
 | `jwt.test.mjs` | JWT verification (criterion 2) against the server's own JWKS over loopback, an external JWKS over HTTP and over HTTPS: valid, bad signature, expired, malformed, unknown `kid`, rotation, cooldown, TTL, unreachable host, ≥1 KB tokens, RS256 and ES256 |
 | `loopback.test.mjs` | verifying through the server's own endpoint with the connection pool full (criterion 4) |
-| `cleanup.test.mjs` | one test per way a request can leave objects behind in a cold engine, plus a clean warm shutdown (criterion 10) |
+| `cleanup.test.mjs` | one test per way a request can leave something behind in the engine (the heaps must not grow with it), plus a clean shutdown (criterion 10) |
 | `load.test.mjs` | 1, 2 and 4 concurrent clients over a mix of endpoints, keep-alive and not |
 | `endurance.test.mjs` | 45,000 requests, past where JerryScript used to hang, with the heap ending where it started |
-| `leak.test.mjs` | valgrind in warm and cold mode: memory errors, and lost or retained memory that grows with the request count |
+| `leak.test.mjs` | valgrind: memory errors, and lost or retained memory that grows with the request count |
 
 Test-only endpoints live in `tests/e2e/app/`, which both loops build in. Tests that need the Linux build skip themselves on a board: environment variables, valgrind, server output.
 

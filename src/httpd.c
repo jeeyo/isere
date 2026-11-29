@@ -383,7 +383,7 @@ void isere_request_complete(isere_request_t *req)
     isere_response_simple(req, 500, "text/plain", msg, sizeof(msg) - 1);
   }
 
-  isere_metrics_record(req->route, req->status, &req->metrics);
+  isere_metrics_record(req->route, req->status, req->buf + req->head->path.off, req->head->path.len, &req->metrics);
   isere_metrics_mark_first_request();
 
   conn->state = CONN_WRITE;
@@ -437,23 +437,15 @@ static void __reject(httpd_conn_t *conn, int status)
   isere_request_complete(&conn->req);
 }
 
-static int __method_matches(const char *route_method, int is_head, const char *buf, http_span_t method)
-{
-  if (route_method[0] == '*' && route_method[1] == '\0') {
-    return 1;
-  }
-  if (http_span_is(buf, method, route_method)) {
-    return 1;
-  }
-  // HEAD is served by GET routes, without the body
-  return is_head && route_method[0] == 'G' && route_method[1] == 'E' && route_method[2] == 'T' && route_method[3] == '\0';
-}
-
 static void __builtin_version(isere_request_t *req)
 {
-  char body[160];
-  int n = snprintf(body, sizeof(body), "{\"build\":\"%s\",\"runtime\":\"%s\",\"js_mode\":\"%s\"}\n",
-    isere_build_id, ISERE_RUNTIME_NAME, isere_engine_mode());
+  // name and version are restricted to plain characters at build time (tools/bundle_app.cmake)
+  char body[320];
+  int n = snprintf(body, sizeof(body), "{\"name\":\"%s\",\"version\":\"%s\",\"build\":\"%s\",\"runtime\":\"%s\"}\n",
+    isere_app.name, isere_app.version, isere_build_id, ISERE_RUNTIME_NAME);
+  if (n < 0 || (size_t)n >= sizeof(body)) {
+    n = snprintf(body, sizeof(body), "{\"build\":\"%s\",\"runtime\":\"%s\"}\n", isere_build_id, ISERE_RUNTIME_NAME);
+  }
   isere_response_simple(req, 200, "application/json", body, n > 0 ? (size_t)n : 0);
 }
 
@@ -499,29 +491,28 @@ static void __handle(httpd_conn_t *conn)
     return;
   }
 
+  // a static file at exactly this path, else index.js (the last route, path "*")
   int route = -1;
-  int path_known = 0;
   for (uint32_t i = 0; i < isere_app.num_routes; i++) {
     const isere_app_route_t *r = &isere_app.routes[i];
-    if (!http_span_is(buf, path, r->path)) {
-      continue;
-    }
-    path_known = 1;
-    if (__method_matches(r->method, conn->is_head, buf, method)) {
+    if ((r->path[0] == '*' && r->path[1] == '\0') || http_span_is(buf, path, r->path)) {
       route = (int)i;
       break;
     }
   }
 
-  if (route < 0) {
-    // unknown routes never reach a JS engine
+  if (route < 0 || (isere_app.routes[route].kind == ISERE_ROUTE_STATIC && !get)) {
+    // static files are read-only; neither answer reaches a JS engine
     __begin_request(conn, ISERE_METRICS_ROUTE_NONE);
-    static const char not_found[] = "not found\n";
-    static const char not_allowed[] = "method not allowed\n";
-    if (path_known) {
-      isere_response_simple(&conn->req, 405, "text/plain", not_allowed, sizeof(not_allowed) - 1);
-    } else {
+    if (route < 0) {
+      static const char not_found[] = "not found\n";
       isere_response_simple(&conn->req, 404, "text/plain", not_found, sizeof(not_found) - 1);
+    } else {
+      static const char not_allowed[] = "method not allowed\n";
+      isere_response_start(&conn->req, 405);
+      isere_response_header(&conn->req, "Allow", 5, "GET, HEAD", 9);
+      isere_response_header(&conn->req, "Content-Type", 12, "text/plain", 10);
+      isere_response_finish(&conn->req, not_allowed, sizeof(not_allowed) - 1);
     }
     isere_request_complete(&conn->req);
     return;
@@ -966,8 +957,8 @@ static void __httpd_task(void *param)
   isere_timer_init(&__s.tick, __on_tick, NULL);
   isere_timer_start(&__s.tick, 1000);
 
-  httpd->logger->info(ISERE_HTTPD_LOG_TAG, "Listening on port %d (%s, %s)", ISERE_HTTPD_PORT,
-    ISERE_RUNTIME_NAME, isere_engine_mode());
+  httpd->logger->info(ISERE_HTTPD_LOG_TAG, "%s %s listening on port %d (%s)", isere_app.name,
+    isere_app.version, ISERE_HTTPD_PORT, ISERE_RUNTIME_NAME);
 
   while (!httpd->should_exit) {
     // bounded so a shutdown request is noticed promptly

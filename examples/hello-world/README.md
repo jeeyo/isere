@@ -5,8 +5,8 @@ A starting point for your own [isère](https://github.com/jeeyo/isere) app: HTTP
 ```
 CMakeLists.txt        your project: includes isère, builds the app into firmware
 isere_import.cmake    finds isère and sets up the board's toolchain (copied from isère, keep it identical)
-app/routes.json       routes and config
-app/hello.js          GET / : one endpoint
+isere.json            the app's name, description, version and env
+app/index.js          the handler: every request that isn't a file in app/
 isere/                isère, as a git submodule
 ```
 
@@ -55,9 +55,9 @@ The board gets its address by DHCP over Ethernet and prints `isere: ip A.B.C.D` 
 
 ## Writing the app
 
-- `app/routes.json` maps methods and paths to JavaScript modules (or static files), and its `"config"` object reaches every handler as `env`.
-- Each `*.js` file in `app/` is a module. A handler exports a Workers-style `fetch(request, env)` or a Lambda-style `handler(event, context)`.
-- More directories can be added: `isere_add_app(hello_world APP_DIRS app more)`; later directories' config wins.
+- `app/index.js` answers every request except isère's own `/__version` and `/__metrics` and the other files in `app/`, which are served as they are. It branches on the path itself. `env` in `isere.json` reaches it as `env`.
+- Other `*.js` files at the top of `app/` are modules `index.js` imports, like any JS module. The handler exports a Workers-style `fetch(request, env, ctx)`.
+- More directories can be added: `isere_add_app(hello_world APP_DIRS app more)`. Later directories are laid over earlier ones: a file of the same name replaces the earlier one.
 
 A larger example, JWT verification against a cached JWKS, is in `isere/examples/jwks`. isère's [README](https://github.com/jeeyo/isere#readme), [PORTING.md](https://github.com/jeeyo/isere/blob/main/PORTING.md) and [BENCHMARK.md](https://github.com/jeeyo/isere/blob/main/BENCHMARK.md) cover the rest.
 

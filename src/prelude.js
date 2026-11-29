@@ -6,9 +6,8 @@
 // Headers/Request/Response, URL, fetch and a crypto.subtle subset, following the
 // Cloudflare Workers API so handlers stay portable.
 //
-// Two handler styles are supported:
-//   export default { async fetch(request, env, ctx) { return new Response(...) } }   (Workers)
-//   export const handler = async (event, context) => ({ statusCode, headers, body }) (Lambda)
+// The app's index.js is the handler, in the Workers style:
+//   export default { async fetch(request, env, ctx) { return new Response(...) } }
 //
 // Written for JerryScript's ES2020 subset: no optional chaining or nullish coalescing.
 (function (native) {
@@ -265,8 +264,8 @@
     spin: function (ms) { native.spin(Number(ms)); },
     // allocates and frees `bytes` through the engine's allocator
     alloc: function (bytes) { native.alloc(Number(bytes)); },
-    // a read-only data file listed under "assets" in routes.json, or null. It stays in
-    // flash: read(offset, length) copies just that slice into a Uint8Array, and
+    // a file of the app (anything but its .js modules and config.json, by its path in the
+    // app directory: "dict.bin", ".well-known/jwks.json"), or null. It stays in flash: read(offset, length) copies just that slice into a Uint8Array, and
     // text(offset, length) decodes it as UTF-8, so large tables need not live in the JS heap.
     asset: function (name) {
       name = String(name);
@@ -288,7 +287,6 @@
   // --------------------------------------------------------------- dispatch
 
   var modules = [];
-  var STATUS_TEXT_DEFAULT = 200;
 
   function sendError(id, err) {
     console.error('handler failed:', err);
@@ -308,28 +306,12 @@
       status = validStatus(res.status);
       res.headers.forEach(function (v, k) { flat.push(k, v); });
       body = res._body;
-    } else if (res !== null && typeof res === 'object') {
-      // Lambda-style result
-      status = res.statusCode === undefined ? STATUS_TEXT_DEFAULT : validStatus(res.statusCode);
-      var headers = res.headers;
-      if (headers !== null && typeof headers === 'object') {
-        var keys = Object.keys(headers);
-        for (var i = 0; i < keys.length; i++) {
-          var v = headers[keys[i]];
-          if (v !== undefined && v !== null) flat.push(keys[i], String(v));
-        }
-      }
-      body = res.body;
-      if (body !== null && typeof body === 'object' && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body)) {
-        body = JSON.stringify(body);
-      }
     } else if (typeof res === 'string') {
       status = 200;
       flat.push('content-type', 'text/plain;charset=UTF-8');
       body = res;
     } else {
-      status = 200;
-      body = undefined;
+      throw new TypeError('the handler returned neither a Response nor a string');
     }
 
     if (body === null || body === undefined) body = undefined;
@@ -352,39 +334,18 @@
     var ns = modules[index];
     var result;
     try {
-      if (ns && ns['default'] && typeof ns['default'].fetch === 'function') {
-        var headers = new Headers();
-        for (var i = 0; i + 1 < flat.length; i += 2) headers.append(flat[i], flat[i + 1]);
-        var host = headers.get('host') || 'localhost';
-        var request = new Request('http://' + host + path + (query ? '?' + query : ''), {
-          method: method,
-          headers: headers,
-          body: method === 'GET' || method === 'HEAD' ? null : body,
-        });
-        result = ns['default'].fetch(request, env, ctx);
-      } else if (ns && typeof ns.handler === 'function') {
-        var obj = {};
-        for (var j = 0; j + 1 < flat.length; j += 2) {
-          obj[flat[j]] = obj[flat[j]] === undefined ? flat[j + 1] : obj[flat[j]] + ', ' + flat[j + 1];
-        }
-        var parsed = body;
-        try {
-          var json = JSON.parse(body);
-          if (json !== null && typeof json === 'object') parsed = json;
-        } catch (e) {}
-        var event = { httpMethod: method, path: path, query: query, headers: obj, body: parsed, isBase64Encoded: false };
-        var context = {
-          functionName: 'handler', functionVersion: '1', memoryLimitInMB: 0,
-          callbackWaitsForEmptyEventLoop: false, env: env,
-        };
-        result = new Promise(function (resolve, reject) {
-          var r = ns.handler(event, context, resolve);
-          if (r !== undefined && r !== null && typeof r.then === 'function') r.then(resolve, reject);
-          else if (r !== undefined) resolve(r);
-        });
-      } else {
-        throw new Error('module exports neither default.fetch nor handler');
+      var headers = new Headers();
+      for (var i = 0; i + 1 < flat.length; i += 2) headers.append(flat[i], flat[i + 1]);
+      var host = headers.get('host') || 'localhost';
+      var request = new Request('http://' + host + path + (query ? '?' + query : ''), {
+        method: method,
+        headers: headers,
+        body: method === 'GET' || method === 'HEAD' ? null : body,
+      });
+      if (!ns || !ns['default'] || typeof ns['default'].fetch !== 'function') {
+        throw new Error('index.js does not export default { fetch(request, env, ctx) }');
       }
+      result = ns['default'].fetch(request, env, ctx);
     } catch (e) {
       sendError(id, e);
       return;

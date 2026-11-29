@@ -1,88 +1,81 @@
-// Engine cleanup (criterion 10). In cold mode every request creates and frees an
-// engine instance, so each way a request can leave something behind is exercised
-// on every request. isère counts the objects still alive when a QuickJS runtime is
-// freed (it frees the runtime only when there are none, so the gc_obj_list
-// assertion can't fire); every cause gets its own test.
+// Engine cleanup (criterion 10). The engine instance lives as long as the server, so
+// whatever a request leaves behind (timers, promises, fetches, exceptions, crypto keys)
+// would pile up in it. Each way a request can leave something behind gets its own
+// test: run it many times and check that neither the JS heap nor the C heap grows.
+// Runs on the board too. The last test frees the instance at shutdown (Linux only, since
+// a board never shuts down) and checks nothing in it outlived its requests.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 
-import { startServer, metrics, isRemote } from './lib/target.mjs';
+import { startServer, isRemote } from './lib/target.mjs';
 import { request } from './lib/http.mjs';
 
-// a server that answers after a delay, for fetches still in flight at teardown
-async function slowServer(delayMs) {
-  const sockets = new Set();
-  const server = http.createServer((req, res) => {
-    setTimeout(() => { res.end('late'); }, delayMs);
-  });
-  server.on('connection', (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return {
-    url: `http://127.0.0.1:${server.address().port}/`,
-    close: () => new Promise((r) => { for (const s of sockets) s.destroy(); server.close(r); }),
-  };
-}
+// heap growth a request may cause before it counts as a leak: allocator bookkeeping
+// moves a little, a leaked timer, promise or socket costs far more
+const MAX_GROWTH_PER_REQUEST = 64;
 
-describe('engine cleanup in cold mode', { skip: isRemote && 'needs ISERE_JS_MODE on the Linux build' }, () => {
+describe('engine cleanup per request', () => {
   let server;
-  let slow;
   before(async () => {
-    slow = await slowServer(3000);
-    server = await startServer({ env: { ISERE_JS_MODE: 'cold', ISERE_HANDLER_TIMEOUT_MS: '500' } });
+    // on Linux, a short deadline keeps the timeout cases quick (a board keeps its 5 s)
+    server = await startServer({ env: { ISERE_HANDLER_TIMEOUT_MS: '500' } });
   });
-  after(async () => {
-    const result = await server.stop();
-    await slow.close();
-    assert.ok(!result.hung, 'server did not shut down on SIGINT');
-    assert.equal(result.code, 0, `exit ${result.code} signal ${result.signal}\n${result.stderr.slice(-2000)}`);
-    assert.ok(!/outlived their context|Assertion/.test(result.stderr), result.stderr.slice(-2000));
-  });
+  after(async () => { await server.stop(); });
 
-  // runs `path` a few times and checks every instance was freed with nothing left in it
-  async function leavesNothing(path, { status = 200, times = 3 } = {}) {
-    const before = (await metrics(server.url)).js;
-    for (let i = 0; i < times; i++) {
-      const res = await request(server.url, path, { timeoutMs: 10000 });
-      assert.equal(res.status, status, `${path}: ${res.body}`);
+  const heap = async () => {
+    const m = JSON.parse((await request(server.url, '/__metrics?gc=1')).body);
+    return { device: m.device.heap_in_use, engine: m.js.heap_used, restarts: m.js.restarts };
+  };
+
+  // runs `path` once to warm up (caches, lazily compiled prelude parts), then `times`
+  // more, and checks the heaps after a collection didn't grow with them
+  async function leavesNothing(path, { status = 200, times = 20, init = {} } = {}) {
+    const p = typeof path === 'function' ? path : () => path;
+    const send = async () => {
+      const res = await request(server.url, p(), { timeoutMs: 15000, ...(typeof init === 'function' ? init() : init) });
+      assert.equal(res.status, status, `${p()}: ${res.body}`);
+    };
+    await send();
+    const before = await heap();
+    for (let i = 0; i < times; i++) await send();
+    // fetches and timers a request left running finish on their own; give them time
+    await new Promise((r) => setTimeout(r, 200));
+    const after = await heap();
+    assert.equal(after.restarts, before.restarts, 'the engine instance was replaced');
+    for (const kind of ['device', 'engine']) {
+      const perRequest = (after[kind] - before[kind]) / times;
+      assert.ok(perRequest < MAX_GROWTH_PER_REQUEST,
+        `${p()}: ${kind} heap grew ${perRequest.toFixed(1)} bytes per request (${before[kind]} -> ${after[kind]})`);
     }
-    const after = (await metrics(server.url)).js;
-    assert.equal(after.instances_created - before.instances_created, times, 'instances created');
-    assert.equal(after.instances_freed - before.instances_freed, times, 'instances freed');
-    assert.equal(after.leftover_objects - before.leftover_objects, 0, `${path} left objects behind`);
   }
 
   it('a plain request (prelude, polyfill globals, module)', () => leavesNothing('/'));
-  it('a timer still pending at teardown', () => leavesNothing('/__test/timers-pending'));
+  it('a timer still pending at the response', () => leavesNothing('/__test/timers-pending'));
   it('a timer that fired', () => leavesNothing('/__test/timer-fires'));
   it('an interval cleared from its own callback', () => leavesNothing('/__test/interval'));
   it('a promise that never settles', () => leavesNothing('/__test/promise-pending'));
   it('an unhandled rejection', () => leavesNothing('/__test/rejection-unhandled'));
   it('a handler that throws', () => leavesNothing('/__test/throw', { status: 500 }));
   it('a handler that throws asynchronously', () => leavesNothing('/__test/throw-async', { status: 500 }));
-  it('a module that fails while loading', () => leavesNothing('/__test/module-error', { status: 500 }));
-  it('a handler that never answers (deadline)', () => leavesNothing('/__test/never', { status: 504, times: 2 }));
-  it('a busy loop interrupted at the deadline', () => leavesNothing('/__test/busy-loop', { status: 504, times: 2 }));
-  it('an endless await loop interrupted at the deadline', () => leavesNothing('/__test/await-loop', { status: 504, times: 2 }));
-  it('a fetch still in flight at teardown', () => leavesNothing(`/__test/fetch-pending?url=${encodeURIComponent(slow.url)}`));
+  it('a handler that never answers (deadline)', () => leavesNothing('/__test/never', { status: 504, times: 6 }));
+  it('a busy loop interrupted at the deadline', () => leavesNothing('/__test/busy-loop', { status: 504, times: 6 }));
+  // JerryScript used to keep the promise of an async function aborted after an await
+  // (patches/jerryscript/0001-release-async-promise-on-abort.patch)
+  it('an endless await loop interrupted at the deadline', () => leavesNothing('/__test/await-loop', { status: 504, times: 6 }));
+  it('a fetch still in flight at the response', async () => {
+    await leavesNothing(() => `/__test/fetch-pending?url=${encodeURIComponent(`${server.url}/__test/slow?ms=100`)}`, { times: 10 });
+  });
   // fails before it connects, so its socket watcher was never started
-  it('a fetch to a host that does not resolve', () => leavesNothing('/__test/fetch?url=http%3A%2F%2Fno-such-host.invalid%2F', { status: 502 }));
-  it('a finished fetch', () => leavesNothing(`/__test/fetch?url=${encodeURIComponent(server.url + '/.well-known/jwks.json')}`));
+  it('a fetch to a host that does not resolve', () => leavesNothing('/__test/fetch?url=http%3A%2F%2Fno-such-host.invalid%2F', { status: 502, times: 10 }));
+  it('a finished fetch', () => leavesNothing(() => `/__test/fetch?url=${encodeURIComponent(`${server.url}/.well-known/jwks.json`)}`, { times: 10 }));
   it('crypto.subtle with imported keys', () => leavesNothing('/__test/crypto'));
-  it('a full JWT verification with its JWKS fetch', async () => {
+  it('a full JWT verification', async () => {
     const { sign } = await import('./lib/jwt.mjs');
-    const before = (await metrics(server.url)).js;
-    for (let i = 0; i < 3; i++) {
-      const res = await request(server.url, '/verify', { headers: { authorization: `Bearer ${sign()}` }, timeoutMs: 10000 });
-      assert.equal(res.status, 200, res.body);
-    }
-    const after = (await metrics(server.url)).js;
-    assert.equal(after.leftover_objects - before.leftover_objects, 0);
-    assert.equal(after.instances_created - after.instances_freed, 0);
+    await leavesNothing('/verify', { times: 10, init: () => ({ headers: { authorization: `Bearer ${sign()}` } }) });
   });
 });
 
-describe('engine cleanup at shutdown in warm mode', { skip: isRemote && 'reads the exit status' }, () => {
+describe('engine cleanup at shutdown', { skip: isRemote && 'reads the exit status' }, () => {
   it('frees the warm instance with nothing left in it after a mixed workload', async () => {
     const server = await startServer({ env: { ISERE_HANDLER_TIMEOUT_MS: '300' } });
     for (const path of ['/', '/__test/timers-pending', '/__test/promise-pending', '/__test/rejection-unhandled',

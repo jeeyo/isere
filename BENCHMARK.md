@@ -126,14 +126,8 @@ Metrics cost: 48898 req/s with, 48524 req/s without (-0.8%).
 
 | engine | variant | boot to first request (inside / client) | boot phases µs (runtime, context, polyfills, module) | per-request phases µs (runtime, context, polyfills, module, call, teardown) | p50 latency |
 |---|---|---|---|---|---:|
-| quickjs | warm | 6.32 ms / 9.1 ms | 105 / 409 / 636 / 1950 | 0 / 0 / 0 / 0 / 10 / 0 | 197 µs |
-| quickjs | cold, eager polyfills | 3.77 ms / 4.9 ms | 0 / 0 / 0 / 0 | 8 / 44 / 551 / 37 / 8 / 35 | 804 µs |
-| quickjs | cold | 3.49 ms / 4.6 ms | 0 / 0 / 0 / 0 | 7 / 42 / 357 / 35 / 8 / 29 | 594 µs |
-| quickjs | cold + bytecode | 4.44 ms / 5.4 ms | 0 / 0 / 0 / 0 | 6 / 39 / 48 / 30 / 6 / 27 | 274 µs |
-| quickjs | warm + bytecode | 6.86 ms / 7.9 ms | 105 / 374 / 666 / 2107 | 0 / 0 / 0 / 0 / 8 / 0 | 124 µs |
-| jerryscript | warm | 6.06 ms / 7.2 ms | 370 / 1 / 679 / 1363 | 0 / 0 / 0 / 0 / 21 / 0 | 139 µs |
-| jerryscript | cold, eager polyfills | 4.68 ms / 6.2 ms | 0 / 0 / 0 / 0 | 2 / 0 / 707 / 30 / 16 / 42 | 915 µs |
-| jerryscript | cold | 4.90 ms / 6.0 ms | 0 / 0 / 0 / 0 | 2 / 0 / 425 / 24 / 14 / 28 | 593 µs |
+| quickjs | lazy prelude | 6.32 ms / 9.1 ms | 105 / 409 / 636 / 1950 | 0 / 0 / 0 / 0 / 10 / 0 | 197 µs |
+| jerryscript | lazy prelude | 6.06 ms / 7.2 ms | 370 / 1 / 679 / 1363 | 0 / 0 / 0 / 0 / 21 / 0 | 139 µs |
 
 
 ## How to read the tables
@@ -148,7 +142,7 @@ Metrics cost: 48898 req/s with, 48524 req/s without (-0.8%).
 - **net/req** is taken when the response is written, so it includes garbage the next collection frees; **heap Δ/req after GC** is what stays.
 - JerryScript's alloc and net figures are its arena's growth during the request plus ArrayBuffer storage; allocations freed within one stretch of work don't show.
 - At 1 connection, throughput is bound by the client's round trip more than by the server.
-- **Startup:** boot is measured from `main()` (inside) and from spawning the process (client), and includes compiling every module in the app. Warm engines pay the runtime, context, polyfill and module phases once at boot; cold engines pay them on every request.
+- **Startup:** boot is measured from `main()` (inside) and from spawning the process (client), and includes compiling every module in the app. The runtime, context, polyfill and module phases are paid once, at boot. (Earlier versions could also build an engine per request, `ISERE_JS_MODE=cold`; that is gone, and so are its rows.)
 - **Metrics cost** is `/` at 4 connections with `ISERE_METRICS=1` and `=0`, alternated twice.
 
 To reproduce:

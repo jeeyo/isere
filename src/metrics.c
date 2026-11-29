@@ -40,7 +40,6 @@ static struct {
   const char *const *methods;
   const char *const *paths;
   route_stats_t *routes;    // num_routes + 1; the last one is ISERE_METRICS_ROUTE_NONE
-  const char *js_mode;
 
   uint64_t boot_us;
   uint64_t first_request_us;
@@ -97,7 +96,6 @@ void isere_metrics_init(uint32_t num_routes, const char *const *methods, const c
   __m.methods = methods;
   __m.paths = paths;
   __m.routes = isere_calloc(num_routes + 1, sizeof(route_stats_t));
-  __m.js_mode = "";
   __m.last_tick_us = platform_now_us();
   __m.last_busy_ns = platform_busy_cpu_ns();
 }
@@ -192,7 +190,8 @@ static route_stats_t *__route(int route)
   return &__m.routes[route];
 }
 
-void isere_metrics_record(int route, int status, const isere_request_metrics_t *m)
+void isere_metrics_record(int route, int status, const char *path, size_t path_len,
+  const isere_request_metrics_t *m)
 {
   if (!__m.enabled) {
     return;
@@ -217,11 +216,22 @@ void isere_metrics_record(int route, int status, const isere_request_metrics_t *
   r->hist[__bucket(m->wall_us)]++;
 
   if (__m.ndjson) {
-    const char *path = (route >= 0 && (uint32_t)route < __m.num_routes) ? __m.paths[route] : "(unrouted)";
-    printf("{\"t\":\"req\",\"path\":\"%s\",\"status\":%d,\"wall_us\":%" PRIu64 ",\"cpu_us\":%" PRIu64
+    // the request's own path (JSON-escaped), or (unrouted) for what never reached a route
+    fputs("{\"t\":\"req\",\"path\":\"", stdout);
+    if (route < 0 || (uint32_t)route >= __m.num_routes || path_len == 0) {
+      fputs("(unrouted)", stdout);
+    } else {
+      for (size_t i = 0; i < path_len; i++) {
+        unsigned char c = (unsigned char)path[i];
+        if (c == '"' || c == '\\') printf("\\%c", c);
+        else if (c < 0x20) printf("\\u%04x", c);
+        else putchar(c);
+      }
+    }
+    printf("\",\"status\":%d,\"wall_us\":%" PRIu64 ",\"cpu_us\":%" PRIu64
       ",\"alloc\":%" PRIu64 ",\"peak\":%zu,\"net\":%" PRId64 ",\"conn_bytes\":%" PRIu32
       ",\"call_us\":%" PRIu32 "}\n",
-      path, status, m->wall_us, m->cpu_ns / 1000, m->mem.allocated, m->mem.peak_in_use, m->mem.net,
+      status, m->wall_us, m->cpu_ns / 1000, m->mem.allocated, m->mem.peak_in_use, m->mem.net,
       m->conn_bytes, m->phase_us[ISERE_PHASE_CALL]);
     fflush(stdout);
   }
@@ -277,11 +287,6 @@ void isere_metrics_js_instance(int created)
 void isere_metrics_js_restart(void)
 {
   __m.js_restarts++;
-}
-
-void isere_metrics_js_mode(const char *mode)
-{
-  __m.js_mode = mode;
 }
 
 void isere_metrics_tick(void)
@@ -373,8 +378,8 @@ char *isere_metrics_json(size_t *len)
   isere_mem_get_stats(&mem);
   uint64_t now = platform_now_us();
 
-  __append(&b, "{\"build\":\"%s\",\"runtime\":\"%s\",\"js_mode\":\"%s\",\"metrics_enabled\":%s,",
-    isere_build_id, ISERE_RUNTIME_NAME, __m.js_mode, __m.enabled ? "true" : "false");
+  __append(&b, "{\"build\":\"%s\",\"runtime\":\"%s\",\"metrics_enabled\":%s,",
+    isere_build_id, ISERE_RUNTIME_NAME, __m.enabled ? "true" : "false");
   __append(&b, "\"device\":{\"uptime_ms\":%" PRIu64 ",\"cpu_utilisation\":%.4f,\"heap_size\":%zu,"
     "\"heap_free\":%zu,\"heap_min_free\":%zu,\"heap_in_use\":%zu,\"heap_peak\":%zu,\"allocations\":%" PRIu64
     ",\"httpd_stack_used\":%zu},",

@@ -29,11 +29,6 @@ describe('risky handlers', () => {
     await stillServing();
   });
 
-  it('a module that fails to load answers 500', async () => {
-    assert.equal((await request(server.url, '/__test/module-error')).status, 500);
-    await stillServing();
-  });
-
   it('a body with a NUL is sent whole, and nothing more', async () => {
     const res = await request(server.url, '/__test/nul-body');
     assert.equal(res.status, 200);
@@ -187,13 +182,5 @@ describe('risky handlers', () => {
     assert.match(got.random, /^[0-9a-f]{32}$/);
     assert.notEqual(got.random, '0'.repeat(32));
     assert.equal(got.utf8, 'é€😀');
-  });
-
-  it('the Lambda-style handler signature still works', async () => {
-    const got = JSON.parse((await request(server.url, '/__test/lambda-echo?x=1', { headers: { 'X-Case': 'Kept' } })).body);
-    assert.equal(got.method, 'GET');
-    assert.equal(got.path, '/__test/lambda-echo');
-    assert.equal(got.query, 'x=1');
-    assert.equal(got.headers['X-Case'], 'Kept');
   });
 });

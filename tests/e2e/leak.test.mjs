@@ -1,6 +1,6 @@
 // Memory errors and leaks under valgrind (criterion 8). Linux build only.
 //
-// Each mode runs twice with different request counts. A single report can't tell
+// The server runs twice with different request counts. A single report can't tell
 // start-up allocations from per-request leaks, but anything that grows with the
 // request count is a leak, whether valgrind calls it lost or still reachable.
 // isère frees everything at shutdown, so a clean run retains next to nothing.
@@ -62,11 +62,11 @@ function mix(i) {
   ][i % 12];
 }
 
-async function run(requests, mode) {
+async function run(requests) {
   const logFile = path.join(mkdtempSync(path.join(tmpdir(), 'isere-vg-')), 'valgrind.log');
   const server = await startServer({
     valgrind: ['--leak-check=full', '--show-leak-kinds=all', '--errors-for-leak-kinds=none', `--log-file=${logFile}`],
-    env: { ISERE_JS_MODE: mode, ISERE_HANDLER_TIMEOUT_MS: '30000', ISERE_NDJSON: '0' },
+    env: { ISERE_HANDLER_TIMEOUT_MS: '30000', ISERE_NDJSON: '0' },
   });
   for (let i = 0; i < requests; i++) {
     const [p, opts] = mix(i);
@@ -88,13 +88,13 @@ async function run(requests, mode) {
   };
 }
 
-for (const mode of ['warm', 'cold']) {
-  describe(`memory under valgrind (${mode} engine)`, { skip }, () => {
+{
+  describe('memory under valgrind', { skip }, () => {
     let small;
     let large;
     before(async () => {
-      small = await run(SMALL, mode);
-      large = await run(LARGE, mode);
+      small = await run(SMALL);
+      large = await run(LARGE);
     });
 
     it('makes no invalid reads, writes or frees', () => {

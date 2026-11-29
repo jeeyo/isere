@@ -7,9 +7,11 @@ include(cmake/isere_import.cmake)
 
 project(isere C CXX ASM)
 
-# the application: one or more directories, each with a routes.json and its JS modules; by
-# default the JWT example (examples/jwks), and the test scripts add tests/e2e/app
+# the application: one or more app directories (index.js handles every request, other files
+# are served as they are); by default the JWT example (examples/jwks), and the test scripts
+# lay tests/e2e/app over it
 set(ISERE_APP_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/examples/jwks/app" CACHE STRING "App directories to embed (;-separated)")
 
 isere_init()
-isere_add_app(isere APP_DIRS ${ISERE_APP_DIRS})
+# the jwks example's isere.json: name, version and env
+isere_add_app(isere APP_DIRS ${ISERE_APP_DIRS} MANIFEST examples/jwks/isere.json)

@@ -1,7 +1,7 @@
 # isère as a library for apps. After project():
 #
 #   isere_init()                                   builds isère's core once
-#   isere_add_app(<target> APP_DIRS <dir>... [BUILD_ID <id>])
+#   isere_add_app(<target> APP_DIRS <dir>... [MANIFEST <isere.json>] [BUILD_ID <id>])
 #
 # <target> is an ordinary executable afterwards. Call both in the top-level CMakeLists.txt.
 # Targets isère creates: isere_core, isere_quickjs, isere_jerry_internal, isere_mbedtls,
@@ -46,6 +46,33 @@ function(_isere_git_describe dir out)
     endif()
   endif()
   set(${out} "${id}" PARENT_SCOPE)
+endfunction()
+
+# Fixes isère carries for a third-party library until upstream has them: applies
+# patches/<name>/*.patch to its checkout at configure time. Applying is idempotent
+# (a patch already in place is skipped), so reconfiguring and fresh checkouts both work.
+function(_isere_apply_patches name dir)
+  file(GLOB patches "${ISERE_DIR}/patches/${name}/*.patch")
+  if(NOT patches)
+    return()
+  endif()
+  find_package(Git REQUIRED)
+  list(SORT patches)
+  foreach(patch IN LISTS patches)
+    execute_process(COMMAND ${GIT_EXECUTABLE} apply --reverse --check "${patch}"
+      WORKING_DIRECTORY "${dir}" RESULT_VARIABLE applied OUTPUT_QUIET ERROR_QUIET)
+    if(applied EQUAL 0)
+      continue()
+    endif()
+    execute_process(COMMAND ${GIT_EXECUTABLE} apply "${patch}"
+      WORKING_DIRECTORY "${dir}" RESULT_VARIABLE failed ERROR_VARIABLE err)
+    if(failed)
+      message(FATAL_ERROR "can't apply ${patch} to ${dir}:\n${err}"
+        "Is the ${name} submodule at the commit isère pins? git -C ${ISERE_DIR} submodule update ${dir}")
+    endif()
+    get_filename_component(patch_name "${patch}" NAME)
+    message(STATUS "isère: applied ${name}/${patch_name}")
+  endforeach()
 endfunction()
 
 # everything but main.c and the app: built once, linked into every app
@@ -179,6 +206,7 @@ function(_isere_build_core)
     if(NOT TARGET amalgam)
       add_custom_target(amalgam)
     endif()
+    _isere_apply_patches(jerryscript "${JERRYSCRIPT_DIR}")
     # not under <build>/isere: that is isère's own Linux executable
     add_subdirectory(${JERRYSCRIPT_DIR}/jerry-core ${CMAKE_BINARY_DIR}/isere_deps/jerry-core)
     add_subdirectory(${JERRYSCRIPT_DIR}/jerry-ext ${CMAKE_BINARY_DIR}/isere_deps/jerry-ext)
@@ -245,12 +273,12 @@ function(_isere_build_core)
 endfunction()
 
 function(isere_add_app tgt)
-  cmake_parse_arguments(ARG "" "BUILD_ID" "APP_DIRS" ${ARGN})
+  cmake_parse_arguments(ARG "" "BUILD_ID;MANIFEST" "APP_DIRS" ${ARGN})
   if(NOT TARGET isere_core)
     message(FATAL_ERROR "isere_add_app(${tgt}): call isere_init() after project() first")
   endif()
   if(NOT ARG_APP_DIRS)
-    message(FATAL_ERROR "isere_add_app(${tgt}): give at least one APP_DIRS directory with a routes.json")
+    message(FATAL_ERROR "isere_add_app(${tgt}): give at least one APP_DIRS directory")
   endif()
 
   set(app_dirs)
@@ -259,20 +287,38 @@ function(isere_add_app tgt)
   list(APPEND app_depends ${prelude_parts})
   foreach(dir IN LISTS ARG_APP_DIRS)
     get_filename_component(dir "${dir}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-    if(NOT EXISTS "${dir}/routes.json")
-      message(FATAL_ERROR "isere_add_app(${tgt}): ${dir} has no routes.json")
+    if(NOT IS_DIRECTORY "${dir}")
+      message(FATAL_ERROR "isere_add_app(${tgt}): ${dir} is not a directory")
     endif()
     list(APPEND app_dirs "${dir}")
-    file(GLOB app_files CONFIGURE_DEPENDS "${dir}/*")
+    file(GLOB_RECURSE app_files CONFIGURE_DEPENDS LIST_DIRECTORIES false "${dir}/*")
     list(APPEND app_depends ${app_files})
   endforeach()
 
-  # the app: routes, modules, config and the prelude, regenerated when any of them change
+  # isere.json: the app's name, description, version and env; next to the CMakeLists.txt
+  # that calls this, unless MANIFEST names another (it is optional)
+  if(ARG_MANIFEST)
+    get_filename_component(manifest "${ARG_MANIFEST}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(NOT EXISTS "${manifest}")
+      message(FATAL_ERROR "isere_add_app(${tgt}): MANIFEST ${manifest} does not exist")
+    endif()
+  elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/isere.json")
+    set(manifest "${CMAKE_CURRENT_SOURCE_DIR}/isere.json")
+  else()
+    set(manifest "")
+  endif()
+  if(manifest)
+    list(APPEND app_depends "${manifest}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+  endif()
+
+  # the app: modules, static files, the manifest and the prelude, regenerated when any of them change
   set(gen "${CMAKE_CURRENT_BINARY_DIR}/isere_gen/${tgt}")
   string(REPLACE ";" "|" app_dirs_arg "${app_dirs}")
   add_custom_command(
     OUTPUT ${gen}/app_bundle.c
-    COMMAND ${CMAKE_COMMAND} "-DAPP_DIRS=${app_dirs_arg}" -DPRELUDE=${ISERE_DIR}/src/prelude.js
+    COMMAND ${CMAKE_COMMAND} "-DAPP_DIRS=${app_dirs_arg}" "-DMANIFEST=${manifest}" "-DAPP_TARGET=${tgt}"
+      -DPRELUDE=${ISERE_DIR}/src/prelude.js
       -DOUTPUT=${gen}/app_bundle.c -P ${ISERE_DIR}/tools/bundle_app.cmake
     DEPENDS ${app_depends}
     COMMENT "Bundling ${tgt}'s app from ${app_dirs}"

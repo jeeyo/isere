@@ -749,7 +749,7 @@ void js_vm_leave(js_vm_t *vm)
   __current = __current_vm != NULL ? __current_vm->context : NULL;
 }
 
-js_vm_t *js_vm_new(int module, uint32_t phase_us[ISERE_PHASE_COUNT])
+js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
 {
   if (!__crypto_ready) {
     isere_crypto_init();
@@ -855,7 +855,7 @@ js_vm_t *js_vm_new(int module, uint32_t phase_us[ISERE_PHASE_COUNT])
   if (ok) {
     for (uint32_t i = 0; i < isere_app.num_routes; i++) {
       const isere_app_route_t *r = &isere_app.routes[i];
-      if (r->kind != ISERE_ROUTE_JS || (module >= 0 && r->module != module)) {
+      if (r->kind != ISERE_ROUTE_JS) {
         continue;
       }
       // collect around the load, so garbage from earlier work doesn't hide its cost
