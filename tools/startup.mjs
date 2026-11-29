@@ -1,15 +1,14 @@
 #!/usr/bin/env node
-// Startup cost of each engine and mode (criterion 10), measured inside isère.
+// Startup cost of each engine (criterion 10), measured inside isère.
 //
 //   node tools/startup.mjs --build quickjs=build-linux-quickjs --build jerryscript=build-linux-jerryscript [--md FILE]
 //
-// For every engine and variant (warm, cold with and without lazy polyfills, and
-// QuickJS with precompiled bytecode):
+// For every engine, with the prelude's parts compiled lazily (the default) and eagerly:
 //   - boot to first request served: from main() to the first response, as isère
 //     records it, plus what the client saw from spawning the process
 //   - the phases of a request: runtime and context creation, polyfill setup,
-//     module evaluation, the handler call and teardown. With a warm engine the
-//     first four happen once at boot; with a cold engine on every request.
+//     module evaluation, the handler call and teardown. The first four happen once,
+//     at boot.
 //   - p50 latency of 200 sequential requests to / on a fresh connection each
 
 import { spawn } from 'node:child_process';
@@ -84,11 +83,8 @@ async function measure(build, env) {
 }
 
 const variants = [
-  { name: 'warm', env: {} },
-  { name: 'cold, eager polyfills', env: { ISERE_JS_MODE: 'cold', ISERE_JS_LAZY: '0' } },
-  { name: 'cold', env: { ISERE_JS_MODE: 'cold' } },
-  { name: 'cold + bytecode', env: { ISERE_JS_MODE: 'cold', ISERE_JS_BYTECODE: '1' }, only: 'quickjs' },
-  { name: 'warm + bytecode', env: { ISERE_JS_BYTECODE: '1' }, only: 'quickjs' },
+  { name: 'lazy prelude', env: {} },
+  { name: 'eager prelude', env: { ISERE_JS_LAZY: '0' } },
 ];
 
 const rows = [];

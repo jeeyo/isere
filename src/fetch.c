@@ -137,7 +137,7 @@ static void __cancel_where(js_vm_t *vm, uint32_t request_id)
 
 void isere_fetch_cancel_request(uint32_t request_id)
 {
-  // a fetch outlives the request that started it in warm mode: another request
+  // a fetch outlives the request that started it: another request
   // may be waiting on the same promise (the shared JWKS refresh). It keeps
   // running, but no longer counts against the finished request.
   struct uv__queue *q;

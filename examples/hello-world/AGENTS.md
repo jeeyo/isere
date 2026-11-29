@@ -40,7 +40,7 @@ There is no manifest and no routing table. What a file does follows from where i
 - **`config.json`** (optional) holds an object that reaches the handler as `env`. It is not served. On the Linux build, the `ISERE_CONFIG` environment variable (JSON) is merged over it.
 - **Every other file** is served as it is at its path (`app/logo.svg` at `/logo.svg`, `app/.well-known/jwks.json` at `/.well-known/jwks.json`) from flash, without touching JS, with a content type from its extension. Only `GET` and `HEAD`; other methods answer 405. Paths match exactly, without the query. The same file can be read from JS with `isere.asset()`; see [Data in flash](#data-in-flash-assets).
 - **Names starting with `.`** are left out (`.gitignore`, `.DS_Store`), except `.well-known/`.
-- isère's own endpoints are always there: `GET /__version` (build ID, engine, warm/cold mode) and `GET /__metrics` (see [Measuring](#measuring)). Don't use these paths.
+- isère's own endpoints are always there: `GET /__version` (build ID and engine) and `GET /__metrics` (see [Measuring](#measuring)). Don't use these paths.
 
 ## Handlers
 
@@ -152,7 +152,7 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 - The Linux build runs on Linux only (in Docker on a Mac); the board build works on macOS and Linux.
 - The board is chosen per build directory and can't change in one. The `<target>` name is the first argument of `isere_add_app` in `CMakeLists.txt`.
 - On the board: DHCP over Ethernet, then SNTP; it prints `isere: ip A.B.C.D` and its log on the UART (115200 baud, OpenSDA's USB serial port). On macOS, read it with `stty` and `cat` on one handle: `(stty 115200 raw; cat) < /dev/cu.usbmodem*`, because macOS resets port settings on close.
-- Useful Linux environment variables: `ISERE_CONFIG` (JSON over `config`), `ISERE_HANDLER_TIMEOUT_MS`, `ISERE_JS_MODE=cold` (a fresh engine per request), `ISERE_HEAP_SIZE` (budget the C heap like a board).
+- Useful Linux environment variables: `ISERE_CONFIG` (JSON over `config`), `ISERE_HANDLER_TIMEOUT_MS`, `ISERE_HEAP_SIZE` (budget the C heap like a board).
 
 ## Testing
 

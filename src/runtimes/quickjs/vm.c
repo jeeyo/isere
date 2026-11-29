@@ -30,15 +30,6 @@ typedef struct {
   JSValue value;
 } qjs_ref_t;
 
-// ISERE_JS_BYTECODE=1: compile the prelude and every module once, then load
-// instances from bytecode instead of parsing source (criterion 10)
-static int __bytecode = -1;
-static uint8_t *__prelude_bc = NULL;
-static size_t __prelude_bc_len = 0;
-static uint8_t **__module_bc = NULL;
-static size_t *__module_bc_len = NULL;
-static uint8_t **__part_bc = NULL;
-static size_t *__part_bc_len = NULL;
 
 // ------------------------------------------------------------------ memory
 
@@ -120,26 +111,7 @@ static char *__normalize(JSContext *ctx, const char *base, const char *name, voi
 static JSValue __compile_module(JSContext *ctx, int index)
 {
   const isere_app_module_t *m = &isere_app.modules[index];
-
-  if (__bytecode && __module_bc[index] != NULL) {
-    return JS_ReadObject(ctx, __module_bc[index], __module_bc_len[index], JS_READ_OBJ_BYTECODE);
-  }
-
-  JSValue fn = JS_Eval(ctx, m->source, m->source_len, m->name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
-  if (__bytecode && !JS_IsException(fn)) {
-    size_t len = 0;
-    uint8_t *bc = JS_WriteObject(ctx, &len, fn, JS_WRITE_OBJ_BYTECODE);
-    if (bc != NULL) {
-      // keep the bytecode outside any runtime, so it outlives this instance
-      __module_bc[index] = isere_malloc(len);
-      if (__module_bc[index] != NULL) {
-        memcpy(__module_bc[index], bc, len);
-        __module_bc_len[index] = len;
-      }
-      js_free(ctx, bc);
-    }
-  }
-  return fn;
+  return JS_Eval(ctx, m->source, m->source_len, m->name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
 }
 
 static JSModuleDef *__load_module(JSContext *ctx, const char *name, void *opaque)
@@ -287,24 +259,7 @@ static JSValue __n_part(JSContext *ctx, JSValueConst this_val, int argc, JSValue
   }
   size_t index = (size_t)(part - isere_app.prelude_parts);
 
-  JSValue fn;
-  if (__bytecode && __part_bc[index] != NULL) {
-    fn = JS_ReadObject(ctx, __part_bc[index], __part_bc_len[index], JS_READ_OBJ_BYTECODE);
-  } else {
-    fn = JS_Eval(ctx, part->source, part->source_len, part->name, JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-    if (__bytecode && !JS_IsException(fn)) {
-      size_t bc_len = 0;
-      uint8_t *bc = JS_WriteObject(ctx, &bc_len, fn, JS_WRITE_OBJ_BYTECODE);
-      if (bc != NULL) {
-        __part_bc[index] = isere_malloc(bc_len);
-        if (__part_bc[index] != NULL) {
-          memcpy(__part_bc[index], bc, bc_len);
-          __part_bc_len[index] = bc_len;
-        }
-        js_free(ctx, bc);
-      }
-    }
-  }
+  JSValue fn = JS_Eval(ctx, part->source, part->source_len, part->name, JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
   if (JS_IsException(fn)) {
     return fn;
   }
@@ -594,25 +549,8 @@ static int __drain_boot(js_vm_t *vm)
 static int __eval_prelude(js_vm_t *vm)
 {
   JSContext *ctx = vm->ctx;
-  JSValue fn;
-  if (__bytecode && __prelude_bc != NULL) {
-    fn = JS_ReadObject(ctx, __prelude_bc, __prelude_bc_len, JS_READ_OBJ_BYTECODE);
-  } else {
-    fn = JS_Eval(ctx, isere_app.prelude, isere_app.prelude_len, "prelude.js",
-      JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-    if (__bytecode && !JS_IsException(fn)) {
-      size_t len = 0;
-      uint8_t *bc = JS_WriteObject(ctx, &len, fn, JS_WRITE_OBJ_BYTECODE);
-      if (bc != NULL) {
-        __prelude_bc = isere_malloc(len);
-        if (__prelude_bc != NULL) {
-          memcpy(__prelude_bc, bc, len);
-          __prelude_bc_len = len;
-        }
-        js_free(ctx, bc);
-      }
-    }
-  }
+  JSValue fn = JS_Eval(ctx, isere_app.prelude, isere_app.prelude_len, "prelude.js",
+    JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
   if (JS_IsException(fn)) {
     __dump_exception(ctx, "prelude.js");
     return -1;
@@ -655,21 +593,12 @@ static int __load_route_module(js_vm_t *vm, uint32_t route)
   return ret;
 }
 
-js_vm_t *js_vm_new(int module, uint32_t phase_us[ISERE_PHASE_COUNT])
+js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
 {
-  if (__bytecode < 0) {
-    const char *bc = getenv("ISERE_JS_BYTECODE");
-    __bytecode = bc != NULL && bc[0] == '1';
-    if (__bytecode) {
-      __module_bc = isere_calloc(isere_app.num_modules + 1, sizeof(uint8_t *));
-      __module_bc_len = isere_calloc(isere_app.num_modules + 1, sizeof(size_t));
-      __part_bc = isere_calloc(isere_app.num_prelude_parts + 1, sizeof(uint8_t *));
-      __part_bc_len = isere_calloc(isere_app.num_prelude_parts + 1, sizeof(size_t));
-      if (__module_bc == NULL || __module_bc_len == NULL || __part_bc == NULL || __part_bc_len == NULL) {
-        __bytecode = 0;
-      }
-    }
+  static int crypto_ready = 0;
+  if (!crypto_ready) {
     isere_crypto_init();
+    crypto_ready = 1;
   }
 
   uint64_t t = platform_now_us();
@@ -736,7 +665,7 @@ js_vm_t *js_vm_new(int module, uint32_t phase_us[ISERE_PHASE_COUNT])
   if (ok) {
     for (uint32_t i = 0; i < isere_app.num_routes; i++) {
       const isere_app_route_t *r = &isere_app.routes[i];
-      if (r->kind != ISERE_ROUTE_JS || (module >= 0 && r->module != module)) {
+      if (r->kind != ISERE_ROUTE_JS) {
         continue;
       }
       // what the engine holds after loading the module, garbage collected on both sides

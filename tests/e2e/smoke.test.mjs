@@ -13,14 +13,13 @@ describe('smoke', () => {
     if (!result.remote) assert.equal(result.code, 0, `exit code ${result.code}\n${result.stderr}`);
   });
 
-  it('reports its build, runtime and engine mode at /__version', async () => {
+  it('reports its build and runtime at /__version', async () => {
     const res = await request(server.url, '/__version');
     assert.equal(res.status, 200);
     assert.equal(res.headers['content-type'], 'application/json');
     const version = JSON.parse(res.body);
     assert.ok(version.build, 'build id is empty');
     assert.match(version.runtime, /^(quickjs|jerryscript)$/);
-    assert.match(version.js_mode, /^(warm|cold)$/);
   });
 
   it('runs the JS handler at /', async () => {

@@ -40,7 +40,6 @@ static struct {
   const char *const *methods;
   const char *const *paths;
   route_stats_t *routes;    // num_routes + 1; the last one is ISERE_METRICS_ROUTE_NONE
-  const char *js_mode;
 
   uint64_t boot_us;
   uint64_t first_request_us;
@@ -97,7 +96,6 @@ void isere_metrics_init(uint32_t num_routes, const char *const *methods, const c
   __m.methods = methods;
   __m.paths = paths;
   __m.routes = isere_calloc(num_routes + 1, sizeof(route_stats_t));
-  __m.js_mode = "";
   __m.last_tick_us = platform_now_us();
   __m.last_busy_ns = platform_busy_cpu_ns();
 }
@@ -291,11 +289,6 @@ void isere_metrics_js_restart(void)
   __m.js_restarts++;
 }
 
-void isere_metrics_js_mode(const char *mode)
-{
-  __m.js_mode = mode;
-}
-
 void isere_metrics_tick(void)
 {
   uint64_t now = platform_now_us();
@@ -385,8 +378,8 @@ char *isere_metrics_json(size_t *len)
   isere_mem_get_stats(&mem);
   uint64_t now = platform_now_us();
 
-  __append(&b, "{\"build\":\"%s\",\"runtime\":\"%s\",\"js_mode\":\"%s\",\"metrics_enabled\":%s,",
-    isere_build_id, ISERE_RUNTIME_NAME, __m.js_mode, __m.enabled ? "true" : "false");
+  __append(&b, "{\"build\":\"%s\",\"runtime\":\"%s\",\"metrics_enabled\":%s,",
+    isere_build_id, ISERE_RUNTIME_NAME, __m.enabled ? "true" : "false");
   __append(&b, "\"device\":{\"uptime_ms\":%" PRIu64 ",\"cpu_utilisation\":%.4f,\"heap_size\":%zu,"
     "\"heap_free\":%zu,\"heap_min_free\":%zu,\"heap_in_use\":%zu,\"heap_peak\":%zu,\"allocations\":%" PRIu64
     ",\"httpd_stack_used\":%zu},",

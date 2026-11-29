@@ -440,8 +440,8 @@ static void __reject(httpd_conn_t *conn, int status)
 static void __builtin_version(isere_request_t *req)
 {
   char body[160];
-  int n = snprintf(body, sizeof(body), "{\"build\":\"%s\",\"runtime\":\"%s\",\"js_mode\":\"%s\"}\n",
-    isere_build_id, ISERE_RUNTIME_NAME, isere_engine_mode());
+  int n = snprintf(body, sizeof(body), "{\"build\":\"%s\",\"runtime\":\"%s\"}\n",
+    isere_build_id, ISERE_RUNTIME_NAME);
   isere_response_simple(req, 200, "application/json", body, n > 0 ? (size_t)n : 0);
 }
 
@@ -953,8 +953,8 @@ static void __httpd_task(void *param)
   isere_timer_init(&__s.tick, __on_tick, NULL);
   isere_timer_start(&__s.tick, 1000);
 
-  httpd->logger->info(ISERE_HTTPD_LOG_TAG, "Listening on port %d (%s, %s)", ISERE_HTTPD_PORT,
-    ISERE_RUNTIME_NAME, isere_engine_mode());
+  httpd->logger->info(ISERE_HTTPD_LOG_TAG, "Listening on port %d (%s)", ISERE_HTTPD_PORT,
+    ISERE_RUNTIME_NAME);
 
   while (!httpd->should_exit) {
     // bounded so a shutdown request is noticed promptly

@@ -58,6 +58,16 @@ describe('app (warm engine)', () => {
     assert.deepEqual(got.canParse, [true, false]);
   });
 
+  it('never starts an engine instance for files or built-ins', async () => {
+    const before = (await metrics(server.url)).js.instances_created;
+    for (let i = 0; i < 10; i++) {
+      assert.equal((await request(server.url, '/.well-known/jwks.json')).status, 200);
+      assert.equal((await request(server.url, '/.well-known/jwks.json', { method: 'PUT', body: '' })).status, 405);
+      assert.equal((await request(server.url, '/__version')).status, 200);
+    }
+    assert.equal((await metrics(server.url)).js.instances_created, before);
+  });
+
   it('keeps module state between requests', async () => {
     const a = JSON.parse((await request(server.url, '/__test/state')).body).count;
     const b = JSON.parse((await request(server.url, '/__test/state')).body).count;
@@ -88,38 +98,5 @@ describe('app (warm engine)', () => {
     }
     assert.ok(route(await metrics(server.url), '*').errors - errorsBefore >= N);
     assert.equal((await request(server.url, '/')).status, 200);
-  });
-});
-
-describe('app (cold engine)', { skip: isRemote && 'needs ISERE_JS_MODE on the Linux build' }, () => {
-  let server;
-  before(async () => { server = await startServer({ env: { ISERE_JS_MODE: 'cold' } }); });
-  after(async () => { await server.stop(); });
-
-  it('runs in cold mode', () => {
-    assert.equal(server.version.js_mode, 'cold');
-  });
-
-  it('never creates an engine instance for files or built-ins', async () => {
-    const before = (await metrics(server.url)).js.instances_created;
-    for (let i = 0; i < 10; i++) {
-      assert.equal((await request(server.url, '/.well-known/jwks.json')).status, 200);
-      assert.equal((await request(server.url, '/.well-known/jwks.json', { method: 'PUT', body: '' })).status, 405);
-      assert.equal((await request(server.url, '/__version')).status, 200);
-    }
-    assert.equal((await metrics(server.url)).js.instances_created, before);
-  });
-  it('creates and frees one instance per JS request', async () => {
-    const before = (await metrics(server.url)).js;
-    for (let i = 0; i < 5; i++) assert.equal((await request(server.url, '/')).status, 200);
-    const after = (await metrics(server.url)).js;
-    assert.equal(after.instances_created - before.instances_created, 5);
-    assert.equal(after.instances_freed - before.instances_freed, 5);
-  });
-
-  it('starts every request from fresh module state', async () => {
-    for (let i = 0; i < 3; i++) {
-      assert.equal(JSON.parse((await request(server.url, '/__test/state')).body).count, 1);
-    }
   });
 });

@@ -33,12 +33,15 @@ describe('JWT verification with our own JWKS endpoint (loopback)', () => {
     assert.deepEqual(kids.sort(), ['isere-es256-1', 'isere-rs256-1']);
   });
 
-  it('accepts a valid RS256 token and returns its claims, fetching the JWKS once', async () => {
+  // at most once: on a board, earlier test files have already filled the cache
+  it('accepts a valid RS256 token and returns its claims, fetching the JWKS at most once', async () => {
     const before = await fetches();
     const r = await verify(server.url, sign({ claims: { sub: 'alice' } }));
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.claims.sub, 'alice');
-    assert.equal(await fetches(), before + 1);
+    assert.ok(await fetches() - before <= 1, 'fetched the JWKS more than once');
+    await verify(server.url, sign({ claims: { sub: 'alice' } }));
+    assert.ok(await fetches() - before <= 1, 'a second verification fetched the JWKS again');
   });
 
   it('accepts a valid ES256 token', async () => {

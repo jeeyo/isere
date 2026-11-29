@@ -169,7 +169,7 @@ export default {
 
 <h3>Warm engines: the single biggest win</h3>
 <p>Each function's module is now evaluated once, at boot, and every request is a fresh function call into it. A request on QuickJS costs about 10 µs of engine work instead of building a runtime, a context, the polyfills and the module from scratch.</p>
-<div class="opinion"><p>A runtime per request is the wrong default for a server. It looks like isolation, but the isolation that matters is that one function can't hurt another, and you get that from deadlines, interrupts and per-request cleanup, not from rebuilding the world. A busy loop, an endless <code>await</code>, unbounded recursion or an engine out of memory now fails that one request with a 5xx; the next request doesn't notice. The old mode is still there behind <code>ISERE_JS_MODE=cold</code>, because a test that creates and frees an engine on every request is the best way to prove cleanup is correct.</p></div>
+<div class="opinion"><p>A runtime per request is the wrong default for a server. It looks like isolation, but the isolation that matters is that one function can't hurt another, and you get that from deadlines, interrupts and per-request cleanup, not from rebuilding the world. A busy loop, an endless <code>await</code>, unbounded recursion or an engine out of memory now fails that one request with a 5xx; the next request doesn't notice. The old mode is gone. Cleanup is proved instead by running every way a request can leave something behind many times over, on the board as well as on Linux, and checking that neither heap grows.</p></div>
 
 <h3>One event loop, one task</h3>
 <p>Everything isère does runs on one FreeRTOS task, around one <code>poll()</code>: sockets, HTTP, JS timers, <code>fetch</code>, both engines. FreeRTOS is reduced to what it's good at: scheduling isère next to the USB and network stacks on the board. Nothing needs a lock, and the timer race disappeared with the timer task's role.</p>
@@ -216,10 +216,10 @@ export default {
   <div class="chart-title">Where a request's engine time goes</div>
   <div class="legend" id="legend-phases"></div>
   <div class="chart" id="chart-phases"></div>
-  <figcaption>Microseconds per request by phase, measured inside isère. Cold engines build everything per request; warm engines pay those phases once at boot.</figcaption>
+  <figcaption>Microseconds per request by phase, measured inside isère. Cold engines (the old mode, since removed) built everything per request; warm engines pay those phases once at boot.</figcaption>
   <details><summary>Show the numbers</summary><div class="scroll" id="table-phases"></div></details>
 </figure>
-<p>On a cold request, parsing the prelude dominates. Two fixes help when you must run cold: compiling only the parts of the prelude a handler touches (URL, fetch and crypto load lazily) cuts it by about 35–40%, and loading QuickJS bytecode instead of source nearly removes it. A warm engine removes it entirely.</p>
+<p>On a cold request, parsing the prelude dominated. Two fixes helped while isère still ran cold: compiling only the parts of the prelude a handler touches (URL, fetch and crypto load lazily) cut it by about 35–40%, and loading QuickJS bytecode instead of source nearly removed it. A warm engine removes it entirely; the lazy prelude stayed, because it also saves heap.</p>
 
 <h2>Things that surprised us</h2>
 <p>Most of the speed didn't come from clever code. It came from finding costs nobody had looked at.</p>

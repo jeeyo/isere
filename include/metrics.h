@@ -10,8 +10,8 @@ extern "C" {
 
 #include "mem.h"
 
-// Startup phases of a JS request (criterion 10). With a warm engine the first
-// four happen once at boot; with a cold engine they happen on every request.
+// Startup phases of a JS request (criterion 10). The first four happen once, at boot
+// (and again if the engine instance is replaced); the last two on every request.
 typedef enum {
   ISERE_PHASE_RUNTIME = 0,  // engine runtime (QuickJS JSRuntime, JerryScript jerry_init)
   ISERE_PHASE_CONTEXT,      // context and intrinsics
@@ -76,7 +76,6 @@ void isere_metrics_js_leftover_objects(uint32_t count);
 void isere_metrics_js_instance(int created);
 // an instance abandoned after a fatal engine error and replaced
 void isere_metrics_js_restart(void);
-void isere_metrics_js_mode(const char *mode);
 
 // device-wide samples and the serial NDJSON stream; call once a second
 void isere_metrics_tick(void);

@@ -22,12 +22,10 @@
 typedef struct {
   isere_request_t *req;
   js_vm_t *vm;
-  int owns_vm;            // cold mode: this request's own instance
   struct uv__queue node;  // __inflight
 } js_request_t;
 
 static struct {
-  int cold;
   js_vm_t *warm;
   uint64_t timeout_ms;
   struct uv__queue inflight;
@@ -265,14 +263,6 @@ static void __finalize(js_request_t *st)
   __clear_timers(NULL, req->id);
   isere_fetch_cancel_request(req->id);
 
-  if (st->owns_vm) {
-    __clear_timers(st->vm, 0);
-    isere_fetch_cancel_vm(st->vm);
-    uint32_t leftovers = js_vm_free(st->vm);
-    isere_metrics_js_leftover_objects(leftovers);
-    isere_metrics_js_instance(0);
-  }
-
   req->engine = NULL;
   isere_free(st);
 
@@ -298,7 +288,7 @@ static void __on_deadline(isere_timer_t *timer)
 static js_vm_t *__new_warm(void)
 {
   uint32_t phases[ISERE_PHASE_COUNT] = { 0 };
-  js_vm_t *vm = js_vm_new(-1, phases);
+  js_vm_t *vm = js_vm_new(phases);
   if (vm != NULL) {
     isere_metrics_js_instance(1);
   }
@@ -353,8 +343,6 @@ static int __dispatch(js_vm_t *vm, void *arg)
 
 int isere_engine_dispatch(isere_request_t *req)
 {
-  const isere_app_route_t *route = &isere_app.routes[req->route];
-
   js_request_t *st = isere_calloc(1, sizeof(js_request_t));
   if (st == NULL) {
     return -1;
@@ -363,28 +351,15 @@ int isere_engine_dispatch(isere_request_t *req)
   req->engine = st;
   req->deadline_us = platform_now_us() + __e.timeout_ms * 1000;
 
-  if (__e.cold) {
-    isere_metrics_stretch_begin(&req->metrics);
-    st->vm = js_vm_new(route->module, req->metrics.phase_us);
-    isere_metrics_stretch_end();
-    if (st->vm == NULL) {
-      req->engine = NULL;
-      isere_free(st);
-      return -1;
-    }
-    st->owns_vm = 1;
-    isere_metrics_js_instance(1);
-  } else {
-    if (__e.warm == NULL) {
-      __e.warm = __new_warm();
-    }
-    if (__e.warm == NULL) {
-      req->engine = NULL;
-      isere_free(st);
-      return -1;
-    }
-    st->vm = __e.warm;
+  if (__e.warm == NULL) {
+    __e.warm = __new_warm();
   }
+  if (__e.warm == NULL) {
+    req->engine = NULL;
+    isere_free(st);
+    return -1;
+  }
+  st->vm = __e.warm;
 
   uv__queue_insert_tail(&__e.inflight, &st->node);
   isere_timer_init(&req->deadline, __on_deadline, req);
@@ -450,20 +425,11 @@ size_t isere_engine_heap_used(void)
   return __e.warm != NULL ? js_vm_heap_used(__e.warm) : 0;
 }
 
-const char *isere_engine_mode(void)
-{
-  return __e.cold ? "cold" : "warm";
-}
-
 int isere_engine_init(void)
 {
   memset(&__e, 0, sizeof(__e));
   uv__queue_init(&__e.inflight);
   uv__queue_init(&__e.timers);
-
-  const char *mode = getenv("ISERE_JS_MODE");
-  __e.cold = mode != NULL && strcmp(mode, "cold") == 0;
-  isere_metrics_js_mode(isere_engine_mode());
 
   __e.timeout_ms = ISERE_HANDLER_TIMEOUT_MS;
   const char *timeout = getenv("ISERE_HANDLER_TIMEOUT_MS");
@@ -482,20 +448,18 @@ int isere_engine_init(void)
     }
   }
 
-  if (!__e.cold) {
-    uint32_t phases[ISERE_PHASE_COUNT] = { 0 };
-    __e.warm = js_vm_new(-1, phases);
-    if (__e.warm == NULL) {
-      return -1;
-    }
-    isere_metrics_js_instance(1);
-    for (int i = 0; i < ISERE_PHASE_COUNT; i++) {
-      isere_metrics_mark_phase_boot((isere_phase_t)i, phases[i]);
-    }
-    for (uint32_t i = 0; i < isere_app.num_routes; i++) {
-      if (isere_app.routes[i].kind == ISERE_ROUTE_JS) {
-        isere_metrics_route_resident((int)i, js_vm_module_resident(__e.warm, isere_app.routes[i].module));
-      }
+  uint32_t phases[ISERE_PHASE_COUNT] = { 0 };
+  __e.warm = js_vm_new(phases);
+  if (__e.warm == NULL) {
+    return -1;
+  }
+  isere_metrics_js_instance(1);
+  for (int i = 0; i < ISERE_PHASE_COUNT; i++) {
+    isere_metrics_mark_phase_boot((isere_phase_t)i, phases[i]);
+  }
+  for (uint32_t i = 0; i < isere_app.num_routes; i++) {
+    if (isere_app.routes[i].kind == ISERE_ROUTE_JS) {
+      isere_metrics_route_resident((int)i, js_vm_module_resident(__e.warm, isere_app.routes[i].module));
     }
   }
   return 0;
