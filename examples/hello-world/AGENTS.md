@@ -7,47 +7,61 @@ This repository is an [isère](https://github.com/jeeyo/isere) app: HTTP endpoin
 ```
 CMakeLists.txt        include(isere_import.cmake) → project() → isere_init() → isere_add_app(<target> APP_DIRS app)
 isere_import.cmake    finds isère and the board's toolchain; keep it identical to isere/cmake/isere_import.cmake
+isere.json            the app's name, description, version and env
 app/index.js          the handler: every request that isn't a file in app/
 app/*.js              other modules index.js imports, by file name
-app/config.json       optional config, the handler's env
 app/<anything else>   served as it is at its path, and readable with isere.asset()
 isere/                isère (submodule); its examples/jwks is a larger example (JWT verification)
 ```
 
-`isere_add_app(<target> APP_DIRS dir1 dir2 ...)` embeds every file of each directory into the firmware at build time, as C arrays in flash. Nothing is read from a file system at run time. With several directories, later ones are laid over earlier ones: a file of the same name replaces the earlier one, and `config.json` keys merge, later ones winning.
+`isere_add_app(<target> APP_DIRS dir1 dir2 ...)` embeds every file of each directory into the firmware at build time, as C arrays in flash. Nothing is read from a file system at run time. With several directories, later ones are laid over earlier ones: a file of the same name replaces the earlier one.
 
-## What each file is
+## isere.json
 
-There is no manifest and no routing table. What a file does follows from where it is:
+At the repository root, next to `CMakeLists.txt` (not in `app/`, where every file is served). `isere_add_app` reads it from the directory of the `CMakeLists.txt` that calls it, or from `MANIFEST <file>`. It is optional, and so is every key:
+
+```json
+{
+  "name": "hello-world",
+  "description": "A starting point for an isère app",
+  "version": "0.1.0",
+  "env": { "greeting": "hello" }
+}
+```
+
+- **`env`** reaches the handler as its `env` argument. On the Linux build, the `ISERE_CONFIG` environment variable (JSON) is merged over it.
+- **`name`** (default: the CMake target) and **`version`** are reported at `GET /__version` and in the boot log. They may only use letters, digits and `. _ - @ /` (name) or `. + _ -` (version).
+- **`description`** is embedded, for whoever reads the firmware.
+- Any other key fails the build, so a typo doesn't go unnoticed.
+
+## What each file in app/ is
+
+There is no routing table. What a file does follows from where it is:
 
 - **`index.js`** (required) handles every request except isère's own endpoints and the app's other files. It branches on the path itself:
 
   ```js
-  import * as admin from './admin.js'
+  import { admin } from './admin.js'
 
   export default {
     async fetch(request, env, ctx) {
       const { pathname } = new URL(request.url)
       if (pathname === '/') return new Response('hello\n')
-      if (pathname === '/admin') return isere.call(admin, request)   // hand over to another module
+      if (pathname === '/admin') return admin(request, env)   // a function from another module
       return new Response('not found\n', { status: 404 })
     },
   }
   ```
-
-  `isere.call(module, request)` calls another module's handler in either style (below) and returns a promise of its result.
 - **Other `*.js` files at the top** are modules, imported by file name (`./jwt.js`). They are not served. `.js` files in subdirectories are static files (for a browser).
-- **`config.json`** (optional) holds an object that reaches the handler as `env`. It is not served. On the Linux build, the `ISERE_CONFIG` environment variable (JSON) is merged over it.
 - **Every other file** is served as it is at its path (`app/logo.svg` at `/logo.svg`, `app/.well-known/jwks.json` at `/.well-known/jwks.json`) from flash, without touching JS, with a content type from its extension. Only `GET` and `HEAD`; other methods answer 405. Paths match exactly, without the query. The same file can be read from JS with `isere.asset()`; see [Data in flash](#data-in-flash-assets).
 - **Names starting with `.`** are left out (`.gitignore`, `.DS_Store`), except `.well-known/`.
-- isère's own endpoints are always there: `GET /__version` (build ID and engine) and `GET /__metrics` (see [Measuring](#measuring)). Don't use these paths.
+- isère's own endpoints are always there: `GET /__version` (name and version from `isere.json`, build ID and engine) and `GET /__metrics` (see [Measuring](#measuring)). Don't use these paths.
 
 ## Handlers
 
-Two styles. The Workers style is preferred:
+`index.js` exports a Workers-style handler: a Request in, a Response (or a Promise of one) out.
 
 ```js
-// Workers style: a Request in, a Response (or a Promise of one) out
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)              // http://<Host header><path>?<query>
@@ -57,17 +71,11 @@ export default {
 }
 ```
 
-```js
-// Lambda style: event.httpMethod, path, query (raw string), headers (object), body
-// (parsed JSON when it is JSON, else the raw string); context.env is the config
-export const handler = async (event, context) => ({ statusCode: 200, headers: { 'content-type': 'application/json' }, body: { ok: true } })
-```
-
-- A handler may also return a plain string (200, `text/plain`). An object `body` in the Lambda style is sent as JSON.
+- A handler may also return a plain string (200, `text/plain`). Anything else (an object, `undefined`) answers 500.
 - `Response.json(data, init)`, `request.text()`, `request.json()`, `request.arrayBuffer()` work. Bodies can be strings, `ArrayBuffer`s or typed arrays.
 - Redirects are ordinary responses: `new Response(null, { status: 302, headers: { location: target } })`.
 - A thrown error or a rejected promise answers **500**; a handler that hasn't answered after **5 s** gets **504**, and a busy loop is interrupted at that deadline.
-- Modules import each other with relative names: `import { verify } from './jwt.js'`. Module-level state (caches, counters) persists across requests in the default warm mode; it is lost if the engine instance is replaced after an out-of-memory error.
+- Modules import each other with relative names: `import { verify } from './jwt.js'`. Module-level state (caches, counters) persists across requests; it is lost if the engine instance is replaced after an out-of-memory error.
 - **Work ends with the response.** When a handler responds, isère cancels that request's pending timers and `fetch`es. `ctx.waitUntil(promise)` exists for compatibility but does not extend the request, so finish everything before responding.
 
 ## What exists in JS
@@ -85,7 +93,6 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`, `performance.now()` | Timers belong to the request that set them and are cancelled when it responds. |
 | `console.log/info/warn/error` | Lines go to stderr on Linux and to the UART on a board. |
 | `isere.asset(name)` | A file of the app by its path (`"table.bin"`), read from flash in slices; see below. |
-| `isere.call(module, request)` | Calls another module's handler, in either style, from `index.js`. |
 | `isere.spin(ms)`, `isere.alloc(bytes)` | Calibration helpers; not for apps. |
 
 Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `window`, `document`, `localStorage`), `WebSocket`, `ReadableStream` bodies, `FormData`, `Blob`, `caches`, KV or any storage. Data an app needs must be in its source, config or assets, or be fetched.

@@ -1,11 +1,10 @@
 // isère's test app, laid over examples/jwks/app: this index.js replaces the example's, so it
-// serves the example's /verify as well as the test endpoints. Lambda-style modules
-// (hello.js, t_lambda_echo.js) go through isere.call(), which calls either handler style.
+// serves the example's /verify as well as the test endpoints. Each endpoint is a module of
+// its own, imported here and called like any other function.
 import * as hello from './hello.js'
 import * as verify from './verify.js'
 import * as calibrate from './calibrate.js'
 import * as echo from './t_echo.js'
-import * as lambdaEcho from './t_lambda_echo.js'
 import * as state from './t_state.js'
 import * as throwSync from './t_throw.js'
 import * as throwAsync from './t_throw_async.js'
@@ -42,7 +41,6 @@ const endpoints = {
   '/__calibrate/alloc': [calibrate, 'GET'],
   '/__calibrate/sleep': [calibrate, 'GET'],
   '/__test/echo': [echo, '*'],
-  '/__test/lambda-echo': [lambdaEcho, 'GET'],
   '/__test/state': [state, 'GET'],
   '/__test/throw': [throwSync, 'GET'],
   '/__test/throw-async': [throwAsync, 'GET'],
@@ -72,7 +70,7 @@ const endpoints = {
 }
 
 export default {
-  fetch(request) {
+  fetch(request, env, ctx) {
     const endpoint = endpoints[new URL(request.url).pathname]
     if (endpoint === undefined) {
       return new Response('not found\n', { status: 404 })
@@ -81,6 +79,6 @@ export default {
     if (methods !== '*' && request.method !== methods && !(request.method === 'HEAD' && methods === 'GET')) {
       return new Response('method not allowed\n', { status: 405, headers: { allow: 'GET, HEAD' } })
     }
-    return isere.call(module, request)
+    return module.default.fetch(request, env, ctx)
   },
 }

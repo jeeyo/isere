@@ -1,4 +1,4 @@
-// Every request that isn't a file in this directory comes here. config.json is `env`.
+// Every request that isn't a file in this directory comes here. env is "env" in ../isere.json.
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)

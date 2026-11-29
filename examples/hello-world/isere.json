@@ -1,0 +1,8 @@
+{
+  "name": "hello-world",
+  "description": "A starting point for an isère app",
+  "version": "0.1.0",
+  "env": {
+    "greeting": "hello"
+  }
+}

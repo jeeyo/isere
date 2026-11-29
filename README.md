@@ -17,7 +17,7 @@ export default {
 
 ## Build your own app
 
-An app is a directory: `index.js` handles every request, other files in it are served as they are, and an optional `config.json` reaches the handler as `env`. There is no routing table; `index.js` branches on the path itself. Your project includes isère the way projects include the Raspberry Pi Pico SDK:
+An app is a directory: `index.js` handles every request, other files in it are served as they are, and `isere.json` at the project root names the app and gives the handler its `env`. There is no routing table; `index.js` branches on the path itself. Your project includes isère the way projects include the Raspberry Pi Pico SDK:
 
 ```cmake
 cmake_minimum_required(VERSION 3.19)

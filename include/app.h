@@ -42,7 +42,7 @@ typedef struct {
   uint32_t num_modules;
   const isere_app_route_t *routes;
   uint32_t num_routes;
-  const char *config;       // JSON object, merged from every app directory's config.json
+  const char *config;       // JSON object: "env" in isere.json
   uint32_t config_len;
   const char *prelude;      // src/prelude.js, shared by both engines
   uint32_t prelude_len;
@@ -52,6 +52,10 @@ typedef struct {
   // length), so only what it reads enters the JS heap
   const isere_app_module_t *assets;
   uint32_t num_assets;
+  // from isere.json at the project's root (name defaults to the CMake target)
+  const char *name;
+  const char *description;
+  const char *version;
 } isere_app_t;
 
 extern const isere_app_t isere_app;

@@ -6,9 +6,8 @@
 // Headers/Request/Response, URL, fetch and a crypto.subtle subset, following the
 // Cloudflare Workers API so handlers stay portable.
 //
-// Two handler styles are supported:
-//   export default { async fetch(request, env, ctx) { return new Response(...) } }   (Workers)
-//   export const handler = async (event, context) => ({ statusCode, headers, body }) (Lambda)
+// The app's index.js is the handler, in the Workers style:
+//   export default { async fetch(request, env, ctx) { return new Response(...) } }
 //
 // Written for JerryScript's ES2020 subset: no optional chaining or nullish coalescing.
 (function (native) {
@@ -288,7 +287,6 @@
   // --------------------------------------------------------------- dispatch
 
   var modules = [];
-  var STATUS_TEXT_DEFAULT = 200;
 
   function sendError(id, err) {
     console.error('handler failed:', err);
@@ -308,28 +306,12 @@
       status = validStatus(res.status);
       res.headers.forEach(function (v, k) { flat.push(k, v); });
       body = res._body;
-    } else if (res !== null && typeof res === 'object') {
-      // Lambda-style result
-      status = res.statusCode === undefined ? STATUS_TEXT_DEFAULT : validStatus(res.statusCode);
-      var headers = res.headers;
-      if (headers !== null && typeof headers === 'object') {
-        var keys = Object.keys(headers);
-        for (var i = 0; i < keys.length; i++) {
-          var v = headers[keys[i]];
-          if (v !== undefined && v !== null) flat.push(keys[i], String(v));
-        }
-      }
-      body = res.body;
-      if (body !== null && typeof body === 'object' && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body)) {
-        body = JSON.stringify(body);
-      }
     } else if (typeof res === 'string') {
       status = 200;
       flat.push('content-type', 'text/plain;charset=UTF-8');
       body = res;
     } else {
-      status = 200;
-      body = undefined;
+      throw new TypeError('the handler returned neither a Response nor a string');
     }
 
     if (body === null || body === undefined) body = undefined;
@@ -348,54 +330,6 @@
     modules[index] = ns;
   };
 
-  // calls a module's handler, in either style, and returns what it returned: a Response, a
-  // Lambda-style object or a string, or a promise of one (send() takes all of them)
-  function invoke(ns, request, method, path, query, flat, body) {
-    if (ns && ns['default'] && typeof ns['default'].fetch === 'function') {
-      return ns['default'].fetch(request, env, ctx);
-    }
-    if (ns && typeof ns.handler === 'function') {
-      var obj = {};
-      for (var j = 0; j + 1 < flat.length; j += 2) {
-        obj[flat[j]] = obj[flat[j]] === undefined ? flat[j + 1] : obj[flat[j]] + ', ' + flat[j + 1];
-      }
-      var parsed = body;
-      try {
-        var json = JSON.parse(body);
-        if (json !== null && typeof json === 'object') parsed = json;
-      } catch (e) {}
-      var event = { httpMethod: method, path: path, query: query, headers: obj, body: parsed, isBase64Encoded: false };
-      var context = {
-        functionName: 'handler', functionVersion: '1', memoryLimitInMB: 0,
-        callbackWaitsForEmptyEventLoop: false, env: env,
-      };
-      return new Promise(function (resolve, reject) {
-        var r = ns.handler(event, context, resolve);
-        if (r !== undefined && r !== null && typeof r.then === 'function') r.then(resolve, reject);
-        else if (r !== undefined) resolve(r);
-      });
-    }
-    throw new Error('module exports neither default.fetch nor handler');
-  }
-
-  // index.js is the app's one entry; it can hand a request on to another module, in
-  // either handler style: `import * as admin from './admin.js'` ... `return isere.call(admin, request)`
-  g.isere.call = function (ns, request) {
-    if (ns && ns['default'] && typeof ns['default'].fetch === 'function') {
-      return Promise.resolve(ns['default'].fetch(request, env, ctx));
-    }
-    var url = new URL(request.url);
-    return request.text().then(function (body) {
-      // the headers as they arrived, so Lambda-style handlers keep their case
-      var flat = request._flat;
-      if (!flat) {
-        flat = [];
-        request.headers.forEach(function (v, k) { flat.push(k, v); });
-      }
-      return invoke(ns, request, request.method, url.pathname, url.search.replace(/^\?/, ''), flat, body);
-    });
-  };
-
   g.__isere_dispatch = function (index, id, method, path, query, flat, body) {
     var ns = modules[index];
     var result;
@@ -408,8 +342,10 @@
         headers: headers,
         body: method === 'GET' || method === 'HEAD' ? null : body,
       });
-      request._flat = flat;
-      result = invoke(ns, request, method, path, query, flat, body);
+      if (!ns || !ns['default'] || typeof ns['default'].fetch !== 'function') {
+        throw new Error('index.js does not export default { fetch(request, env, ctx) }');
+      }
+      result = ns['default'].fetch(request, env, ctx);
     } catch (e) {
       sendError(id, e);
       return;

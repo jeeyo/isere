@@ -13,4 +13,5 @@ project(isere C CXX ASM)
 set(ISERE_APP_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/examples/jwks/app" CACHE STRING "App directories to embed (;-separated)")
 
 isere_init()
-isere_add_app(isere APP_DIRS ${ISERE_APP_DIRS})
+# the jwks example's isere.json: name, version and env
+isere_add_app(isere APP_DIRS ${ISERE_APP_DIRS} MANIFEST examples/jwks/isere.json)

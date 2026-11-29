@@ -5,14 +5,14 @@ JWT verification against a cached JWKS, as an [isère](https://github.com/jeeyo/
 ```
 CMakeLists.txt        includes isère, builds the app into firmware
 isere_import.cmake    finds isère and sets up the board's toolchain (copied from isère, keep it identical)
+isere.json            name, version, and the JWKS settings as env
 app/index.js          the handler: sends /verify to verify.js, 404 for anything else
-app/config.json       the JWKS settings, the handler's env
 app/verify.js         GET /verify: checks Authorization: Bearer <jwt> against the JWKS, 200 with the claims or 401
 app/jwt.js            JWT parsing and RS256/ES256 verification with crypto.subtle, and the JWKS cache
 app/.well-known/jwks.json  the board's own public keys, served from flash at /.well-known/jwks.json without JS
 ```
 
-| Config | Meaning | Default |
+| `env` in isere.json | Meaning | Default |
 |---|---|---|
 | `jwks_url` | Where to fetch the JWKS. HTTP only on a board (no CA bundle there yet). | the app's own `/.well-known/jwks.json`, over loopback |
 | `jwks_ttl_ms` | How long a fetched JWKS is trusted. | 300000 |

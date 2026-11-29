@@ -1,17 +1,21 @@
-# Embeds isère's application into C: cmake -DAPP_DIRS="dir1|dir2" -DPRELUDE=file -DOUTPUT=app_bundle.c -P bundle_app.cmake
+# Embeds isère's application into C:
+#   cmake -DAPP_DIRS="dir1|dir2" [-DMANIFEST=isere.json] [-DAPP_TARGET=name] -DPRELUDE=file -DOUTPUT=app_bundle.c -P bundle_app.cmake
 #
-# An app directory has no manifest. What a file is follows from where it is:
+# The manifest, isere.json at the project's root (not in an app directory), describes the app:
+#   { "name": "my-app", "description": "...", "version": "1.0.0", "env": { ... } }
+# all optional: name defaults to the target, env (the handler's env) to {}.
+#
+# Every file in an app directory is served or run; what a file is follows from where it is:
 #   index.js             the handler: every request that isn't a static file or a built-in
 #                        (/__version, /__metrics) goes to its default export's fetch()
 #   *.js (at the top)    modules index.js and each other import, by file name ("./jwt.js")
-#   config.json          optional; its object becomes the handler's env (not served)
 #   everything else      static files, served as they are at their path (app/a/b.txt at
 #                        /a/b.txt, GET and HEAD only) and readable from JS with isere.asset()
 # Names starting with "." are left out (.gitignore, .DS_Store, .claude/), except .well-known/.
 #
 # With several directories, later ones are laid over earlier ones: a file of the same name
-# replaces the earlier one, and config.json keys are merged, later ones winning. That lets
-# a test app add endpoints to an example by replacing its index.js.
+# replaces the earlier one. That lets a test app add endpoints to an example by replacing
+# its index.js.
 
 cmake_minimum_required(VERSION 3.19)
 
@@ -31,6 +35,8 @@ endfunction()
 function(c_string value out_var)
   string(REPLACE "\\" "\\\\" value "${value}")
   string(REPLACE "\"" "\\\"" value "${value}")
+  string(REPLACE "\n" "\\n" value "${value}")
+  string(REPLACE "\r" "\\r" value "${value}")
   set(${out_var} "\"${value}\"" PARENT_SCOPE)
 endfunction()
 
@@ -61,7 +67,46 @@ set(module_names "")
 set(module_paths "")
 set(file_names "")
 set(file_paths "")
+# the manifest: name, description, version and env
+set(app_name "${APP_TARGET}")
+set(app_description "")
+set(app_version "")
 set(config "{}")
+if(MANIFEST)
+  file(READ "${MANIFEST}" manifest)
+  string(JSON type ERROR_VARIABLE err TYPE "${manifest}")
+  if(err OR NOT type STREQUAL "OBJECT")
+    message(FATAL_ERROR "${MANIFEST} must hold a JSON object: ${err}")
+  endif()
+  string(JSON n LENGTH "${manifest}")
+  if(n GREATER 0)
+    math(EXPR last "${n} - 1")
+    foreach(i RANGE ${last})
+      string(JSON key MEMBER "${manifest}" ${i})
+      string(JSON type TYPE "${manifest}" "${key}")
+      if(key STREQUAL "env")
+        if(NOT type STREQUAL "OBJECT")
+          message(FATAL_ERROR "${MANIFEST}: \"env\" must be an object")
+        endif()
+        string(JSON config GET "${manifest}" env)
+      elseif(key MATCHES "^(name|description|version)$")
+        if(NOT type STREQUAL "STRING")
+          message(FATAL_ERROR "${MANIFEST}: \"${key}\" must be a string")
+        endif()
+        string(JSON app_${key} GET "${manifest}" "${key}")
+      else()
+        message(FATAL_ERROR "${MANIFEST}: unknown key \"${key}\" (isere.json takes name, description, version and env)")
+      endif()
+    endforeach()
+  endif()
+endif()
+# name and version go into /__version's JSON as they are, so they are kept to plain characters
+if(NOT app_name MATCHES "^[A-Za-z0-9._@/-]*$")
+  message(FATAL_ERROR "${MANIFEST}: \"name\" may only use letters, digits and . _ - @ /")
+endif()
+if(NOT app_version MATCHES "^[A-Za-z0-9.+_-]*$")
+  message(FATAL_ERROR "${MANIFEST}: \"version\" may only use letters, digits and . + _ -")
+endif()
 
 foreach(dir IN LISTS APP_DIRS)
   if(NOT IS_DIRECTORY "${dir}")
@@ -76,29 +121,7 @@ foreach(dir IN LISTS APP_DIRS)
       continue()
     endif()
 
-    if(rel STREQUAL "config.json")
-      file(READ "${dir}/config.json" json)
-      string(JSON type ERROR_VARIABLE err TYPE "${json}")
-      if(err OR NOT type STREQUAL "OBJECT")
-        message(FATAL_ERROR "${dir}/config.json must hold a JSON object")
-      endif()
-      string(JSON n LENGTH "${json}")
-      if(n GREATER 0)
-        math(EXPR last "${n} - 1")
-        foreach(i RANGE ${last})
-          string(JSON key MEMBER "${json}" ${i})
-          string(JSON value GET "${json}" "${key}")
-          string(JSON type TYPE "${json}" "${key}")
-          if(type STREQUAL "STRING")
-            # GET unquotes strings; SET wants JSON
-            string(REPLACE "\\" "\\\\" value "${value}")
-            string(REPLACE "\"" "\\\"" value "${value}")
-            set(value "\"${value}\"")
-          endif()
-          string(JSON config SET "${config}" "${key}" "${value}")
-        endforeach()
-      endif()
-    elseif(rel MATCHES "^[^/]+\\.js$")
+    if(rel MATCHES "^[^/]+\\.js$")
       list(FIND module_names "${rel}" i)
       if(i GREATER_EQUAL 0)
         list(REMOVE_AT module_names ${i})
@@ -183,7 +206,11 @@ if(part_index EQUAL 0)
   set(part_entries "  { NULL, NULL, 0 },\n")
 endif()
 
-file(WRITE "${OUTPUT}.tmp" "/* generated by tools/bundle_app.cmake from: ${APP_DIRS} */
+c_string("${app_name}" app_name_c)
+c_string("${app_description}" app_description_c)
+c_string("${app_version}" app_version_c)
+
+file(WRITE "${OUTPUT}.tmp" "/* generated by tools/bundle_app.cmake from: ${APP_DIRS} ${MANIFEST} */
 #include <stddef.h>
 #include \"app.h\"
 
@@ -210,6 +237,7 @@ const isere_app_t isere_app = {
   __prelude, ${prelude_bytes_LEN},
   __prelude_parts, ${part_index},
   __assets, ${num_files},
+  ${app_name_c}, ${app_description_c}, ${app_version_c},
 };
 ")
 # only touch the output when it changes, so unrelated edits don't rebuild it

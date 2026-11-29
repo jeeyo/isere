@@ -183,12 +183,4 @@ describe('risky handlers', () => {
     assert.notEqual(got.random, '0'.repeat(32));
     assert.equal(got.utf8, 'é€😀');
   });
-
-  it('the Lambda-style handler signature still works', async () => {
-    const got = JSON.parse((await request(server.url, '/__test/lambda-echo?x=1', { headers: { 'X-Case': 'Kept' } })).body);
-    assert.equal(got.method, 'GET');
-    assert.equal(got.path, '/__test/lambda-echo');
-    assert.equal(got.query, 'x=1');
-    assert.equal(got.headers['X-Case'], 'Kept');
-  });
 });

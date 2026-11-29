@@ -110,7 +110,7 @@ isère allocates JerryScript's context and arena itself before `jerry_init()` (`
 
 ### Checking the choice on hardware
 
-`/__version` reports the running engine (`"runtime"`), and the boot log prints it: `[httpd] Listening on port 8080 (jerryscript)`. An engine that can't start logs `unable to start the JS engine` and httpd does not listen. Then run the suite and the benchmark through `tools/hil.sh --runtime <engine>` and compare `heap_min_free`, `js.heap_used` and `httpd_stack_used` at `/__metrics` against the sizes above.
+`/__version` reports the app (`"name"`, `"version"`, from `isere.json`) and the running engine (`"runtime"`), and the boot log prints them: `[httpd] isere-jwks 0.1.0 listening on port 8080 (jerryscript)`. An engine that can't start logs `unable to start the JS engine` and httpd does not listen. Then run the suite and the benchmark through `tools/hil.sh --runtime <engine>` and compare `heap_min_free`, `js.heap_used` and `httpd_stack_used` at `/__metrics` against the sizes above.
 
 ## Modules to implement
 

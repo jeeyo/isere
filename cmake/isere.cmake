@@ -1,7 +1,7 @@
 # isère as a library for apps. After project():
 #
 #   isere_init()                                   builds isère's core once
-#   isere_add_app(<target> APP_DIRS <dir>... [BUILD_ID <id>])
+#   isere_add_app(<target> APP_DIRS <dir>... [MANIFEST <isere.json>] [BUILD_ID <id>])
 #
 # <target> is an ordinary executable afterwards. Call both in the top-level CMakeLists.txt.
 # Targets isère creates: isere_core, isere_quickjs, isere_jerry_internal, isere_mbedtls,
@@ -273,7 +273,7 @@ function(_isere_build_core)
 endfunction()
 
 function(isere_add_app tgt)
-  cmake_parse_arguments(ARG "" "BUILD_ID" "APP_DIRS" ${ARGN})
+  cmake_parse_arguments(ARG "" "BUILD_ID;MANIFEST" "APP_DIRS" ${ARGN})
   if(NOT TARGET isere_core)
     message(FATAL_ERROR "isere_add_app(${tgt}): call isere_init() after project() first")
   endif()
@@ -295,12 +295,30 @@ function(isere_add_app tgt)
     list(APPEND app_depends ${app_files})
   endforeach()
 
-  # the app: modules, static files, config and the prelude, regenerated when any of them change
+  # isere.json: the app's name, description, version and env; next to the CMakeLists.txt
+  # that calls this, unless MANIFEST names another (it is optional)
+  if(ARG_MANIFEST)
+    get_filename_component(manifest "${ARG_MANIFEST}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(NOT EXISTS "${manifest}")
+      message(FATAL_ERROR "isere_add_app(${tgt}): MANIFEST ${manifest} does not exist")
+    endif()
+  elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/isere.json")
+    set(manifest "${CMAKE_CURRENT_SOURCE_DIR}/isere.json")
+  else()
+    set(manifest "")
+  endif()
+  if(manifest)
+    list(APPEND app_depends "${manifest}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+  endif()
+
+  # the app: modules, static files, the manifest and the prelude, regenerated when any of them change
   set(gen "${CMAKE_CURRENT_BINARY_DIR}/isere_gen/${tgt}")
   string(REPLACE ";" "|" app_dirs_arg "${app_dirs}")
   add_custom_command(
     OUTPUT ${gen}/app_bundle.c
-    COMMAND ${CMAKE_COMMAND} "-DAPP_DIRS=${app_dirs_arg}" -DPRELUDE=${ISERE_DIR}/src/prelude.js
+    COMMAND ${CMAKE_COMMAND} "-DAPP_DIRS=${app_dirs_arg}" "-DMANIFEST=${manifest}" "-DAPP_TARGET=${tgt}"
+      -DPRELUDE=${ISERE_DIR}/src/prelude.js
       -DOUTPUT=${gen}/app_bundle.c -P ${ISERE_DIR}/tools/bundle_app.cmake
     DEPENDS ${app_depends}
     COMMENT "Bundling ${tgt}'s app from ${app_dirs}"

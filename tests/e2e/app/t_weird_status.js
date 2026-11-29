@@ -1,1 +1,3 @@
-export const handler = async () => ({ statusCode: 12345, body: 'weird status' })
+export default {
+  fetch: () => new Response('weird status', { status: 12345 }),
+}
