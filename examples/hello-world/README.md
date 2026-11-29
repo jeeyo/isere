@@ -56,8 +56,8 @@ The board gets its address by DHCP over Ethernet and prints `isere: ip A.B.C.D` 
 ## Writing the app
 
 - `app/index.js` answers every request except isère's own `/__version` and `/__metrics` and the other files in `app/`, which are served as they are. It branches on the path itself. `app/config.json` reaches it as `env`.
-- Each `*.js` file in `app/` is a module. A handler exports a Workers-style `fetch(request, env)` or a Lambda-style `handler(event, context)`.
-- More directories can be added: `isere_add_app(hello_world APP_DIRS app more)`; later directories' config wins.
+- Other `*.js` files at the top of `app/` are modules `index.js` imports. A handler exports a Workers-style `fetch(request, env)` or a Lambda-style `handler(event, context)`; `isere.call(module, request)` hands a request to another module's handler.
+- More directories can be added: `isere_add_app(hello_world APP_DIRS app more)`. Later directories are laid over earlier ones: a file of the same name replaces the earlier one, and `config.json` keys merge.
 
 A larger example, JWT verification against a cached JWKS, is in `isere/examples/jwks`. isère's [README](https://github.com/jeeyo/isere#readme), [PORTING.md](https://github.com/jeeyo/isere/blob/main/PORTING.md) and [BENCHMARK.md](https://github.com/jeeyo/isere/blob/main/BENCHMARK.md) cover the rest.
 
