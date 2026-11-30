@@ -476,6 +476,51 @@ static JSValue __n_pbkdf2(JSContext *ctx, JSValueConst this_val, int argc, JSVal
   return result;
 }
 
+// a request's body, read from the receive buffer (valid until its response is sent):
+// kind 0 as text, 1 as bytes
+static JSValue __n_request_body(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0, kind = 0;
+  if (JS_ToUint32(ctx, &id, argv[0]) < 0 || JS_ToUint32(ctx, &kind, argv[1]) < 0) {
+    return JS_EXCEPTION;
+  }
+  isere_request_t *req = isere_js_find_request(id);
+  if (req == NULL || req->responded) {
+    return JS_ThrowTypeError(ctx, "the request's body is gone: its response was sent");
+  }
+  const char *body = req->buf + req->body.off;
+  return kind == 0 ? JS_NewStringLen(ctx, body, req->body.len)
+    : JS_NewUint8ArrayCopy(ctx, (const uint8_t *)body, req->body.len);
+}
+
+static JSValue __n_url_split(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  size_t len = 0;
+  const char *s = JS_ToCStringLen(ctx, &len, argv[0]);
+  if (s == NULL) {
+    return JS_EXCEPTION;
+  }
+  http_span_t parts[5];
+  JSValue result;
+  if (isere_js_url_split(s, len, parts) < 0) {
+    result = JS_NULL;
+  } else {
+    char scheme[64];
+    size_t n = parts[0].len < sizeof(scheme) ? parts[0].len : sizeof(scheme);
+    for (size_t i = 0; i < n; i++) {
+      scheme[i] = (s[i] >= 'A' && s[i] <= 'Z') ? (char)(s[i] - 'A' + 'a') : s[i];
+    }
+    result = JS_NewArray(ctx);
+    JS_SetPropertyUint32(ctx, result, 0, parts[0].len <= sizeof(scheme)
+      ? JS_NewStringLen(ctx, scheme, n) : JS_NewStringLen(ctx, s, parts[0].len));
+    for (uint32_t i = 1; i < 5; i++) {
+      JS_SetPropertyUint32(ctx, result, i, JS_NewStringLen(ctx, s + parts[i].off, parts[i].len));
+    }
+  }
+  JS_FreeCString(ctx, s);
+  return result;
+}
+
 static JSValue __n_random_fill(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {
   size_t len = 0;
@@ -633,6 +678,8 @@ static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("digest", 2, __n_digest),
   JS_CFUNC_DEF("hmac", 3, __n_hmac),
   JS_CFUNC_DEF("pbkdf2", 5, __n_pbkdf2),
+  JS_CFUNC_DEF("requestBody", 2, __n_request_body),
+  JS_CFUNC_DEF("urlSplit", 1, __n_url_split),
   JS_CFUNC_DEF("randomFill", 1, __n_random_fill),
   JS_CFUNC_DEF("fetch", 5, __n_fetch),
   JS_CFUNC_DEF("spin", 1, __n_spin),
@@ -869,26 +916,35 @@ int js_vm_dispatch(js_vm_t *vm, isere_request_t *req)
   const char *buf = req->buf;
   const http_request_head_t *head = req->head;
 
-  // the one copy from the receive buffer into the engine, length-aware
-  JSValue headers = JS_NewArray(ctx);
-  for (size_t i = 0; i < head->num_headers; i++) {
-    const http_header_t *h = &req->headers[i];
-    JS_SetPropertyUint32(ctx, headers, (uint32_t)(2 * i), JS_NewStringLen(ctx, buf + h->name.off, h->name.len));
-    JS_SetPropertyUint32(ctx, headers, (uint32_t)(2 * i + 1), JS_NewStringLen(ctx, buf + h->value.off, h->value.len));
+  // names lower-cased and repeats merged here, so the prelude adopts the arrays as its
+  // Headers instead of appending one header at a time
+  size_t count = 0;
+  isere_js_header_t *hs = isere_js_request_headers(req, &count);
+  if (hs == NULL && count > 0) {
+    return -1;
   }
+  JSValue names = JS_NewArray(ctx);
+  JSValue values = JS_NewArray(ctx);
+  for (size_t i = 0; i < count; i++) {
+    JS_SetPropertyUint32(ctx, names, (uint32_t)i, JS_NewStringLen(ctx, hs[i].name, hs[i].name_len));
+    JS_SetPropertyUint32(ctx, values, (uint32_t)i, JS_NewStringLen(ctx, hs[i].value, hs[i].value_len));
+  }
+  isere_free(hs);
 
-  JSValue args[7] = {
+  JSValue args[8] = {
     JS_NewInt32(ctx, req->route),
     JS_NewUint32(ctx, req->id),
     JS_NewStringLen(ctx, buf + head->method.off, head->method.len),
     JS_NewStringLen(ctx, buf + head->path.off, head->path.len),
     JS_NewStringLen(ctx, buf + head->query.off, head->query.len),
-    headers,
-    JS_NewStringLen(ctx, buf + req->body.off, req->body.len),
+    names,
+    values,
+    // the body stays in the receive buffer until the handler reads it (requestBody)
+    JS_NewUint32(ctx, (uint32_t)req->body.len),
   };
 
-  JSValue r = JS_Call(ctx, vm->dispatch, JS_UNDEFINED, 7, args);
-  for (int i = 0; i < 7; i++) {
+  JSValue r = JS_Call(ctx, vm->dispatch, JS_UNDEFINED, 8, args);
+  for (int i = 0; i < 8; i++) {
     JS_FreeValue(ctx, args[i]);
   }
   if (JS_IsException(r)) {

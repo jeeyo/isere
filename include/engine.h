@@ -111,6 +111,23 @@ const char *isere_js_config_overrides(size_t *len);
 // console output from JS
 void isere_js_log(int level, const char *msg, size_t len);
 
+// A request's headers the way the prelude's Headers holds them: names lower-cased,
+// a repeated name merged into one value joined with ", " in the order sent. Returns a
+// block (isere_free it) with *count of them, the strings inside the same block; NULL
+// with *count 0 when there are none, NULL with *count 1 when out of memory.
+typedef struct {
+  const char *name;
+  size_t name_len;
+  const char *value;
+  size_t value_len;
+} isere_js_header_t;
+isere_js_header_t *isere_js_request_headers(const isere_request_t *req, size_t *count);
+
+// Splits an absolute URL, scheme://authority path ?query #fragment, for the prelude's
+// URL. parts: scheme with its ':', authority, path, query with its '?', fragment with
+// its '#' (each may be empty except the scheme). Returns 0, or -1 if it isn't one.
+int isere_js_url_split(const char *s, size_t len, http_span_t parts[5]);
+
 // calibration helpers (criterion 6)
 void isere_js_spin(double ms);
 void isere_js_alloc(size_t bytes);

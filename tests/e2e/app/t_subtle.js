@@ -1,4 +1,4 @@
-// crypto.subtle HMAC and PBKDF2: POST a JSON case, get the result (hex) or the error's name.
+// crypto.subtle HMAC and PBKDF2, and Uint8Array base64/hex: POST a JSON case, get the result or the error's name.
 const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
 const bytes = (s) => {
   const out = new Uint8Array(s.length / 2)
@@ -20,6 +20,12 @@ async function run(c) {
     const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: c.hash, salt: bytes(c.salt), iterations: c.iterations }, key, c.bits)
     return hex(bits)
   }
+  if (c.op === 'fromBase64') return Uint8Array.fromBase64(c.input, c.options).toHex()
+  if (c.op === 'toBase64') return Uint8Array.fromHex(c.input).toBase64(c.options)
+  if (c.op === 'fromHex') return Uint8Array.fromHex(c.input).toHex()
+  if (c.op === 'toHex') return Uint8Array.fromHex(c.input).toHex()
+  if (c.op === 'atob') return [btoa(atob(c.input)), typeof atob, typeof btoa]
+  if (c.op === 'wrongThis') return Uint8Array.prototype.toHex.call(new Uint16Array(2))
   if (c.op === 'key') {
     const key = await crypto.subtle.importKey('raw', bytes(c.key), { name: 'HMAC', hash: c.hash }, true, ['sign'])
     return { type: key.type, algorithm: key.algorithm, extractable: key.extractable, usages: key.usages }

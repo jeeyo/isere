@@ -30,6 +30,7 @@ import * as fetchTest from './t_fetch.js'
 import * as fetchPending from './t_fetch_pending.js'
 import * as cryptoTest from './t_crypto.js'
 import * as subtle from './t_subtle.js'
+import * as urlTest from './t_url.js'
 import * as globals from './t_globals.js'
 import * as asset from './t_asset.js'
 import * as ws from './t_ws.js'
@@ -68,6 +69,7 @@ const endpoints = {
   '/__test/fetch-pending': [fetchPending, 'GET'],
   '/__test/crypto': [cryptoTest, 'GET'],
   '/__test/subtle': [subtle, 'POST'],
+  '/__test/url': [urlTest, 'GET'],
   '/__test/globals': [globals, 'GET'],
   '/__test/asset': [asset, 'GET'],
   '/__test/ws': [ws, 'GET'],

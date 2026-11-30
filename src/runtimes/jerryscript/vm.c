@@ -569,6 +569,185 @@ NATIVE(__n_pbkdf2)
   return result;
 }
 
+// a request's body, read from the receive buffer (valid until its response is sent):
+// kind 0 as text, 1 as bytes
+NATIVE(__n_request_body)
+{
+  isere_request_t *req = isere_js_find_request(__arg_u32(args, argc, 0));
+  if (req == NULL || req->responded) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "the request's body is gone: its response was sent");
+  }
+  const char *body = req->buf + req->body.off;
+  return __arg_u32(args, argc, 1) == 0 ? __string(body, req->body.len)
+    : __uint8array((const uint8_t *)body, req->body.len);
+}
+
+// Uint8Array.fromBase64 / fromHex and Uint8Array.prototype.toBase64 / toHex (ES2026),
+// defined on Uint8Array by __define_uint8array_methods()
+
+// a string option as UTF-8 into buf; 0 and *set 0 when undefined, -1 when not a string
+static int __string_option(jerry_value_t options, const char *key, char *buf, size_t cap, int *set)
+{
+  jerry_value_t v = jerry_object_get_sz(options, key);
+  int r = 0;
+  *set = 0;
+  if (jerry_value_is_undefined(v)) {
+    r = 0;
+  } else if (!jerry_value_is_string(v) || jerry_string_size(v, JERRY_ENCODING_UTF8) >= cap) {
+    r = -1;
+  } else {
+    jerry_size_t n = jerry_string_to_buffer(v, JERRY_ENCODING_UTF8, (jerry_char_t *)buf, (jerry_size_t)(cap - 1));
+    buf[n] = '\0';
+    *set = 1;
+  }
+  jerry_value_free(v);
+  return r;
+}
+
+// alphabet, and lastChunkHandling (last != NULL) or omitPadding (pad != NULL); -1 on a bad option
+static int __base64_options(jerry_value_t options, int *alphabet, int *last, int *pad)
+{
+  *alphabet = 0;
+  if (last != NULL) *last = 0;
+  if (pad != NULL) *pad = 1;
+  if (jerry_value_is_undefined(options)) {
+    return 0;
+  }
+  if (!jerry_value_is_object(options)) {
+    return -1;
+  }
+  char name[32];
+  int set = 0;
+  if (__string_option(options, "alphabet", name, sizeof(name), &set) < 0 ||
+      (*alphabet = isere_base64_alphabet(set ? name : NULL)) < 0) {
+    return -1;
+  }
+  if (last != NULL && (__string_option(options, "lastChunkHandling", name, sizeof(name), &set) < 0 ||
+      (*last = isere_base64_last_chunk(set ? name : NULL)) < 0)) {
+    return -1;
+  }
+  if (pad != NULL) {
+    jerry_value_t v = jerry_object_get_sz(options, "omitPadding");
+    *pad = !jerry_value_to_boolean(v);
+    jerry_value_free(v);
+  }
+  return 0;
+}
+
+static uint8_t *__this_uint8(const jerry_call_info_t *info, size_t *len)
+{
+  jerry_value_t self = info->this_value;
+  if (!jerry_value_is_typedarray(self) || jerry_typedarray_type(self) != JERRY_TYPEDARRAY_UINT8) {
+    return NULL;
+  }
+  return __bytes(self, len);
+}
+
+NATIVE(__n_from_base64)
+{
+  jerry_value_t s = __arg(args, argc, 0);
+  int alphabet = 0, last = 0;
+  if (!jerry_value_is_string(s)) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "fromBase64 takes a string");
+  }
+  if (__base64_options(__arg(args, argc, 1), &alphabet, &last, NULL) < 0) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "bad alphabet or lastChunkHandling");
+  }
+  size_t len = 0;
+  char *in = __cstring(s, &len);
+  uint8_t *out = in != NULL ? isere_malloc(len / 4 * 3 + 3) : NULL;
+  int n = out != NULL ? isere_base64_decode(in, len, alphabet, last, out) : -1;
+  isere_free(in);
+  jerry_value_t result = out == NULL ? jerry_throw_sz(JERRY_ERROR_RANGE, "out of memory")
+    : n < 0 ? jerry_throw_sz(JERRY_ERROR_SYNTAX, "invalid base64")
+    : __uint8array(out, (size_t)n);
+  isere_free(out);
+  return result;
+}
+
+NATIVE(__n_from_hex)
+{
+  jerry_value_t s = __arg(args, argc, 0);
+  if (!jerry_value_is_string(s)) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "fromHex takes a string");
+  }
+  size_t len = 0;
+  char *in = __cstring(s, &len);
+  uint8_t *out = in != NULL ? isere_malloc(len / 2 + 1) : NULL;
+  int n = out != NULL ? isere_hex_decode(in, len, out) : -1;
+  isere_free(in);
+  jerry_value_t result = out == NULL ? jerry_throw_sz(JERRY_ERROR_RANGE, "out of memory")
+    : n < 0 ? jerry_throw_sz(JERRY_ERROR_SYNTAX, "invalid hex")
+    : __uint8array(out, (size_t)n);
+  isere_free(out);
+  return result;
+}
+
+NATIVE(__n_to_base64)
+{
+  size_t len = 0;
+  uint8_t *in = __this_uint8(info, &len);
+  int alphabet = 0, pad = 1;
+  if (in == NULL) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "toBase64 needs a Uint8Array");
+  }
+  if (__base64_options(__arg(args, argc, 0), &alphabet, NULL, &pad) < 0) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "bad alphabet");
+  }
+  char *out = isere_malloc((len + 2) / 3 * 4 + 1);
+  if (out == NULL) {
+    return jerry_throw_sz(JERRY_ERROR_RANGE, "out of memory");
+  }
+  size_t n = isere_base64_encode(in, len, alphabet, pad, out);
+  jerry_value_t result = jerry_string((const jerry_char_t *)out, (jerry_size_t)n, JERRY_ENCODING_UTF8);
+  isere_free(out);
+  return result;
+}
+
+NATIVE(__n_to_hex)
+{
+  size_t len = 0;
+  uint8_t *in = __this_uint8(info, &len);
+  if (in == NULL) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "toHex needs a Uint8Array");
+  }
+  char *out = isere_malloc(len * 2 + 1);
+  if (out == NULL) {
+    return jerry_throw_sz(JERRY_ERROR_RANGE, "out of memory");
+  }
+  isere_hex_encode(in, len, out);
+  jerry_value_t result = jerry_string((const jerry_char_t *)out, (jerry_size_t)(len * 2), JERRY_ENCODING_UTF8);
+  isere_free(out);
+  return result;
+}
+
+NATIVE(__n_url_split)
+{
+  size_t len = 0;
+  char *s = __cstring(__arg(args, argc, 0), &len);
+  if (s == NULL) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "not a string");
+  }
+  http_span_t parts[5];
+  jerry_value_t result;
+  if (isere_js_url_split(s, len, parts) < 0) {
+    result = jerry_null();
+  } else {
+    // the scheme lower-cased, as URL.protocol is
+    for (uint32_t i = 0; i < parts[0].len; i++) {
+      if (s[i] >= 'A' && s[i] <= 'Z') s[i] = (char)(s[i] - 'A' + 'a');
+    }
+    result = jerry_array(5);
+    for (uint32_t i = 0; i < 5; i++) {
+      jerry_value_t v = __string(s + parts[i].off, parts[i].len);
+      jerry_value_free(jerry_object_set_index(result, i, v));
+      jerry_value_free(v);
+    }
+  }
+  isere_free(s);
+  return result;
+}
+
 NATIVE(__n_random_fill)
 {
   size_t len = 0;
@@ -723,6 +902,35 @@ static void __set_native(jerry_value_t obj, const char *name, jerry_external_han
   jerry_value_t f = jerry_function_external(fn);
   jerry_value_free(jerry_object_set_sz(obj, name, f));
   jerry_value_free(f);
+}
+
+// a built-in style method (writable, configurable, not enumerable)
+static void __define_method(jerry_value_t obj, const char *name, jerry_external_handler_t fn)
+{
+  jerry_property_descriptor_t desc = jerry_property_descriptor();
+  desc.flags = JERRY_PROP_IS_VALUE_DEFINED | JERRY_PROP_IS_WRITABLE_DEFINED | JERRY_PROP_IS_WRITABLE |
+    JERRY_PROP_IS_CONFIGURABLE_DEFINED | JERRY_PROP_IS_CONFIGURABLE | JERRY_PROP_IS_ENUMERABLE_DEFINED;
+  desc.value = jerry_function_external(fn);
+  jerry_value_t key = jerry_string_sz(name);
+  jerry_value_free(jerry_object_define_own_prop(obj, key, &desc));
+  jerry_value_free(key);
+  jerry_property_descriptor_free(&desc);
+}
+
+// Uint8Array.fromBase64 / fromHex and Uint8Array.prototype.toBase64 / toHex (ES2026),
+// which JerryScript lacks: the C functions are the methods, so they cost no JS heap
+static void __define_uint8array_methods(jerry_value_t global)
+{
+  jerry_value_t ctor = jerry_object_get_sz(global, "Uint8Array");
+  jerry_value_t proto = jerry_object_get_sz(ctor, "prototype");
+  if (jerry_value_is_object(ctor) && jerry_value_is_object(proto)) {
+    __define_method(ctor, "fromBase64", __n_from_base64);
+    __define_method(ctor, "fromHex", __n_from_hex);
+    __define_method(proto, "toBase64", __n_to_base64);
+    __define_method(proto, "toHex", __n_to_hex);
+  }
+  jerry_value_free(proto);
+  jerry_value_free(ctor);
 }
 
 // ------------------------------------------------------------------ modules
@@ -899,6 +1107,7 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   jerry_value_t global = jerry_current_realm();
   phase_us[ISERE_PHASE_CONTEXT] += __elapsed(&t);
 
+  __define_uint8array_methods(global);
   jerry_value_t natives = jerry_object();
   __set_native(natives, "log", __n_log);
   __set_native(natives, "setTimer", __n_set_timer);
@@ -916,6 +1125,8 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   __set_native(natives, "digest", __n_digest);
   __set_native(natives, "hmac", __n_hmac);
   __set_native(natives, "pbkdf2", __n_pbkdf2);
+  __set_native(natives, "requestBody", __n_request_body);
+  __set_native(natives, "urlSplit", __n_url_split);
   __set_native(natives, "randomFill", __n_random_fill);
   __set_native(natives, "fetch", __n_fetch);
   __set_native(natives, "spin", __n_spin);
@@ -1042,31 +1253,40 @@ static int __dispatch(js_vm_t *vm, isere_request_t *req)
   const char *buf = req->buf;
   const http_request_head_t *head = req->head;
 
-  // the one copy from the receive buffer into the engine, length-aware
-  jerry_value_t headers = jerry_array((jerry_length_t)(head->num_headers * 2));
-  for (size_t i = 0; i < head->num_headers; i++) {
-    const http_header_t *h = &req->headers[i];
-    jerry_value_t name = __string(buf + h->name.off, h->name.len);
-    jerry_value_t value = __string(buf + h->value.off, h->value.len);
-    jerry_value_free(jerry_object_set_index(headers, (jerry_length_t)(2 * i), name));
-    jerry_value_free(jerry_object_set_index(headers, (jerry_length_t)(2 * i + 1), value));
+  // names lower-cased and repeats merged here, so the prelude adopts the arrays as its
+  // Headers instead of appending one header at a time (which costs ~7 ms on a board)
+  size_t count = 0;
+  isere_js_header_t *hs = isere_js_request_headers(req, &count);
+  if (hs == NULL && count > 0) {
+    return -1;
+  }
+  jerry_value_t names = jerry_array((jerry_length_t)count);
+  jerry_value_t values = jerry_array((jerry_length_t)count);
+  for (size_t i = 0; i < count; i++) {
+    jerry_value_t name = __string(hs[i].name, hs[i].name_len);
+    jerry_value_t value = __string(hs[i].value, hs[i].value_len);
+    jerry_value_free(jerry_object_set_index(names, (jerry_length_t)i, name));
+    jerry_value_free(jerry_object_set_index(values, (jerry_length_t)i, value));
     jerry_value_free(name);
     jerry_value_free(value);
   }
+  isere_free(hs);
 
-  jerry_value_t args[7] = {
+  jerry_value_t args[8] = {
     jerry_number(req->route),
     jerry_number(req->id),
     __string(buf + head->method.off, head->method.len),
     __string(buf + head->path.off, head->path.len),
     __string(buf + head->query.off, head->query.len),
-    headers,
-    __string(buf + req->body.off, req->body.len),
+    names,
+    values,
+    // the body stays in the receive buffer until the handler reads it (requestBody)
+    jerry_number((double)req->body.len),
   };
 
   jerry_value_t undefined = jerry_undefined();
-  jerry_value_t r = jerry_call(vm->dispatch, undefined, args, 7);
-  for (int i = 0; i < 7; i++) {
+  jerry_value_t r = jerry_call(vm->dispatch, undefined, args, 8);
+  for (int i = 0; i < 8; i++) {
     jerry_value_free(args[i]);
   }
   int ret = 0;

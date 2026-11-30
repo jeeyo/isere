@@ -59,7 +59,7 @@ There is no routing table. What a file does follows from where it is:
 - **Other `*.js` files at the top** are modules, imported by file name (`./jwt.js`). They are not served. `.js` files in subdirectories are static files (for a browser).
 - **Every other file** is served as it is at its path (`app/logo.svg` at `/logo.svg`, `app/.well-known/jwks.json` at `/.well-known/jwks.json`) from flash, without touching JS, with a content type from its extension (text as UTF-8). An `index.html` is served at its directory too: `app/index.html` at `/`, `app/docs/index.html` at `/docs/`, and then `index.js` never sees those paths. Only `GET` and `HEAD`; other methods answer 405. Paths match exactly, without the query. The same file can be read from JS with `isere.asset()`; see [Data in flash](#data-in-flash-assets).
 - **Names starting with `.`** are left out (`.gitignore`, `.DS_Store`), except `.well-known/`.
-- isère's own endpoints are always there: `GET /__version` (name and version from `isere.json`, build ID and engine) and `GET /__metrics` (see [Measuring](#measuring)). Don't use these paths.
+- isère's own endpoints are always there: `GET /__version` (name and version from `isere.json`, build ID and engine) and `GET /__metrics`. Don't use these paths.
 
 ## Handlers
 
@@ -91,9 +91,10 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 | `Request`, `Response`, `Headers` | As above. Header names are lower-cased. |
 | `fetch(url, init)` | HTTP and HTTPS, 10 s timeout, responses up to 128 KB, `Connection: close`. Rejects with `TypeError('fetch failed: ...')`. A fetch to `127.0.0.1` reaches the app's own server. HTTPS verifies certificates against a CA bundle read from a file (`ISERE_CA_FILE` on Linux); boards have no CA bundle yet, so **HTTPS fetches fail on a board** and only plain HTTP works there. |
 | `URL`, `URLSearchParams` | A small implementation: `protocol host hostname port pathname search hash origin href searchParams`. `URL.canParse`. No user:password, no IPv6 literals. |
-| `crypto.subtle.importKey` (JWK: RSASSA-PKCS1-v1_5, ECDSA P-256; raw: HMAC, PBKDF2), `sign` and `verify` (HMAC), `verify` (RSA, ECDSA), `digest`, `deriveBits` (PBKDF2), all with SHA-256/384/512; `crypto.getRandomValues` | Signing only with HMAC; no encryption, key generation, `exportKey` or `deriveKey`. PBKDF2 runs in C and the handler deadline can't interrupt it, so it is capped at 10,000 iterations; Postgres' 4096 take about 650 ms on the FRDM-K64F. |
+| `crypto.subtle.importKey` (JWK: RSASSA-PKCS1-v1_5, ECDSA P-256; raw: HMAC, PBKDF2), `sign` and `verify` (HMAC), `verify` (RSA, ECDSA), `digest`, `deriveBits` (PBKDF2), all with SHA-256/384/512; `crypto.getRandomValues` | Signing only with HMAC; no encryption, key generation, `exportKey` or `deriveKey`. PBKDF2 runs in C, where the handler deadline can't interrupt it, so it is capped at 10,000 iterations. |
 | `TextEncoder`, `TextDecoder` | UTF-8 only. |
 | `atob`, `btoa` | |
+| `Uint8Array.fromBase64`, `Uint8Array.fromHex`, and `toBase64()`, `toHex()` on a `Uint8Array` | As in ES2026, with `alphabet` (`base64`, `base64url`), `lastChunkHandling` and `omitPadding`; not `setFromBase64`/`setFromHex`. |
 | `WebSocketPair`, `WebSocket`, `MessageEvent`, `CloseEvent` | Server-side sockets the Workers way: `const [client, server] = Object.values(new WebSocketPair())`, `server.accept()`, `server.addEventListener('message', ...)`, then `return new Response(null, { status: 101, webSocket: client })`. A non-upgrade request answered this way gets 426. `send()` takes strings and bytes; binary messages arrive as `ArrayBuffer`. Messages up to 16 KB (`ISERE_WS_MAX_MESSAGE`), 64 KB queued per socket before it is closed with 1008, a ping every 30 s. Each event gets the handler deadline: a runaway listener closes its socket with 1011, a throwing one is logged. One connection is always kept for plain HTTP, so a board with 4 connections holds 3 sockets. No outgoing sockets (`new WebSocket(url)` throws), no subprotocol negotiation or compression. |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`, `performance.now()` | Timers belong to the request that set them and are cancelled when it responds. |
 | `console.log/info/warn/error` | Lines go to stderr on Linux and to the UART on a board. |
@@ -123,10 +124,8 @@ On the FRDM-K64F (Cortex-M4F at 120 MHz, 256 KB of SRAM):
 | Flash for code + embedded app | 1 MB, about 600 KB used by isère with JerryScript |
 
 - **Source text is cheap, objects are not.** The app's source sits in flash, but compiling it puts bytecode and every string literal into the JS heap, and every object, array element and property costs heap. Large tables written as object or array literals are the usual way to run out: a 3,600-entry dictionary of short strings took about 600 KB. Keep big data out of JS objects: put it in an asset and read only the slice a request needs, compute it, or fetch it.
-- `index.js` and everything it imports is loaded once, at boot, and stays resident. `/__metrics` reports its resident size (the route with path `*`).
-- Garbage collection runs whenever the JS heap grows by 1/32 of its size (3 KB on the board), so its cost spreads evenly over requests rather than pausing occasionally.
+- `index.js` and everything it imports is loaded once, at boot, and stays resident.
 - When JerryScript runs out of heap, the request gets a 500 and isère replaces the engine instance (module state is lost). Out-of-C-memory answers 503.
-- CPU: a minimal JS handler costs about 3 ms per request on the board; an RS256 signature verification about 90 ms.
 
 ## Data in flash (assets)
 
@@ -182,16 +181,6 @@ A new port adds its `AGENTS.md` and a row here ([`PORTING.md`](PORTING.md) is ho
 - Test on both engines on Linux, then on the board: a test suite that takes the base URL from an environment variable runs unchanged against `http://<board ip>:8080`.
 - CI (`.github/workflows/build.yml`) builds and runs the app on Linux with both engines and builds the FRDM-K64F firmware. Add your tests there.
 
-## Measuring
-
-Every response has a `Server-Timing` header: `wall`, `cpu` (ms), `alloc`, `peak`, `net` (bytes) and `conn` (bytes the connection held). `GET /__metrics` (add `?gc=1` to collect garbage first) reports:
-
-- `device`: `heap_size`, `heap_free`, `heap_min_free`, `heap_in_use`, `cpu_utilisation`, `httpd_stack_used`;
-- `js`: `heap_used` (the JS heap) and `restarts` (engine instances replaced after running out of memory);
-- `routes[]`: `count`, `errors`, `p50_us`, `p99_us`, `mean_cpu_us`, `mean_alloc` and `resident` (JS heap) for `index.js` (path `*`) and for each static file; 404s and 405s that never reached JS are under `(unrouted)`.
-
-Check `js.heap_used` and `index.js`'s `resident` after exercising every path, and `heap_min_free` after a load test: on the board the JS heap must stay well under 96 KB.
-
 ## Updating isère
 
 ```sh
@@ -200,4 +189,4 @@ git -C isere submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty
 cmp isere_import.cmake isere/cmake/isere_import.cmake || cp isere/cmake/isere_import.cmake .
 ```
 
-isère's `README.md`, `PORTING.md` and `BENCHMARK.md` (next to this file) have the details behind it. When isère changes what apps see (an API, a limit, a build step), this file changes with it, and so does the template, [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world).
+isère's `README.md` and `PORTING.md` (next to this file) have the details behind it. When isère changes what apps see (an API, a limit, a build step), this file changes with it, and so does the template, [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world).

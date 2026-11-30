@@ -38,28 +38,46 @@
     return this._pairs.map(function (p) { return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]); }).join('&');
   };
 
+  // Split in C (isere_js_url_split): a regex costs ~2 ms a URL on a board. The parts
+  // derived from others are getters, so a handler that reads only pathname doesn't pay
+  // for searchParams, origin or href.
   function URL(url, base) {
     url = String(url);
-    var m = /^([a-zA-Z][a-zA-Z0-9+.-]*:)\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/.exec(url);
-    if (!m && base !== undefined) {
+    var p = native.urlSplit(url);
+    if (p === null && base !== undefined) {
       var b = new URL(base);
       if (url[0] === '/') return new URL(b.origin + url);
       return new URL(b.origin + b.pathname.replace(/[^/]*$/, '') + url);
     }
-    if (!m) throw new TypeError('Invalid URL: ' + url);
-    this.protocol = m[1].toLowerCase();
-    this.host = m[2];
-    var colon = m[2].lastIndexOf(':');
-    this.hostname = colon >= 0 ? m[2].slice(0, colon) : m[2];
-    this.port = colon >= 0 ? m[2].slice(colon + 1) : '';
-    this.pathname = m[3] || '/';
-    this.search = m[4] && m[4] !== '?' ? m[4] : '';
-    this.hash = m[5] || '';
-    this.origin = this.protocol + '//' + this.host;
-    this.href = this.origin + this.pathname + this.search + this.hash;
-    this.searchParams = new URLSearchParams(this.search);
+    if (p === null) throw new TypeError('Invalid URL: ' + url);
+    this.protocol = p[0];
+    this.host = p[1];
+    this.pathname = p[2] || '/';
+    this.search = p[3] === '?' ? '' : p[3];
+    this.hash = p[4];
   }
+  function getter(name, fn) {
+    Object.defineProperty(URL.prototype, name, { get: fn, configurable: true, enumerable: true });
+  }
+  getter('hostname', function () {
+    var colon = this.host.lastIndexOf(':');
+    return colon >= 0 ? this.host.slice(0, colon) : this.host;
+  });
+  getter('port', function () {
+    var colon = this.host.lastIndexOf(':');
+    return colon >= 0 ? this.host.slice(colon + 1) : '';
+  });
+  getter('origin', function () { return this.protocol + '//' + this.host; });
+  getter('href', function () { return this.protocol + '//' + this.host + this.pathname + this.search + this.hash; });
+  getter('searchParams', function () {
+    if (this._params === undefined || this._paramsFrom !== this.search) {
+      this._params = new URLSearchParams(this.search);
+      this._paramsFrom = this.search;
+    }
+    return this._params;
+  });
   URL.prototype.toString = function () { return this.href; };
+  URL.prototype.toJSON = function () { return this.href; };
   URL.canParse = function (url, base) {
     try { new URL(url, base); return true; } catch (e) { return false; }
   };

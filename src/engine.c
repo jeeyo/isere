@@ -594,3 +594,128 @@ const isere_app_module_t *isere_app_asset(const char *name, size_t name_len)
   }
   return NULL;
 }
+
+// ------------------------------------------------------------- for the bindings
+
+static inline char __lower(char c)
+{
+  return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+}
+
+static int __same_name(const char *buf, const http_header_t *a, const http_header_t *b)
+{
+  if (a->name.len != b->name.len) {
+    return 0;
+  }
+  for (uint32_t i = 0; i < a->name.len; i++) {
+    if (__lower(buf[a->name.off + i]) != __lower(buf[b->name.off + i])) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+isere_js_header_t *isere_js_request_headers(const isere_request_t *req, size_t *count)
+{
+  const char *buf = req->buf;
+  const http_header_t *h = req->headers;
+  size_t n = req->head->num_headers;
+  *count = 0;
+  if (n == 0) {
+    return NULL;
+  }
+
+  size_t text = 0;
+  for (size_t i = 0; i < n; i++) {
+    text += h[i].name.len + h[i].value.len + 2;
+  }
+  isere_js_header_t *out = isere_malloc(n * sizeof(isere_js_header_t) + text);
+  if (out == NULL) {
+    *count = 1;
+    return NULL;
+  }
+  char *t = (char *)(out + n);
+
+  // a few dozen headers at most (the head is 8 KB), so comparing pairs is cheap
+  size_t m = 0;
+  for (size_t i = 0; i < n; i++) {
+    int seen = 0;
+    for (size_t k = 0; k < i && !seen; k++) {
+      seen = __same_name(buf, &h[k], &h[i]);
+    }
+    if (seen) {
+      continue;
+    }
+    out[m].name = t;
+    out[m].name_len = h[i].name.len;
+    for (uint32_t c = 0; c < h[i].name.len; c++) {
+      *t++ = __lower(buf[h[i].name.off + c]);
+    }
+    out[m].value = t;
+    memcpy(t, buf + h[i].value.off, h[i].value.len);
+    t += h[i].value.len;
+    for (size_t j = i + 1; j < n; j++) {
+      if (__same_name(buf, &h[i], &h[j])) {
+        *t++ = ',';
+        *t++ = ' ';
+        memcpy(t, buf + h[j].value.off, h[j].value.len);
+        t += h[j].value.len;
+      }
+    }
+    out[m].value_len = (size_t)(t - out[m].value);
+    m++;
+  }
+  *count = m;
+  return out;
+}
+
+static int __is_alpha(char c)
+{
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+int isere_js_url_split(const char *s, size_t len, http_span_t parts[5])
+{
+  // as /^([a-zA-Z][a-zA-Z0-9+.-]*:)\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/
+  size_t i = 0;
+  if (len == 0 || !__is_alpha(s[0])) {
+    return -1;
+  }
+  while (i < len && (__is_alpha(s[i]) || (s[i] >= '0' && s[i] <= '9') || s[i] == '+' || s[i] == '.' || s[i] == '-')) {
+    i++;
+  }
+  if (i >= len || s[i] != ':' || i + 2 >= len || s[i + 1] != '/' || s[i + 2] != '/') {
+    return -1;
+  }
+  parts[0].off = 0;
+  parts[0].len = (uint32_t)(i + 1);
+  i += 3;
+
+  size_t start = i;
+  while (i < len && s[i] != '/' && s[i] != '?' && s[i] != '#') i++;
+  parts[1].off = (uint32_t)start;
+  parts[1].len = (uint32_t)(i - start);
+
+  start = i;
+  while (i < len && s[i] != '?' && s[i] != '#') i++;
+  parts[2].off = (uint32_t)start;
+  parts[2].len = (uint32_t)(i - start);
+
+  start = i;
+  if (i < len && s[i] == '?') {
+    while (i < len && s[i] != '#') i++;
+  }
+  parts[3].off = (uint32_t)start;
+  parts[3].len = (uint32_t)(i - start);
+
+  start = i;
+  for (; i < len; i++) {
+    // '.' in the regex doesn't match line terminators
+    if (s[i] == '\n' || s[i] == '\r') {
+      return -1;
+    }
+  }
+  parts[4].off = (uint32_t)start;
+  parts[4].len = (uint32_t)(len - start);
+  return 0;
+}

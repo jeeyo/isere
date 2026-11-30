@@ -64,4 +64,4 @@ Each test file starts its own server on `:8080` and stops it with SIGINT; a non-
 
 - **It doesn't build on macOS:** the POSIX port and the build assume Linux; use the container.
 - **Valgrind on x86-64** can hang in `vTaskEndScheduler`, which is why isère never ends the scheduler and calls `platform_exit()` instead.
-- **Faster than any board:** a handler that is fine here can be too slow or too large on an FRDM-K64F (3 ms per minimal request, a 96 KB JS heap). Check `Server-Timing` (`cpu`, `alloc`, `peak`) here to estimate.
+- **Faster than any board:** a handler that is fine here can be too slow or too large on an FRDM-K64F (a 96 KB JS heap, a 120 MHz CPU). Run it on the board before relying on it.
