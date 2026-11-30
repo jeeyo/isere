@@ -88,6 +88,10 @@ int http_span_equals(const char *buf, http_span_t span, const char *literal);
 // exact comparison (methods and paths are case-sensitive)
 int http_span_is(const char *buf, http_span_t span, const char *literal);
 
+// a comma-separated header value (e.g. Connection: keep-alive, Upgrade) contains `token`,
+// case-insensitively
+int http_list_contains(const char *buf, http_span_t list, const char *token);
+
 // first header named `name` (case-insensitive), or NULL
 const http_header_t *http_find_header(const char *buf, const http_header_t *headers,
   size_t num_headers, const char *name);

@@ -13,6 +13,8 @@
 #include "mbedtls/ecp.h"
 #include "mbedtls/entropy.h"
 #include "mbedtls/ctr_drbg.h"
+#include "mbedtls/sha1.h"
+#include "mbedtls/base64.h"
 
 static mbedtls_entropy_context __entropy;
 static mbedtls_ctr_drbg_context __drbg;
@@ -202,6 +204,27 @@ int isere_crypto_digest(int hash, const uint8_t *data, size_t len, uint8_t *out)
     return -1;
   }
   return (int)mbedtls_md_get_size(info);
+}
+
+int isere_ws_accept_key(const char *key, size_t key_len, char out[29])
+{
+  // base64(SHA-1(key + the RFC 6455 GUID))
+  static const char guid[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+  uint8_t input[64 + sizeof(guid)];
+  uint8_t digest[20];
+  if (key_len > 64) {
+    return -1;
+  }
+  memcpy(input, key, key_len);
+  memcpy(input + key_len, guid, sizeof(guid) - 1);
+  if (mbedtls_sha1(input, key_len + sizeof(guid) - 1, digest) != 0) {
+    return -1;
+  }
+  size_t n = 0;
+  if (mbedtls_base64_encode((unsigned char *)out, 29, &n, digest, sizeof(digest)) != 0 || n != 28) {
+    return -1;
+  }
+  return 0;
 }
 
 // decodes a base64url key parameter into a fresh buffer

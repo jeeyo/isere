@@ -43,6 +43,7 @@ Everything below works on the Linux build and is checked by CI (`tools/linux.sh`
 - [x] Endpoints isolated from each other: errors, timeouts, runaway loops and engine out-of-memory fail one request
 - [x] HTTP/1.1 parsed in place, with keep-alive, pipelining and chunked bodies; fuzzed
 - [x] Workers-style API: `Request`, `Response`, `Headers`, `URL`, `fetch` over HTTP and HTTPS, `crypto.subtle`, timers
+- [x] Server-side WebSockets the Workers way (`WebSocketPair`, `status: 101`), with RFC 6455 framing, keepalive and a fuzzed frame parser
 - [x] JWT verification (RS256, ES256) against a cached JWKS, and the board's own `/.well-known/jwks.json`
 - [x] Per-request metrics in `Server-Timing`, at `/__metrics` and as NDJSON, calibrated to within 10%
 - [x] Black-box test suite, valgrind leak checks, fuzzer and benchmark, run in CI

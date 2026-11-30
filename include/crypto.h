@@ -44,6 +44,9 @@ int isere_atob_utf8(const char *in, size_t in_len, char *out, size_t out_cap);
 // if a code point is above 255
 int isere_btoa_utf8(const char *in, size_t in_len, char *out, size_t out_cap);
 
+// Sec-WebSocket-Accept for a Sec-WebSocket-Key: 28 characters and a NUL into out
+int isere_ws_accept_key(const char *key, size_t key_len, char out[29]);
+
 #ifdef __cplusplus
 }
 #endif

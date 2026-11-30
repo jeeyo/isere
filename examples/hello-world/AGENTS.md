@@ -90,12 +90,13 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 | `crypto.subtle.importKey` (JWK: RSASSA-PKCS1-v1_5, ECDSA P-256), `verify`, `digest` (SHA-256/384/512); `crypto.getRandomValues` | No signing, encryption or key generation. |
 | `TextEncoder`, `TextDecoder` | UTF-8 only. |
 | `atob`, `btoa` | |
+| `WebSocketPair`, `WebSocket`, `MessageEvent`, `CloseEvent` | Server-side sockets the Workers way: `const [client, server] = Object.values(new WebSocketPair())`, `server.accept()`, `server.addEventListener('message', ...)`, then `return new Response(null, { status: 101, webSocket: client })`. A non-upgrade request answered this way gets 426. `send()` takes strings and bytes; binary messages arrive as `ArrayBuffer`. Messages up to 16 KB (`ISERE_WS_MAX_MESSAGE`), 64 KB queued per socket before it is closed with 1008, a ping every 30 s. Each event gets the handler deadline: a runaway listener closes its socket with 1011, a throwing one is logged. One connection is always kept for plain HTTP, so a board with 4 connections holds 3 sockets. No outgoing sockets (`new WebSocket(url)` throws), no subprotocol negotiation or compression. |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`, `performance.now()` | Timers belong to the request that set them and are cancelled when it responds. |
 | `console.log/info/warn/error` | Lines go to stderr on Linux and to the UART on a board. |
 | `isere.asset(name)` | A file of the app by its path (`"table.bin"`), read from flash in slices; see below. |
 | `isere.spin(ms)`, `isere.alloc(bytes)` | Calibration helpers; not for apps. |
 
-Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `window`, `document`, `localStorage`), `WebSocket`, `ReadableStream` bodies, `FormData`, `Blob`, `caches`, KV or any storage. Data an app needs must be in its source, config or assets, or be fetched.
+Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `window`, `document`, `localStorage`), outgoing WebSockets, `ReadableStream` bodies, `FormData`, `Blob`, `caches`, KV or any storage. Data an app needs must be in its source, config or assets, or be fetched.
 
 ## JavaScript: write for both engines
 

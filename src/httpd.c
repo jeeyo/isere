@@ -8,6 +8,7 @@
 #include "task.h"
 
 #include "app.h"
+#include "crypto.h"
 #include "engine.h"
 #include "fetch.h"
 #include "http_parser.h"
@@ -17,6 +18,7 @@
 #include "platform.h"
 #include "request.h"
 #include "tcp.h"
+#include "ws.h"
 #include "isere_config.h"
 
 // Connection lifecycle:
@@ -28,11 +30,13 @@
 //   WRITE   the response in conn->out goes out, then the request's bytes are
 //           dropped from the front of conn->buf and any pipelined request that
 //           followed it is parsed from the same buffer
+//   WS      after a 101: conn->buf receives WebSocket frames and conn->out queues
+//           the frames going out, until the closing handshake ends
 //
 // A connection is never freed while a callback that uses it is on the stack:
 // __conn_close() only marks it, and the outermost callback frees it.
 
-typedef enum { CONN_READ = 0, CONN_HANDLE, CONN_WRITE } conn_state_t;
+typedef enum { CONN_READ = 0, CONN_HANDLE, CONN_WRITE, CONN_WS } conn_state_t;
 
 typedef struct {
   int fd;
@@ -69,6 +73,21 @@ typedef struct {
   size_t body_len;
   int close_after;
   uint32_t served;
+
+  // a WebSocket: set by isere_response_upgrade(), switched to once the 101 is out
+  int upgrade;
+  int ws_ready;           // the 101 is complete, frames may follow it
+  uint32_t ws_id;         // the upgrade request's id
+  uint32_t ws_owner;      // the engine generation it belongs to
+  int ws_close_sent;
+  int ws_ended;           // the engine has been told it closed (or must not be)
+  int ws_drop;            // close the TCP connection once the output is sent
+  int ws_heard;           // a frame arrived since the last keepalive tick
+  int ws_missed;          // keepalive ticks in a row without one
+  uint8_t *msg;           // a fragmented message being put together
+  size_t msg_len;
+  size_t msg_cap;
+  int msg_opcode;
 } httpd_conn_t;
 
 static struct {
@@ -79,6 +98,10 @@ static struct {
   uint32_t active;        // connections from clients
   uint32_t active_self;   // connections this server opened to itself
   uint32_t max_conns;
+  uint32_t ws_open;       // upgraded connections (they count as active too)
+  size_t ws_max_message;
+  size_t ws_max_queued;
+  uint32_t ws_ping_ms;
   size_t head_budget;
   size_t body_budget;
   uint32_t next_request_id;
@@ -89,6 +112,10 @@ static struct {
 
 static void __process(httpd_conn_t *conn);
 static void __flush(httpd_conn_t *conn);
+static void __ws_end(httpd_conn_t *conn, int code, const char *reason, size_t reason_len);
+static void __ws_begin(httpd_conn_t *conn);
+static void __ws_on_readable(httpd_conn_t *conn);
+static void __ws_on_timer(httpd_conn_t *conn);
 
 #define ENTER(conn) ((conn)->depth++)
 #define LEAVE(conn) do { if (--(conn)->depth == 0 && (conn)->dead) __conn_free(conn); } while (0)
@@ -98,6 +125,14 @@ static void __flush(httpd_conn_t *conn);
 
 static void __conn_free(httpd_conn_t *conn)
 {
+  if (conn->upgrade) {
+    // the engine hears about every socket that ends, however it ended
+    conn->depth++;
+    __ws_end(conn, WS_CLOSE_ABNORMAL, NULL, 0);
+    conn->depth--;
+    __s.ws_open--;
+    isere_metrics_ws(ISERE_WS_CLOSED, 0);
+  }
   uv__io_stop(isere_loop(), &conn->w, UV_POLLIN | UV_POLLOUT);
   uv__platform_invalidate_fd(isere_loop(), conn->fd);
   isere_tcp_close(conn->fd);
@@ -114,6 +149,7 @@ static void __conn_free(httpd_conn_t *conn)
   isere_free(conn->buf);
   isere_free(conn->headers);
   isere_free(conn->out);
+  isere_free(conn->msg);
   isere_free(conn);
 }
 
@@ -135,6 +171,7 @@ static const char *__reason(int status)
 {
   switch (status) {
     case 100: return "Continue";
+    case 101: return "Switching Protocols";
     case 200: return "OK";
     case 201: return "Created";
     case 202: return "Accepted";
@@ -149,6 +186,7 @@ static const char *__reason(int status)
     case 405: return "Method Not Allowed";
     case 408: return "Request Timeout";
     case 413: return "Content Too Large";
+    case 426: return "Upgrade Required";
     case 429: return "Too Many Requests";
     case 431: return "Request Header Fields Too Large";
     case 500: return "Internal Server Error";
@@ -268,6 +306,9 @@ void isere_response_header(isere_request_t *req, const char *name, size_t name_l
   http_span_t span = { 0, (uint32_t)name_len };
   if (http_span_equals(name, span, "content-length") || http_span_equals(name, span, "transfer-encoding") ||
       http_span_equals(name, span, "connection") || http_span_equals(name, span, "server-timing")) {
+    return;
+  }
+  if (conn->upgrade && (http_span_equals(name, span, "upgrade") || http_span_equals(name, span, "sec-websocket-accept"))) {
     return;
   }
 
@@ -701,6 +742,11 @@ static void __on_timeout(isere_timer_t *timer)
 {
   httpd_conn_t *conn = (httpd_conn_t *)timer->opaque;
   ENTER(conn);
+  if (conn->state == CONN_WS) {
+    __ws_on_timer(conn);
+    LEAVE(conn);
+    return;
+  }
   isere_metrics_conn(ISERE_CONN_TIMED_OUT);
   if (conn->state == CONN_READ && conn->len > 0) {
     __reject(conn, 408);
@@ -764,11 +810,17 @@ static void __flush(httpd_conn_t *conn)
     ssize_t n = isere_tcp_write(conn->fd, conn->out + conn->out_sent, conn->out_len - conn->out_sent);
     if (n == ISERE_TCP_AGAIN) {
       uv__io_start(isere_loop(), &conn->w, UV_POLLOUT);
-      // a client that stops reading doesn't hold the connection forever
-      isere_timer_start(&conn->timer, ISERE_HTTPD_HEAD_TIMEOUT_MS);
+      if (conn->state != CONN_WS) {
+        // a client that stops reading doesn't hold the connection forever
+        // (a socket has its keepalive and send-queue limit instead)
+        isere_timer_start(&conn->timer, ISERE_HTTPD_HEAD_TIMEOUT_MS);
+      }
       return;
     }
     if (n <= 0) {
+      if (conn->upgrade) {
+        __ws_end(conn, WS_CLOSE_ABNORMAL, NULL, 0);
+      }
       __conn_close(conn);
       return;
     }
@@ -776,7 +828,24 @@ static void __flush(httpd_conn_t *conn)
   }
 
   uv__io_stop(isere_loop(), &conn->w, UV_POLLOUT);
+  if (conn->state == CONN_WS) {
+    conn->out_sent = conn->out_len = 0;
+    if (conn->out_cap > 4096) {
+      // a burst needed a large queue: give it back
+      isere_free(conn->out);
+      conn->out = NULL;
+      conn->out_cap = 0;
+    }
+    if (conn->ws_drop) {
+      __conn_close(conn);
+    }
+    return;
+  }
   isere_timer_stop(&conn->timer);
+  if (conn->upgrade) {
+    __ws_begin(conn);
+    return;
+  }
   __request_done(conn);
 }
 
@@ -810,12 +879,475 @@ static void __on_readable(httpd_conn_t *conn)
   __process(conn);
 }
 
+// ---------------------------------------------------------------------------
+// WebSockets
+
+#ifndef ISERE_WS_MAX_MESSAGE
+#define ISERE_WS_MAX_MESSAGE ISERE_HTTPD_BODY_BUDGET
+#endif
+// bytes queued for a client that doesn't read them before it is dropped
+#ifndef ISERE_WS_MAX_QUEUED
+#define ISERE_WS_MAX_QUEUED (64 * 1024)
+#endif
+// a ping goes out this often; two intervals without hearing anything close the socket
+#ifndef ISERE_WS_PING_MS
+#define ISERE_WS_PING_MS 30000
+#endif
+// how long the peer has to answer our close frame
+#ifndef ISERE_WS_CLOSE_TIMEOUT_MS
+#define ISERE_WS_CLOSE_TIMEOUT_MS 2000
+#endif
+// connections kept free for plain HTTP (and /__metrics) when sockets fill the pool
+#ifndef ISERE_WS_HTTP_RESERVE
+#define ISERE_WS_HTTP_RESERVE 1
+#endif
+
+static httpd_conn_t *__ws_find(uint32_t id)
+{
+  struct uv__queue *q;
+  uv__queue_foreach(q, &__s.conns) {
+    httpd_conn_t *conn = uv__queue_data(q, httpd_conn_t, node);
+    if (conn->upgrade && conn->ws_id == id && !conn->dead) {
+      return conn;
+    }
+  }
+  return NULL;
+}
+
+int isere_response_upgrade(isere_request_t *req, uint32_t owner)
+{
+  httpd_conn_t *conn = (httpd_conn_t *)req->conn;
+  if (req->responded) {
+    return -1;
+  }
+  const char *buf = req->buf;
+  const http_header_t *hs = req->headers;
+  size_t nh = req->head->num_headers;
+  const http_header_t *upgrade = http_find_header(buf, hs, nh, "upgrade");
+  const http_header_t *connection = http_find_header(buf, hs, nh, "connection");
+  const http_header_t *version = http_find_header(buf, hs, nh, "sec-websocket-version");
+  const http_header_t *key = http_find_header(buf, hs, nh, "sec-websocket-key");
+
+  int valid = http_span_is(buf, req->head->method, "GET") && req->head->minor_version == 1 &&
+    upgrade != NULL && http_list_contains(buf, upgrade->value, "websocket") &&
+    connection != NULL && http_list_contains(buf, connection->value, "upgrade") &&
+    version != NULL && http_span_is(buf, version->value, "13") &&
+    key != NULL && key->value.len == 24;
+  if (!valid) {
+    static const char msg[] = "expected a WebSocket upgrade\n";
+    isere_response_start(req, 426);
+    isere_response_header(req, "Upgrade", 7, "websocket", 9);
+    isere_response_header(req, "Sec-WebSocket-Version", 21, "13", 2);
+    isere_response_header(req, "Content-Type", 12, "text/plain", 10);
+    isere_response_finish(req, msg, sizeof(msg) - 1);
+    return -1;
+  }
+
+  uint32_t limit = __s.max_conns > ISERE_WS_HTTP_RESERVE ? __s.max_conns - ISERE_WS_HTTP_RESERVE : 1;
+  char accept[29];
+  if (__s.ws_open >= limit || isere_ws_accept_key(buf + key->value.off, key->value.len, accept) < 0) {
+    static const char msg[] = "no room for another WebSocket\n";
+    isere_metrics_ws(ISERE_WS_REFUSED, 0);
+    isere_response_start(req, 503);
+    isere_response_header(req, "Retry-After", 11, "1", 1);
+    isere_response_header(req, "Content-Type", 12, "text/plain", 10);
+    isere_response_finish(req, msg, sizeof(msg) - 1);
+    return -1;
+  }
+
+  isere_response_start(req, 101);
+  __out_append_literal(conn, "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ");
+  __out_append(conn, accept, 28);
+  __out_append_literal(conn, "\r\n");
+  conn->upgrade = 1;
+  conn->ws_id = req->id;
+  conn->ws_owner = owner;
+  __s.ws_open++;
+  isere_metrics_ws(ISERE_WS_OPENED, 0);
+  return 0;
+}
+
+void isere_response_upgrade_end(isere_request_t *req)
+{
+  httpd_conn_t *conn = (httpd_conn_t *)req->conn;
+  if (req->responded || !conn->upgrade) {
+    return;
+  }
+  req->metrics.wall_us = platform_now_us() - req->metrics.start_us;
+  __out_append_literal(conn, "\r\n");
+  conn->ws_ready = 1;
+  req->responded = 1;
+}
+
+// queues a frame; -1 (and the socket is failed) when there is no memory for it
+static int __ws_queue(httpd_conn_t *conn, int opcode, const uint8_t *data, size_t len)
+{
+  uint8_t head[10];
+  size_t hlen = ws_frame_header(head, opcode, len);
+  if (conn->state == CONN_WS && conn->out_sent > 0 && conn->out_sent == conn->out_len) {
+    conn->out_sent = conn->out_len = 0;
+  }
+  if (__out_reserve(conn, hlen + len) < 0) {
+    conn->ws_drop = 1;
+    return -1;
+  }
+  memcpy(conn->out + conn->out_len, head, hlen);
+  if (len > 0) {
+    memcpy(conn->out + conn->out_len + hlen, data, len);
+  }
+  conn->out_len += hlen + len;
+  return 0;
+}
+
+static void __ws_queue_close(httpd_conn_t *conn, int code, const char *reason, size_t reason_len)
+{
+  if (conn->ws_close_sent) {
+    return;
+  }
+  uint8_t payload[125];
+  size_t n = 0;
+  if (code != WS_CLOSE_NO_STATUS && code != WS_CLOSE_ABNORMAL) {
+    payload[0] = (uint8_t)(code >> 8);
+    payload[1] = (uint8_t)code;
+    n = 2;
+    if (reason_len > sizeof(payload) - 2) reason_len = sizeof(payload) - 2;
+    if (reason_len > 0) {
+      memcpy(payload + 2, reason, reason_len);
+      n += reason_len;
+    }
+  }
+  conn->ws_close_sent = 1;
+  __ws_queue(conn, WS_OP_CLOSE, payload, n);
+}
+
+// tells the engine the socket has closed, once
+static void __ws_end(httpd_conn_t *conn, int code, const char *reason, size_t reason_len)
+{
+  if (conn->ws_ended) {
+    return;
+  }
+  conn->ws_ended = 1;
+  isere_engine_ws_closed(conn->ws_owner, conn->ws_id, code, reason, reason_len);
+}
+
+// sends whatever is queued, if the socket is past its handshake
+static void __ws_kick(httpd_conn_t *conn)
+{
+  if (conn->state == CONN_WS && !conn->dead) {
+    ENTER(conn);
+    __flush(conn);
+    LEAVE(conn);
+  }
+}
+
+// fails the connection: our close frame goes out, then the TCP connection closes
+static void __ws_fail(httpd_conn_t *conn, int code, const char *reason)
+{
+  size_t n = 0;
+  while (reason[n] != '\0') n++;
+  __ws_queue_close(conn, code, reason, n);
+  conn->ws_drop = 1;
+  __ws_end(conn, code, reason, n);
+}
+
+int isere_ws_send(uint32_t id, int text, const uint8_t *data, size_t len)
+{
+  httpd_conn_t *conn = __ws_find(id);
+  if (conn == NULL || !conn->ws_ready || conn->ws_close_sent || conn->ws_drop || conn->ws_ended) {
+    return -1;
+  }
+  if (conn->out_len - conn->out_sent + len > __s.ws_max_queued) {
+    // a client that stops reading must not take the heap with it
+    __ws_fail(conn, WS_CLOSE_POLICY, "send queue full");
+    __ws_kick(conn);
+    return -1;
+  }
+  if (__ws_queue(conn, text ? WS_OP_TEXT : WS_OP_BINARY, data, len) < 0) {
+    __ws_end(conn, WS_CLOSE_INTERNAL, "out of memory", 13);
+    __ws_kick(conn);
+    return -1;
+  }
+  isere_metrics_ws(ISERE_WS_MESSAGE_OUT, len);
+  __ws_kick(conn);
+  return 0;
+}
+
+void isere_ws_close(uint32_t id, int code, const char *reason, size_t reason_len)
+{
+  httpd_conn_t *conn = __ws_find(id);
+  if (conn == NULL || conn->ws_close_sent) {
+    return;
+  }
+  __ws_queue_close(conn, code, reason, reason_len);
+  if (conn->state == CONN_WS) {
+    // the peer has this long to answer with its own close frame
+    isere_timer_start(&conn->timer, ISERE_WS_CLOSE_TIMEOUT_MS);
+  }
+  __ws_kick(conn);
+}
+
+void isere_ws_close_owner(uint32_t owner, int code)
+{
+  struct uv__queue *q = uv__queue_head(&__s.conns);
+  while (q != &__s.conns) {
+    httpd_conn_t *conn = uv__queue_data(q, httpd_conn_t, node);
+    q = uv__queue_next(q);
+    if (!conn->upgrade || conn->ws_owner != owner || conn->dead) {
+      continue;
+    }
+    conn->ws_ended = 1;   // its engine instance is gone: nobody to tell
+    __ws_queue_close(conn, code, NULL, 0);
+    conn->ws_drop = 1;
+    __ws_kick(conn);
+  }
+}
+
+static void __ws_deliver(httpd_conn_t *conn, int opcode, const uint8_t *data, size_t len)
+{
+  if (conn->ws_close_sent || conn->ws_ended) {
+    // closing: data that crosses our close frame is dropped
+    return;
+  }
+  if (opcode == WS_OP_TEXT && !ws_utf8_valid(data, len)) {
+    __ws_fail(conn, WS_CLOSE_INVALID_DATA, "invalid UTF-8");
+    return;
+  }
+  isere_metrics_ws(ISERE_WS_MESSAGE_IN, len);
+  isere_engine_ws_message(conn->ws_owner, conn->ws_id, opcode == WS_OP_TEXT, data, len);
+}
+
+static void __ws_frame(httpd_conn_t *conn, const ws_frame_t *f, uint8_t *p)
+{
+  switch (f->opcode) {
+    case WS_OP_TEXT:
+    case WS_OP_BINARY:
+      if (conn->msg_opcode != 0) {
+        __ws_fail(conn, WS_CLOSE_PROTOCOL, "expected a continuation frame");
+        return;
+      }
+      if (f->fin) {
+        __ws_deliver(conn, f->opcode, p, f->payload_len);
+        return;
+      }
+      conn->msg_opcode = f->opcode;
+      conn->msg_len = 0;
+      // fall through: the first fragment is kept like the ones that follow
+    case WS_OP_CONTINUATION: {
+      if (conn->msg_opcode == 0) {
+        __ws_fail(conn, WS_CLOSE_PROTOCOL, "unexpected continuation frame");
+        return;
+      }
+      size_t need = conn->msg_len + f->payload_len;
+      if (need > __s.ws_max_message) {
+        __ws_fail(conn, WS_CLOSE_TOO_BIG, "message too big");
+        return;
+      }
+      if (need > conn->msg_cap) {
+        size_t cap = conn->msg_cap ? conn->msg_cap : 256;
+        while (cap < need) cap *= 2;
+        if (cap > __s.ws_max_message) cap = __s.ws_max_message;
+        uint8_t *msg = isere_realloc(conn->msg, cap);
+        if (msg == NULL) {
+          __ws_fail(conn, WS_CLOSE_INTERNAL, "out of memory");
+          return;
+        }
+        conn->msg = msg;
+        conn->msg_cap = cap;
+      }
+      if (f->payload_len > 0) {
+        memcpy(conn->msg + conn->msg_len, p, f->payload_len);
+      }
+      conn->msg_len = need;
+      if (f->fin) {
+        int opcode = conn->msg_opcode;
+        conn->msg_opcode = 0;
+        __ws_deliver(conn, opcode, conn->msg, conn->msg_len);
+        if (!conn->dead) {
+          isere_free(conn->msg);
+          conn->msg = NULL;
+          conn->msg_cap = 0;
+          conn->msg_len = 0;
+        }
+      }
+      return;
+    }
+
+    case WS_OP_PING:
+      if (!conn->ws_close_sent) {
+        __ws_queue(conn, WS_OP_PONG, p, f->payload_len);
+      }
+      return;
+
+    case WS_OP_PONG:
+      return;
+
+    case WS_OP_CLOSE: {
+      int code = WS_CLOSE_NO_STATUS;
+      const char *reason = NULL;
+      size_t reason_len = 0;
+      if (f->payload_len == 1) {
+        __ws_fail(conn, WS_CLOSE_PROTOCOL, "bad close frame");
+        return;
+      }
+      if (f->payload_len >= 2) {
+        code = (p[0] << 8) | p[1];
+        reason = (const char *)p + 2;
+        reason_len = f->payload_len - 2;
+        if (!ws_close_code_valid(code)) {
+          __ws_fail(conn, WS_CLOSE_PROTOCOL, "bad close code");
+          return;
+        }
+        if (!ws_utf8_valid((const uint8_t *)reason, reason_len)) {
+          __ws_fail(conn, WS_CLOSE_INVALID_DATA, "invalid UTF-8");
+          return;
+        }
+      }
+      // answer with the same code (an empty close frame for none), then hang up
+      __ws_queue_close(conn, code == WS_CLOSE_NO_STATUS ? WS_CLOSE_NO_STATUS : code, NULL, 0);
+      conn->ws_drop = 1;
+      __ws_end(conn, code, reason, reason_len);
+      return;
+    }
+  }
+}
+
+// parses and handles every complete frame in conn->buf
+static void __ws_process(httpd_conn_t *conn)
+{
+  size_t off = 0;
+  while (!conn->dead && !conn->ws_drop) {
+    ws_frame_t f;
+    long n = ws_parse_frame((uint8_t *)conn->buf + off, conn->len - off, __s.ws_max_message, &f);
+    if (n == WS_INCOMPLETE) {
+      break;
+    }
+    if (n < 0) {
+      __ws_fail(conn, n == WS_ERR_TOO_BIG ? WS_CLOSE_TOO_BIG : WS_CLOSE_PROTOCOL,
+        n == WS_ERR_TOO_BIG ? "message too big" : "protocol error");
+      break;
+    }
+    conn->ws_heard = 1;
+    __ws_frame(conn, &f, (uint8_t *)conn->buf + off + f.header_len);
+    off += (size_t)n;
+  }
+  if (conn->dead) {
+    return;
+  }
+  if (off > 0) {
+    memmove(conn->buf, conn->buf + off, conn->len - off);
+    conn->len -= off;
+  }
+  // give back what a large message needed
+  if (conn->cap > ISERE_HTTPD_INITIAL_BUFFER * 2 && conn->len <= ISERE_HTTPD_INITIAL_BUFFER) {
+    char *buf = isere_realloc(conn->buf, ISERE_HTTPD_INITIAL_BUFFER);
+    if (buf != NULL) {
+      conn->buf = buf;
+      conn->cap = ISERE_HTTPD_INITIAL_BUFFER;
+    }
+  }
+  if (conn->ws_drop) {
+    uv__io_stop(isere_loop(), &conn->w, UV_POLLIN);
+  }
+  __flush(conn);
+}
+
+// the 101 has been sent: from here on the connection carries frames
+static void __ws_begin(httpd_conn_t *conn)
+{
+  conn->state = CONN_WS;
+  conn->served++;
+  conn->out_len = 0;
+  conn->out_sent = 0;
+
+  // frames the client sent straight after its request are already in buf
+  size_t rest = conn->len - conn->consumed;
+  if (rest > 0) {
+    memmove(conn->buf, conn->buf + conn->consumed, rest);
+  }
+  conn->len = rest;
+  __reset_request(conn);
+  isere_free(conn->headers);
+  conn->headers = NULL;
+  conn->headers_cap = 0;
+
+  if (conn->ws_drop || conn->ws_close_sent) {
+    // closed (by the handler or its engine) before the switch
+    if (conn->ws_drop) {
+      __conn_close(conn);
+      return;
+    }
+    isere_timer_start(&conn->timer, ISERE_WS_CLOSE_TIMEOUT_MS);
+  } else {
+    conn->ws_heard = 0;
+    conn->ws_missed = 0;
+    isere_timer_start(&conn->timer, __s.ws_ping_ms);
+  }
+  uv__io_start(isere_loop(), &conn->w, UV_POLLIN);
+  if (conn->len > 0) {
+    __ws_process(conn);
+  }
+}
+
+static void __ws_on_timer(httpd_conn_t *conn)
+{
+  if (conn->ws_close_sent || conn->ws_drop) {
+    // the closing handshake ran out of time
+    __ws_end(conn, WS_CLOSE_ABNORMAL, NULL, 0);
+    __conn_close(conn);
+    return;
+  }
+  conn->ws_missed = conn->ws_heard ? 0 : conn->ws_missed + 1;
+  conn->ws_heard = 0;
+  if (conn->ws_missed >= 2) {
+    isere_metrics_conn(ISERE_CONN_TIMED_OUT);
+    __ws_end(conn, WS_CLOSE_ABNORMAL, NULL, 0);
+    __conn_close(conn);
+    return;
+  }
+  isere_timer_start(&conn->timer, __s.ws_ping_ms);
+  __ws_queue(conn, WS_OP_PING, NULL, 0);
+  __flush(conn);
+}
+
+static void __ws_on_readable(httpd_conn_t *conn)
+{
+  if (conn->len == conn->cap) {
+    // one frame of the largest message, with its header, always fits
+    if (__grow(conn, conn->cap + 1, __s.ws_max_message + 14) < 0) {
+      __ws_fail(conn, WS_CLOSE_TOO_BIG, "message too big");
+      __flush(conn);
+      return;
+    }
+  }
+  ssize_t n = isere_tcp_recv(conn->fd, conn->buf + conn->len, conn->cap - conn->len);
+  if (n == ISERE_TCP_AGAIN) {
+    return;
+  }
+  if (n <= 0) {
+    __ws_end(conn, WS_CLOSE_ABNORMAL, NULL, 0);
+    __conn_close(conn);
+    return;
+  }
+  conn->len += (size_t)n;
+  __ws_process(conn);
+}
+
 static void __on_io(uv_loop_t *loop, uv__io_t *w, unsigned int events)
 {
   httpd_conn_t *conn = (httpd_conn_t *)w->opaque;
   ENTER(conn);
 
-  if ((events & UV_POLLOUT) && conn->state == CONN_WRITE) {
+  if (conn->state == CONN_WS) {
+    if (events & UV_POLLOUT) {
+      __flush(conn);
+    }
+    if ((events & UV_POLLIN) && !conn->dead) {
+      __ws_on_readable(conn);
+    } else if ((events & (POLLERR | POLLHUP)) && !(events & (UV_POLLIN | UV_POLLOUT)) && !conn->dead) {
+      __ws_end(conn, WS_CLOSE_ABNORMAL, NULL, 0);
+      __conn_close(conn);
+    }
+  } else if ((events & UV_POLLOUT) && conn->state == CONN_WRITE) {
     __flush(conn);
   } else if ((events & UV_POLLIN) && conn->state == CONN_READ) {
     __on_readable(conn);
@@ -1004,6 +1536,9 @@ int isere_httpd_init(isere_httpd_t *httpd, isere_logger_t *logger)
   __s.max_conns = (uint32_t)__env_size("ISERE_MAX_CONNECTIONS", ISERE_TCP_MAX_CONNECTIONS);
   __s.head_budget = __env_size("ISERE_HEAD_BUDGET", ISERE_HTTPD_HEAD_BUDGET);
   __s.body_budget = __env_size("ISERE_BODY_BUDGET", ISERE_HTTPD_BODY_BUDGET);
+  __s.ws_max_message = __env_size("ISERE_WS_MAX_MESSAGE", ISERE_WS_MAX_MESSAGE);
+  __s.ws_max_queued = __env_size("ISERE_WS_MAX_QUEUED", ISERE_WS_MAX_QUEUED);
+  __s.ws_ping_ms = (uint32_t)__env_size("ISERE_WS_PING_MS", ISERE_WS_PING_MS);
 
   __s.route_methods = isere_calloc(isere_app.num_routes + 1, sizeof(char *));
   __s.route_paths = isere_calloc(isere_app.num_routes + 1, sizeof(char *));

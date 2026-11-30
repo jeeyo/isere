@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
 #
-# Fuzzes the in-place HTTP parser with libFuzzer and AddressSanitizer.
-# Usage: tools/fuzz.sh [seconds]   (default 60; needs clang)
+# Fuzzes the in-place HTTP parser and the WebSocket frame parser with libFuzzer
+# and AddressSanitizer, each for the given time.
+# Usage: tools/fuzz.sh [seconds]   (default 60 each; needs clang)
 set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SECONDS_TO_RUN="${1:-60}"
 OUT="${FUZZ_OUT:-$REPO/build-fuzz}"
-mkdir -p "$OUT/corpus"
-clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined \
-  -I"$REPO/include" "$REPO/src/http_parser.c" "$REPO/tests/fuzz/fuzz_http_parser.c" \
-  -o "$OUT/fuzz_http_parser"
-"$OUT/fuzz_http_parser" -max_total_time="$SECONDS_TO_RUN" -max_len=4096 \
-  -artifact_prefix="$OUT/" "$OUT/corpus" "$REPO/tests/fuzz/corpus"
+
+# target, source under src/, seed corpus under tests/fuzz/
+fuzz() {
+  local name="$1" src="$2" seeds="$3"
+  mkdir -p "$OUT/corpus_$name"
+  clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined \
+    -I"$REPO/include" "$REPO/src/$src" "$REPO/tests/fuzz/fuzz_$name.c" \
+    -o "$OUT/fuzz_$name"
+  echo "== fuzz_$name"
+  "$OUT/fuzz_$name" -max_total_time="$SECONDS_TO_RUN" -max_len=4096 \
+    -artifact_prefix="$OUT/${name}_" "$OUT/corpus_$name" "$REPO/tests/fuzz/$seeds"
+}
+
+fuzz http_parser http_parser.c corpus
+fuzz ws_frame ws.c corpus_ws

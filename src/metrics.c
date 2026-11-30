@@ -52,6 +52,14 @@ static struct {
   uint64_t js_leftover_teardowns;
   uint64_t js_restarts;
 
+  uint64_t ws_events[ISERE_WS_EVENT_COUNT];
+  uint64_t ws_bytes_in;
+  uint64_t ws_bytes_out;
+  uint64_t ws_handler_calls;
+  uint64_t ws_handler_cpu_ns;
+  uint64_t ws_handler_max_wall_us;
+  uint64_t ws_handler_timeouts;
+
   // device CPU utilisation, sampled by isere_metrics_tick()
   uint64_t last_tick_us;
   uint64_t last_busy_ns;
@@ -267,6 +275,28 @@ void isere_metrics_conn(isere_conn_event_t event)
   __m.conn_events[event]++;
 }
 
+void isere_metrics_ws(isere_ws_event_t event, size_t bytes)
+{
+  __m.ws_events[event]++;
+  if (event == ISERE_WS_MESSAGE_IN) {
+    __m.ws_bytes_in += bytes;
+  } else if (event == ISERE_WS_MESSAGE_OUT) {
+    __m.ws_bytes_out += bytes;
+  }
+}
+
+void isere_metrics_ws_handler(uint64_t cpu_ns, uint64_t wall_us, int timed_out)
+{
+  __m.ws_handler_calls++;
+  __m.ws_handler_cpu_ns += cpu_ns;
+  if (wall_us > __m.ws_handler_max_wall_us) {
+    __m.ws_handler_max_wall_us = wall_us;
+  }
+  if (timed_out) {
+    __m.ws_handler_timeouts++;
+  }
+}
+
 void isere_metrics_js_leftover_objects(uint32_t count)
 {
   __m.js_leftover_objects += count;
@@ -402,6 +432,17 @@ char *isere_metrics_json(size_t *len)
     ",\"evicted\":%" PRIu64 ",\"timed_out\":%" PRIu64 "},",
     __m.conn_events[ISERE_CONN_ACCEPTED], __m.conn_events[ISERE_CONN_CLOSED], __m.conn_events[ISERE_CONN_REJECTED],
     __m.conn_events[ISERE_CONN_EVICTED], __m.conn_events[ISERE_CONN_TIMED_OUT]);
+
+  uint64_t calls = __m.ws_handler_calls;
+  __append(&b, "\"websockets\":{\"open\":%" PRIu64 ",\"opened\":%" PRIu64 ",\"closed\":%" PRIu64
+    ",\"refused\":%" PRIu64 ",\"messages_in\":%" PRIu64 ",\"messages_out\":%" PRIu64 ",\"bytes_in\":%" PRIu64
+    ",\"bytes_out\":%" PRIu64 ",\"handler_calls\":%" PRIu64 ",\"mean_handler_cpu_us\":%.1f"
+    ",\"max_handler_wall_us\":%" PRIu64 ",\"handler_timeouts\":%" PRIu64 "},",
+    __m.ws_events[ISERE_WS_OPENED] - __m.ws_events[ISERE_WS_CLOSED], __m.ws_events[ISERE_WS_OPENED],
+    __m.ws_events[ISERE_WS_CLOSED], __m.ws_events[ISERE_WS_REFUSED], __m.ws_events[ISERE_WS_MESSAGE_IN],
+    __m.ws_events[ISERE_WS_MESSAGE_OUT], __m.ws_bytes_in, __m.ws_bytes_out, calls,
+    calls ? (double)__m.ws_handler_cpu_ns / (double)calls / 1000.0 : 0.0, __m.ws_handler_max_wall_us,
+    __m.ws_handler_timeouts);
 
   __append(&b, "\"routes\":[");
   for (uint32_t i = 0; i <= __m.num_routes; i++) {

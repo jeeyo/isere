@@ -3,7 +3,7 @@
 // The engine binding provides one object of natives (`__isere`, removed from the
 // global object once this has run). Everything handlers see is built here, once
 // for both engines: console, timers, TextEncoder/TextDecoder, atob/btoa,
-// Headers/Request/Response, URL, fetch and a crypto.subtle subset, following the
+// Headers/Request/Response, URL, fetch, WebSocketPair and a crypto.subtle subset, following the
 // Cloudflare Workers API so handlers stay portable.
 //
 // The app's index.js is the handler, in the Workers style:
@@ -186,6 +186,8 @@
     this.headers = new Headers(init.headers);
     this._body = body === undefined ? null : body;
     this.bodyUsed = false;
+    // the client end of a WebSocketPair, sent with status 101
+    this.webSocket = init.webSocket === undefined ? null : init.webSocket;
     if (typeof body === 'string' && !this.headers.has('content-type')) {
       this.headers.set('content-type', 'text/plain;charset=UTF-8');
     }
@@ -231,7 +233,9 @@
   // URL, fetch and crypto are compiled the first time a handler touches them
   // (src/prelude/*.js), so requests that don't use them don't pay to parse them.
   // ISERE_JS_LAZY=0 loads them all up front.
-  var shared = { toBytes: toBytes, DOMException: DOMException };
+  // open server-side WebSockets by id (src/prelude/websocket.js)
+  var sockets = {};
+  var shared = { toBytes: toBytes, DOMException: DOMException, sockets: sockets };
 
   function lazy(part, names) {
     var loaded = null;
@@ -256,6 +260,7 @@
   lazy('url', ['URL', 'URLSearchParams']);
   lazy('fetch', ['fetch']);
   lazy('crypto', ['crypto', 'CryptoKey']);
+  lazy('websocket', ['WebSocketPair', 'WebSocket', 'MessageEvent', 'CloseEvent']);
 
   // ------------------------------------------------- calibration (criterion 6)
 
@@ -305,6 +310,12 @@
     if (res instanceof Response) {
       status = validStatus(res.status);
       res.headers.forEach(function (v, k) { flat.push(k, v); });
+      if (res.webSocket) {
+        if (status !== 101) throw new TypeError('a Response with a webSocket must have status 101');
+        res.webSocket._respond(id, flat);
+        return;
+      }
+      if (status === 101) throw new TypeError('status 101 needs a webSocket: the client end of a WebSocketPair');
       body = res._body;
     } else if (typeof res === 'string') {
       status = 200;
@@ -353,5 +364,11 @@
     Promise.resolve(result).then(function (res) {
       try { send(id, res); } catch (e) { sendError(id, e); }
     }, function (err) { sendError(id, err); });
+  };
+
+  // a socket event, from the binding's js_vm_ws_event()
+  g.__isere_dispatch.ws = function (id, type, data, code) {
+    var ws = sockets[id];
+    if (ws) ws._event(type, data, code);
   };
 })(__isere);

@@ -64,6 +64,13 @@ void js_vm_gc(js_vm_t *vm);
 // bytes the engine holds (QuickJS: its allocations; JerryScript: used part of its arena)
 size_t js_vm_heap_used(js_vm_t *vm);
 
+// a WebSocket event for the prelude's socket with this id: a text or binary
+// message (data), or the socket's close (data: the reason, code: its code)
+#define JS_WS_TEXT   0
+#define JS_WS_BINARY 1
+#define JS_WS_CLOSE  2
+int js_vm_ws_event(js_vm_t *vm, uint32_t id, int type, const uint8_t *data, size_t len, int code);
+
 struct isere_fetch_result_s;
 // hands a finished fetch (or its error) to the JS callback `fn`
 void js_vm_fetch_done(js_vm_t *vm, js_ref_t fn, const struct isere_fetch_result_s *result);

@@ -14,6 +14,7 @@
 #include "fetch.h"
 #include "mem.h"
 #include "platform.h"
+#include "ws.h"
 
 #ifndef ISERE_JS_STACK_SIZE
 #define ISERE_JS_STACK_SIZE (96 * 1024)
@@ -23,6 +24,7 @@ struct js_vm {
   JSRuntime *rt;
   JSContext *ctx;
   JSValue dispatch;
+  JSValue ws_dispatch;  // __isere_dispatch.ws: socket events
   size_t *resident;     // per app module, measured while loading it
 };
 
@@ -276,10 +278,21 @@ static JSValue __n_respond(JSContext *ctx, JSValueConst this_val, int argc, JSVa
   isere_request_t *req = isere_js_find_request(id);
   if (req == NULL || req->responded) {
     // the request timed out or was already answered
-    return JS_UNDEFINED;
+    return JS_FALSE;
   }
 
-  isere_response_start(req, status);
+  // 101 with a WebSocketPair: the connection becomes the pair's server end
+  int upgrade = status == 101 && argc > 4 && JS_ToBool(ctx, argv[4]);
+  if (status == 101 && !upgrade) {
+    status = 500;
+  }
+  if (upgrade) {
+    if (isere_response_upgrade(req, isere_engine_generation()) < 0) {
+      return JS_FALSE;
+    }
+  } else {
+    isere_response_start(req, status);
+  }
 
   int64_t n = 0;
   JS_GetLength(ctx, argv[2], &n);
@@ -298,6 +311,10 @@ static JSValue __n_respond(JSContext *ctx, JSValueConst this_val, int argc, JSVa
     JS_FreeValue(ctx, value);
   }
 
+  if (upgrade) {
+    isere_response_upgrade_end(req);
+    return JS_TRUE;
+  }
   if (JS_IsString(argv[3])) {
     size_t len = 0;
     const char *body = JS_ToCStringLen(ctx, &len, argv[3]);
@@ -313,6 +330,48 @@ static JSValue __n_respond(JSContext *ctx, JSValueConst this_val, int argc, JSVa
   } else {
     isere_response_finish(req, NULL, 0);
   }
+  return JS_TRUE;
+}
+
+// wsSend(id, data, isText): data is a string (text) or a Uint8Array; false if the socket is gone
+static JSValue __n_ws_send(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0;
+  JS_ToUint32(ctx, &id, argv[0]);
+  int r = -1;
+  if (JS_IsString(argv[1])) {
+    size_t len = 0;
+    const char *s = JS_ToCStringLen(ctx, &len, argv[1]);
+    if (s == NULL) {
+      return JS_EXCEPTION;
+    }
+    r = isere_ws_send(id, 1, (const uint8_t *)s, len);
+    JS_FreeCString(ctx, s);
+  } else {
+    size_t len = 0;
+    uint8_t *p = JS_GetUint8Array(ctx, &len, argv[1]);
+    if (p == NULL) {
+      return JS_EXCEPTION;
+    }
+    r = isere_ws_send(id, 0, p, len);
+  }
+  return JS_NewBool(ctx, r == 0);
+}
+
+// wsClose(id, code, reason)
+static JSValue __n_ws_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0;
+  int32_t code = WS_CLOSE_NORMAL;
+  JS_ToUint32(ctx, &id, argv[0]);
+  JS_ToInt32(ctx, &code, argv[1]);
+  size_t len = 0;
+  const char *reason = JS_ToCStringLen(ctx, &len, argv[2]);
+  if (reason == NULL) {
+    return JS_EXCEPTION;
+  }
+  isere_ws_close(id, code, reason, len);
+  JS_FreeCString(ctx, reason);
   return JS_UNDEFINED;
 }
 
@@ -511,7 +570,9 @@ static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("atob", 1, __n_atob),
   JS_CFUNC_DEF("part", 1, __n_part),
   JS_CFUNC_DEF("btoa", 1, __n_btoa),
-  JS_CFUNC_DEF("respond", 4, __n_respond),
+  JS_CFUNC_DEF("respond", 5, __n_respond),
+  JS_CFUNC_DEF("wsSend", 3, __n_ws_send),
+  JS_CFUNC_DEF("wsClose", 3, __n_ws_close),
   JS_CFUNC_DEF("verify", 6, __n_verify),
   JS_CFUNC_DEF("digest", 2, __n_digest),
   JS_CFUNC_DEF("randomFill", 1, __n_random_fill),
@@ -607,6 +668,7 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
     return NULL;
   }
   vm->dispatch = JS_UNDEFINED;
+  vm->ws_dispatch = JS_UNDEFINED;
   vm->resident = isere_calloc(isere_app.num_modules + 1, sizeof(size_t));
 
   vm->rt = JS_NewRuntime2(&__mf, NULL);
@@ -653,6 +715,10 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   if (ok) {
     vm->dispatch = JS_GetPropertyStr(ctx, global, "__isere_dispatch");
     ok = JS_IsFunction(ctx, vm->dispatch);
+    if (ok) {
+      vm->ws_dispatch = JS_GetPropertyStr(ctx, vm->dispatch, "ws");
+      ok = JS_IsFunction(ctx, vm->ws_dispatch);
+    }
   }
   JSAtom atom = JS_NewAtom(ctx, "__isere");
   JS_DeleteProperty(ctx, global, atom, 0);
@@ -697,6 +763,7 @@ uint32_t js_vm_free(js_vm_t *vm)
   uint32_t leftovers = 0;
   if (vm->ctx != NULL) {
     JS_FreeValue(vm->ctx, vm->dispatch);
+    JS_FreeValue(vm->ctx, vm->ws_dispatch);
     JS_FreeContext(vm->ctx);
   }
   if (vm->rt != NULL) {
@@ -856,4 +923,26 @@ void js_vm_fetch_done(js_vm_t *vm, js_ref_t fn, const isere_fetch_result_t *resu
     __dump_exception(ctx, "fetch callback");
   }
   JS_FreeValue(ctx, r);
+}
+
+int js_vm_ws_event(js_vm_t *vm, uint32_t id, int type, const uint8_t *data, size_t len, int code)
+{
+  JSContext *ctx = vm->ctx;
+  JSValue args[4];
+  args[0] = JS_NewUint32(ctx, id);
+  args[1] = JS_NewInt32(ctx, type);
+  args[2] = type == JS_WS_BINARY ? JS_NewUint8ArrayCopy(ctx, data, len)
+    : JS_NewStringLen(ctx, (const char *)data, len);
+  args[3] = JS_NewInt32(ctx, code);
+  JSValue r = JS_Call(ctx, vm->ws_dispatch, JS_UNDEFINED, 4, args);
+  for (int i = 0; i < 4; i++) {
+    JS_FreeValue(ctx, args[i]);
+  }
+  int ret = 0;
+  if (JS_IsException(r)) {
+    __dump_exception(ctx, "websocket");
+    ret = -1;
+  }
+  JS_FreeValue(ctx, r);
+  return ret;
 }

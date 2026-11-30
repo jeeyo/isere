@@ -19,6 +19,7 @@
 #include "fetch.h"
 #include "mem.h"
 #include "platform.h"
+#include "ws.h"
 
 // how many backward jumps between deadline checks
 #define HALT_INTERVAL 256
@@ -26,6 +27,7 @@
 struct js_vm {
   jerry_context_t *context;
   jerry_value_t dispatch;
+  jerry_value_t ws_dispatch;  // __isere_dispatch.ws: socket events
   jerry_value_t *modules;   // per app module, once loaded
   size_t *resident;         // per app module, measured while loading it
   // JerryScript allocates inside its own arena: track it to account per request
@@ -373,7 +375,7 @@ NATIVE(__n_respond)
 {
   isere_request_t *req = isere_js_find_request(__arg_u32(args, argc, 0));
   if (req == NULL || req->responded || argc < 4) {
-    return jerry_undefined();
+    return jerry_boolean(false);
   }
 
   // bring the arena accounting up to date, so Server-Timing includes this stretch
@@ -382,7 +384,19 @@ NATIVE(__n_respond)
   isere_mem_account_external((int64_t)used - (int64_t)vm->arena_used);
   vm->arena_used = used;
 
-  isere_response_start(req, (int)jerry_value_as_number(args[1]));
+  // 101 with a WebSocketPair: the connection becomes the pair's server end
+  int status = (int)jerry_value_as_number(args[1]);
+  int upgrade = status == 101 && argc > 4 && jerry_value_to_boolean(args[4]);
+  if (status == 101 && !upgrade) {
+    status = 500;
+  }
+  if (upgrade) {
+    if (isere_response_upgrade(req, isere_engine_generation()) < 0) {
+      return jerry_boolean(false);
+    }
+  } else {
+    isere_response_start(req, status);
+  }
 
   jerry_length_t n = jerry_value_is_array(args[2]) ? jerry_array_length(args[2]) : 0;
   for (jerry_length_t i = 0; i + 1 < n; i += 2) {
@@ -400,6 +414,10 @@ NATIVE(__n_respond)
     jerry_value_free(value);
   }
 
+  if (upgrade) {
+    isere_response_upgrade_end(req);
+    return jerry_boolean(true);
+  }
   jerry_value_t body = args[3];
   if (jerry_value_is_string(body)) {
     // straight from the engine's string into the output buffer
@@ -414,6 +432,42 @@ NATIVE(__n_respond)
     uint8_t *p = __bytes(body, &len);
     isere_response_finish(req, (const char *)p, p != NULL ? len : 0);
   }
+  return jerry_boolean(true);
+}
+
+// wsSend(id, data, isText): data is a string (text) or a Uint8Array; false if the socket is gone
+NATIVE(__n_ws_send)
+{
+  uint32_t id = __arg_u32(args, argc, 0);
+  jerry_value_t data = __arg(args, argc, 1);
+  int r = -1;
+  if (jerry_value_is_string(data)) {
+    size_t len = 0;
+    char *s = __cstring(data, &len);
+    if (s == NULL) {
+      return jerry_throw_sz(JERRY_ERROR_RANGE, "out of memory");
+    }
+    r = isere_ws_send(id, 1, (const uint8_t *)s, len);
+    isere_free(s);
+  } else {
+    size_t len = 0;
+    uint8_t *p = __bytes(data, &len);
+    if (p == NULL) {
+      return jerry_throw_sz(JERRY_ERROR_TYPE, "expected a string or a Uint8Array");
+    }
+    r = isere_ws_send(id, 0, p, len);
+  }
+  return jerry_boolean(r == 0);
+}
+
+// wsClose(id, code, reason)
+NATIVE(__n_ws_close)
+{
+  size_t len = 0;
+  char *reason = __cstring(__arg(args, argc, 2), &len);
+  isere_ws_close(__arg_u32(args, argc, 0), (int)__arg_u32(args, argc, 1), reason != NULL ? reason : "",
+    reason != NULL ? len : 0);
+  isere_free(reason);
   return jerry_undefined();
 }
 
@@ -805,6 +859,8 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   __set_native(natives, "part", __n_part);
   __set_native(natives, "btoa", __n_btoa);
   __set_native(natives, "respond", __n_respond);
+  __set_native(natives, "wsSend", __n_ws_send);
+  __set_native(natives, "wsClose", __n_ws_close);
   __set_native(natives, "verify", __n_verify);
   __set_native(natives, "digest", __n_digest);
   __set_native(natives, "randomFill", __n_random_fill);
@@ -844,6 +900,10 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
     } else {
       vm->dispatch = jerry_object_get_sz(global, "__isere_dispatch");
       ok = jerry_value_is_function(vm->dispatch);
+      if (ok) {
+        vm->ws_dispatch = jerry_object_get_sz(vm->dispatch, "ws");
+        ok = jerry_value_is_function(vm->ws_dispatch);
+      }
     }
     jerry_value_free(r);
   }
@@ -901,6 +961,7 @@ uint32_t js_vm_free(js_vm_t *vm)
     isere_free(vm->context);
   } else {
     jerry_value_free(vm->dispatch);
+    jerry_value_free(vm->ws_dispatch);
     for (uint32_t i = 0; i < isere_app.num_modules; i++) {
       if (vm->modules[i] != 0) {
         jerry_value_free(vm->modules[i]);
@@ -1066,6 +1127,37 @@ static void __fetch_done(js_vm_t *vm, js_ref_t fn, const isere_fetch_result_t *r
     __print_exception(r, "fetch callback");
   }
   jerry_value_free(r);
+}
+
+static int __ws_event(js_vm_t *vm, uint32_t id, int type, const uint8_t *data, size_t len, int code)
+{
+  jerry_value_t args[4] = {
+    jerry_number(id),
+    jerry_number(type),
+    type == JS_WS_BINARY ? __uint8array(data, len) : __string((const char *)data, len),
+    jerry_number(code),
+  };
+  jerry_value_t undefined = jerry_undefined();
+  jerry_value_t r = jerry_call(vm->ws_dispatch, undefined, args, 4);
+  for (int i = 0; i < 4; i++) {
+    jerry_value_free(args[i]);
+  }
+  int ret = 0;
+  if (jerry_value_is_exception(r)) {
+    __print_exception(r, "websocket");
+    ret = -1;
+  }
+  jerry_value_free(r);
+  return ret;
+}
+
+int js_vm_ws_event(js_vm_t *vm, uint32_t id, int type, const uint8_t *data, size_t len, int code)
+{
+  int r = -1;
+  if (!vm->dead) {
+    GUARD(vm, r = __ws_event(vm, id, type, data, len, code), r = -1);
+  }
+  return r;
 }
 
 int js_vm_dead(js_vm_t *vm)
