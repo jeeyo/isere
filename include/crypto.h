@@ -28,6 +28,15 @@ int isere_crypto_verify(isere_key_kind_t kind, int hash,
 // SHA-2 digest into out (64 bytes room); returns the digest length or <0
 int isere_crypto_digest(int hash, const uint8_t *data, size_t len, uint8_t *out);
 
+// HMAC with SHA-2 (hash 256, 384 or 512) into out (64 bytes room); returns the MAC length or <0
+int isere_crypto_hmac(int hash, const uint8_t *key, size_t key_len,
+  const uint8_t *data, size_t len, uint8_t *out);
+
+// PBKDF2 with HMAC-SHA-2: out_len bytes into out; returns 0 or <0.
+// Runs on the caller's thread: 4096 iterations of SHA-256 take ~650 ms on the FRDM-K64F.
+int isere_crypto_pbkdf2(int hash, const uint8_t *password, size_t password_len,
+  const uint8_t *salt, size_t salt_len, uint32_t iterations, uint8_t *out, size_t out_len);
+
 int isere_crypto_random(uint8_t *buf, size_t len);
 
 // the DRBG, for TLS (an mbedtls_ctr_drbg_context *)

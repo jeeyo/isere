@@ -420,6 +420,62 @@ static JSValue __n_digest(JSContext *ctx, JSValueConst this_val, int argc, JSVal
   return JS_NewUint8ArrayCopy(ctx, out, (size_t)n);
 }
 
+// a Uint8Array's bytes; an empty one may have no buffer, which is not an error
+static uint8_t *__u8(JSContext *ctx, size_t *len, JSValueConst v)
+{
+  uint8_t *p = JS_GetUint8Array(ctx, len, v);
+  if (p == NULL && !JS_HasException(ctx)) {
+    *len = 0;
+    return (uint8_t *)"";
+  }
+  return p;
+}
+
+static JSValue __n_hmac(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  const char *hash = JS_ToCString(ctx, argv[0]);
+  size_t key_len = 0, len = 0;
+  uint8_t *key = hash != NULL ? __u8(ctx, &key_len, argv[1]) : NULL;
+  uint8_t *data = key != NULL ? __u8(ctx, &len, argv[2]) : NULL;
+  if (data == NULL) {
+    if (hash != NULL) JS_FreeCString(ctx, hash);
+    return JS_EXCEPTION;
+  }
+  uint8_t out[64];
+  int n = isere_crypto_hmac(atoi(hash + 4), key, key_len, data, len, out);
+  JS_FreeCString(ctx, hash);
+  if (n < 0) {
+    return JS_ThrowTypeError(ctx, "hmac failed");
+  }
+  return JS_NewUint8ArrayCopy(ctx, out, (size_t)n);
+}
+
+static JSValue __n_pbkdf2(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t iterations = 0, bytes = 0;
+  if (JS_ToUint32(ctx, &iterations, argv[3]) < 0 || JS_ToUint32(ctx, &bytes, argv[4]) < 0) {
+    return JS_EXCEPTION;
+  }
+  const char *hash = JS_ToCString(ctx, argv[0]);
+  size_t password_len = 0, salt_len = 0;
+  uint8_t *password = hash != NULL ? __u8(ctx, &password_len, argv[1]) : NULL;
+  uint8_t *salt = password != NULL ? __u8(ctx, &salt_len, argv[2]) : NULL;
+  if (salt == NULL) {
+    if (hash != NULL) JS_FreeCString(ctx, hash);
+    return JS_EXCEPTION;
+  }
+  uint8_t *out = bytes > 0 ? js_malloc(ctx, bytes) : NULL;
+  if (out == NULL) {
+    JS_FreeCString(ctx, hash);
+    return bytes > 0 ? JS_EXCEPTION : JS_ThrowRangeError(ctx, "pbkdf2: no bytes asked for");
+  }
+  int r = isere_crypto_pbkdf2(atoi(hash + 4), password, password_len, salt, salt_len, iterations, out, bytes);
+  JS_FreeCString(ctx, hash);
+  JSValue result = r < 0 ? JS_ThrowTypeError(ctx, "pbkdf2 failed") : JS_NewUint8ArrayCopy(ctx, out, bytes);
+  js_free(ctx, out);
+  return result;
+}
+
 static JSValue __n_random_fill(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {
   size_t len = 0;
@@ -575,6 +631,8 @@ static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("wsClose", 3, __n_ws_close),
   JS_CFUNC_DEF("verify", 6, __n_verify),
   JS_CFUNC_DEF("digest", 2, __n_digest),
+  JS_CFUNC_DEF("hmac", 3, __n_hmac),
+  JS_CFUNC_DEF("pbkdf2", 5, __n_pbkdf2),
   JS_CFUNC_DEF("randomFill", 1, __n_random_fill),
   JS_CFUNC_DEF("fetch", 5, __n_fetch),
   JS_CFUNC_DEF("spin", 1, __n_spin),

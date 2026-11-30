@@ -8,6 +8,7 @@
 
 #include "mbedtls/platform.h"
 #include "mbedtls/md.h"
+#include "mbedtls/pkcs5.h"
 #include "mbedtls/rsa.h"
 #include "mbedtls/ecdsa.h"
 #include "mbedtls/ecp.h"
@@ -204,6 +205,27 @@ int isere_crypto_digest(int hash, const uint8_t *data, size_t len, uint8_t *out)
     return -1;
   }
   return (int)mbedtls_md_get_size(info);
+}
+
+int isere_crypto_hmac(int hash, const uint8_t *key, size_t key_len,
+  const uint8_t *data, size_t len, uint8_t *out)
+{
+  const mbedtls_md_info_t *info = mbedtls_md_info_from_type(__md_type(hash));
+  if (info == NULL || mbedtls_md_hmac(info, key, key_len, data, len, out) != 0) {
+    return -1;
+  }
+  return (int)mbedtls_md_get_size(info);
+}
+
+int isere_crypto_pbkdf2(int hash, const uint8_t *password, size_t password_len,
+  const uint8_t *salt, size_t salt_len, uint32_t iterations, uint8_t *out, size_t out_len)
+{
+  mbedtls_md_type_t type = __md_type(hash);
+  if (type == MBEDTLS_MD_NONE || iterations == 0 || out_len == 0 || out_len > UINT32_MAX) {
+    return -1;
+  }
+  return mbedtls_pkcs5_pbkdf2_hmac_ext(type, password, password_len, salt, salt_len,
+    iterations, (uint32_t)out_len, out) == 0 ? 0 : -1;
 }
 
 int isere_ws_accept_key(const char *key, size_t key_len, char out[29])

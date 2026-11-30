@@ -1,8 +1,8 @@
 #ifndef ISERE_MBEDTLS_CONFIG_H_
 #define ISERE_MBEDTLS_CONFIG_H_
 
-// mbedTLS for isère: JWT signature verification (crypto.subtle) and a TLS 1.2
-// client for fetch(). Everything else is left out to keep the image small.
+// mbedTLS for isère: crypto.subtle (JWT signature verification, HMAC, PBKDF2)
+// and a TLS 1.2 client for fetch(). Everything else is left out to keep the image small.
 
 // allocations go through isère's accounting allocator (mbedtls_platform_set_calloc_free)
 #define MBEDTLS_PLATFORM_C
@@ -25,6 +25,7 @@
 #define MBEDTLS_SHA256_C
 #define MBEDTLS_SHA384_C
 #define MBEDTLS_SHA512_C
+#define MBEDTLS_PKCS5_C       /* PBKDF2, for crypto.subtle.deriveBits (Postgres SCRAM logins) */
 
 // RS256 and ES256
 #define MBEDTLS_RSA_C

@@ -518,6 +518,57 @@ NATIVE(__n_digest)
   return __uint8array(out, (size_t)n);
 }
 
+NATIVE(__n_hmac)
+{
+  char *hash = __cstring(__arg(args, argc, 0), NULL);
+  size_t key_len = 0, len = 0;
+  uint8_t *key = __bytes(__arg(args, argc, 1), &key_len);
+  uint8_t *data = __bytes(__arg(args, argc, 2), &len);
+  if (hash == NULL || key == NULL || data == NULL) {
+    isere_free(hash);
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "hmac: bad arguments");
+  }
+  uint8_t out[64];
+  int n = isere_crypto_hmac(atoi(hash + 4), key, key_len, data, len, out);
+  isere_free(hash);
+  if (n < 0) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "hmac failed");
+  }
+  return __uint8array(out, (size_t)n);
+}
+
+NATIVE(__n_pbkdf2)
+{
+  char *hash = __cstring(__arg(args, argc, 0), NULL);
+  size_t password_len = 0, salt_len = 0;
+  uint8_t *password = __bytes(__arg(args, argc, 1), &password_len);
+  uint8_t *salt = __bytes(__arg(args, argc, 2), &salt_len);
+  double iterations = jerry_value_as_number(__arg(args, argc, 3));
+  double bytes = jerry_value_as_number(__arg(args, argc, 4));
+  if (hash == NULL || password == NULL || salt == NULL ||
+      !(iterations >= 1 && iterations <= 4294967295.0) || !(bytes >= 1 && bytes <= 65536)) {
+    isere_free(hash);
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "pbkdf2: bad arguments");
+  }
+  // the result array first, so its buffer is the output and nothing is copied
+  jerry_value_t result = jerry_typedarray(JERRY_TYPEDARRAY_UINT8, (jerry_length_t)bytes);
+  size_t n = 0;
+  uint8_t *out = jerry_value_is_exception(result) ? NULL : __bytes(result, &n);
+  if (out == NULL || n != (size_t)bytes) {
+    isere_free(hash);
+    jerry_value_free(result);
+    return jerry_throw_sz(JERRY_ERROR_RANGE, "pbkdf2: out of memory");
+  }
+  int r = isere_crypto_pbkdf2(atoi(hash + 4), password, password_len, salt, salt_len,
+    (uint32_t)iterations, out, n);
+  isere_free(hash);
+  if (r < 0) {
+    jerry_value_free(result);
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "pbkdf2 failed");
+  }
+  return result;
+}
+
 NATIVE(__n_random_fill)
 {
   size_t len = 0;
@@ -863,6 +914,8 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   __set_native(natives, "wsClose", __n_ws_close);
   __set_native(natives, "verify", __n_verify);
   __set_native(natives, "digest", __n_digest);
+  __set_native(natives, "hmac", __n_hmac);
+  __set_native(natives, "pbkdf2", __n_pbkdf2);
   __set_native(natives, "randomFill", __n_random_fill);
   __set_native(natives, "fetch", __n_fetch);
   __set_native(natives, "spin", __n_spin);
