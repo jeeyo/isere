@@ -35,18 +35,18 @@ cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript && cmake --
 
 ## Modules
 
-- [x] `crypto`: `crypto.subtle` verification (RS256, ES256), SHA-2 digests, `crypto.getRandomValues`
-- [x] `fetch`: HTTP and HTTPS (HTTPS needs a CA bundle, which boards don't have yet)
-- [x] `URL`: `URL` and `URLSearchParams`
-- [x] Server-side WebSockets the Workers way (`WebSocketPair`), with RFC 6455 framing, keepalive and a fuzzed frame parser
+- [x] `crypto`
+- [x] `fetch`: HTTP and HTTPS (requires a CA bundle)
+- [x] `URL`
+- [x] Server-side WebSockets, with RFC 6455 framing, keepalive and a fuzzed frame parser
 
-The full list of what an app can use is in [`AGENTS.md`](AGENTS.md).
+The full list of API is in [`AGENTS.md`](AGENTS.md).
 
 ## Supported boards
 
-- [x] Linux simulator: for development, the test suite and CI ([guide](portable/linux/AGENTS.md))
-- [x] NXP FRDM-K64F ([spec](https://www.nxp.com/design/design-center/development-boards-and-designs/FRDM-K64F), [guide](portable/frdm-k64f/AGENTS.md)): Cortex-M4F at 120 MHz, 256 KB SRAM, Ethernet; JerryScript; the full test suite passes on hardware
-- [ ] ST NUCLEO-H5E5ZJ ([spec](https://www.st.com/en/evaluation-tools/nucleo-h5e5zj.html)): Cortex-M33 at 250 MHz, STM32H5E5
+- [x] Linux simulator
+- [x] NXP FRDM-K64F: Cortex-M4F at 120 MHz, 256 KB SRAM, Ethernet
+- [ ] ST NUCLEO-H5E5ZJ: Cortex-M33 at 250 MHz, 1.5 MB SRAM, Ethernet
 
 A board is listed as supported once it passes the same test suite and benchmark on hardware ([PORTING.md](PORTING.md)).
 
