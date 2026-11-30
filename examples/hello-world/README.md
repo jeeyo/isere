@@ -7,6 +7,7 @@ CMakeLists.txt        your project: includes isère, builds the app into firmwar
 isere_import.cmake    finds isère and sets up the board's toolchain (copied from isère, keep it identical)
 isere.json            the app's name, description, version and env
 app/index.js          the handler: every request that isn't a file in app/
+AGENTS.md             for coding agents: what this app is (isère itself is in isere/AGENTS.md)
 isere/                isère, as a git submodule
 ```
 
