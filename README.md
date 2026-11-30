@@ -2,9 +2,9 @@
 
 ![workflow](https://github.com/jeeyo/isere/actions/workflows/ci.yml/badge.svg)
 
-isère is a small serverless runtime for microcontrollers. You write HTTP endpoints in JavaScript, in the Cloudflare Workers style, and isère serves them from a microcontroller board (an NXP FRDM-K64F), on FreeRTOS, with QuickJS or JerryScript.
+isère is a small serverless runtime for microcontrollers. You write HTTP endpoints in JavaScript, in the Cloudflare Workers style, and isère serves them from a microcontroller board, on FreeRTOS, with QuickJS or JerryScript.
 
-The aim is to show that a microcontroller can host a small, real-world service: verifying JWTs against a cached JWKS, publishing its own keys, and reporting live CPU and memory figures for every request. It is a personal project, not a general-purpose platform.
+The aim is to show that a microcontroller can host a small, real-world service: verifying JWTs against a cached JWKS, publishing its own keys, and reporting live CPU and memory figures for every request.
 
 ```js
 // app/index.js: every request that isn't a file in app/ comes here
@@ -31,7 +31,7 @@ isere_add_app(my_app APP_DIRS app)
 cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript && cmake --build build-k64f
 ```
 
-[`AGENTS.md`](AGENTS.md) is the guide to writing an app (an app's own `AGENTS.md` describes only that app and points to `isere/AGENTS.md`). Start from [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world), a GitHub template whose copy lives in [`examples/hello-world`](examples/hello-world) here. [`examples/jwks`](examples/jwks) is a larger one: JWT verification against a cached JWKS. isère's own firmware is built the same way, from `examples/jwks/app` (plus `tests/e2e/app` for the tests).
+Start with our template [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) or check out [`examples`](examples).
 
 ## Modules
 
