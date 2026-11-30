@@ -79,6 +79,19 @@ Metrics cost: 125,890 req/s with, 130,333 without (3.4%).
 
 Metrics cost: 48,898 req/s with, 48,524 without (within noise).
 
+### A new connection for every request
+
+For clients that can't keep a connection open, such as devices that wake, post and sleep (`tools/bench.mjs --close`). `builtin` is `/__version`, which runs no JS, so it measures connection handling alone. Not yet measured on the FRDM-K64F.
+
+| scenario | conns | QuickJS req/s | p50 | p99 | JerryScript req/s | p50 | p99 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| builtin | 1 | 14727 | 0.066 ms | 0.107 ms | 14936 | 0.066 ms | 0.100 ms |
+| builtin | 4 | 26330 | 0.145 ms | 0.278 ms | 28475 | 0.137 ms | 0.215 ms |
+| hello | 1 | 11830 | 0.080 ms | 0.147 ms | 11244 | 0.085 ms | 0.125 ms |
+| hello | 4 | 26732 | 0.137 ms | 0.330 ms | 31211 | 0.119 ms | 0.246 ms |
+
+Against keep-alive, a new connection per request costs a hello about a quarter of its throughput at one connection (11.8k vs 16.3k req/s on QuickJS); the engine's own cost per request is unchanged.
+
 ### Startup
 
 | engine | boot to first request (inside / client) | boot phases µs (runtime, context, prelude, module) | per-request call | p50 latency |
