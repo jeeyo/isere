@@ -31,7 +31,7 @@ isere_add_app(my_app APP_DIRS app)
 cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript && cmake --build build-k64f
 ```
 
-Start from [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world), a GitHub template whose copy lives in [`examples/hello-world`](examples/hello-world) here. [`examples/jwks`](examples/jwks) is a larger one: JWT verification against a cached JWKS. isère's own firmware is built the same way, from `examples/jwks/app` (plus `tests/e2e/app` for the tests).
+[`AGENTS.md`](AGENTS.md) is the guide to writing an app (an app's own `AGENTS.md` describes only that app and points to `isere/AGENTS.md`). Start from [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world), a GitHub template whose copy lives in [`examples/hello-world`](examples/hello-world) here. [`examples/jwks`](examples/jwks) is a larger one: JWT verification against a cached JWKS. isère's own firmware is built the same way, from `examples/jwks/app` (plus `tests/e2e/app` for the tests).
 
 ## Current progress
 
