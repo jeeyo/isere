@@ -33,42 +33,43 @@ cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript && cmake --
 
 [`AGENTS.md`](AGENTS.md) is the guide to writing an app (an app's own `AGENTS.md` describes only that app and points to `isere/AGENTS.md`). Start from [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world), a GitHub template whose copy lives in [`examples/hello-world`](examples/hello-world) here. [`examples/jwks`](examples/jwks) is a larger one: JWT verification against a cached JWKS. isère's own firmware is built the same way, from `examples/jwks/app` (plus `tests/e2e/app` for the tests).
 
-## Current progress
+## Modules
 
-Everything below works on the Linux build and is checked by CI (`tools/linux.sh`, both engines). On hardware, the NXP FRDM-K64F passes the same test suite with JerryScript (`tools/hil.sh`), and its benchmark numbers are in [BENCHMARK.md](BENCHMARK.md).
+- [x] `crypto`
+- [x] `fetch`: HTTP and HTTPS (requires a CA bundle)
+- [x] `URL`
+- [x] Server-side WebSockets, with RFC 6455 framing, keepalive and a fuzzed frame parser
 
-- [x] FreeRTOS kernel, with ports for Linux and the NXP FRDM-K64F (Cortex-M4F)
-- [x] QuickJS (quickjs-ng) and JerryScript, both kept and tested
-- [x] Several endpoints, routed by method and path, in warm engines
-- [x] Endpoints isolated from each other: errors, timeouts, runaway loops and engine out-of-memory fail one request
-- [x] HTTP/1.1 parsed in place, with keep-alive, pipelining and chunked bodies; fuzzed
-- [x] Workers-style API: `Request`, `Response`, `Headers`, `URL`, `fetch` over HTTP and HTTPS, `crypto.subtle`, timers
-- [x] Server-side WebSockets the Workers way (`WebSocketPair`, `status: 101`), with RFC 6455 framing, keepalive and a fuzzed frame parser
-- [x] JWT verification (RS256, ES256) against a cached JWKS, and the board's own `/.well-known/jwks.json`
-- [x] Per-request metrics in `Server-Timing`, at `/__metrics` and as NDJSON, calibrated to within 10%
-- [x] Black-box test suite, valgrind leak checks, fuzzer and benchmark, run in CI
-- [x] Benchmarks of both engines on Linux: [BENCHMARK.md](BENCHMARK.md)
+The full list of API is in [`AGENTS.md`](AGENTS.md).
 
-## Roadmap
+## Supported boards
 
-- [x] Port isère to the NXP FRDM-K64F (Cortex-M4F, 256 KB SRAM, on-board Ethernet): FreeRTOS `ARM_CM4F`, lwIP over ENET, JerryScript
-- [x] Run the hardware loop on the FRDM-K64F (`tools/hil.sh`): the full test suite passes there
-- [x] Size the FRDM-K64F's stacks and heap from measurements (QuickJS does not fit its 256 KB)
-- [ ] Fit TLS next to the engine on the FRDM-K64F
-- [ ] HTTPS JWKS and OpenTelemetry export from the FRDM-K64F, straight over its Ethernet
-- [x] Wall-clock time on the board (SNTP), so JWT expiry can be checked there
-- [x] Benchmarks on the FRDM-K64F, published next to the Linux ones
-- [ ] More boards, each proven on hardware with the same tests and benchmark before it is listed here ([PORTING.md](PORTING.md))
+- [x] Linux simulator
+- [x] NXP FRDM-K64F: Cortex-M4F at 120 MHz, 256 KB SRAM, Ethernet
+- [ ] ST NUCLEO-H5E5ZJ: Cortex-M33 at 250 MHz, 1.5 MB SRAM, Ethernet
 
+A board is listed as supported once it passes the same test suite and benchmark on hardware ([PORTING.md](PORTING.md)).
+
+## Apps
+
+- [isere-ha.mr](https://github.com/jeeyo/isere-ha.mr): ha.mr's link compressor on an FRDM-K64F, a URL shortener with no database, live at [jeee.you/ha.mr](https://jeee.you/ha.mr)
+- [isere-doom-worker](https://github.com/jeeyo/isere-doom-worker): multiplayer Doom's WebSocket message router on an FRDM-K64F
 
 ## More
 
-- [The isère story](https://jeeyo.github.io/isere/): how it got here, the numbers, and opinions (source in [`docs/`](docs/))
 - [tools/README.md](tools/README.md): building, running, the test suite and the validation loops
 - [BENCHMARK.md](BENCHMARK.md): benchmark results
 - [PORTING.md](PORTING.md): porting isère to a new platform, including the FreeRTOS configuration
 
 ## Acknowledgment
+
+- [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel) (through [Raspberry Pi's fork](https://github.com/raspberrypi/FreeRTOS-Kernel)), the kernel every port runs on
+- [QuickJS-ng](https://github.com/quickjs-ng/quickjs) and [JerryScript](https://github.com/jerryscript-project/jerryscript), the two JavaScript engines
+- [lwIP](https://github.com/lwip-tcpip/lwip), the TCP/IP stack on the boards
+- [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), for HTTPS `fetch` and `crypto.subtle`
+- [nanopb](https://github.com/nanopb/nanopb) and [opentelemetry-proto](https://github.com/open-telemetry/opentelemetry-proto), for OpenTelemetry export
+- [pico-sdk](https://github.com/raspberrypi/pico-sdk) and [TinyUSB](https://github.com/hathach/tinyusb), for the Raspberry Pi Pico 2 port (its USB descriptors and config come from TinyUSB's examples)
+- [NXP's MCUXpresso SDK](https://github.com/nxp-mcuxpresso/mcux-sdk) and [Arm CMSIS](https://github.com/ARM-software/CMSIS_5), whose drivers and device files are vendored for the FRDM-K64F
 
 Special thanks to
 

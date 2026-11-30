@@ -163,8 +163,18 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 
 - The Linux build runs on Linux only (in Docker on a Mac); the board build works on macOS and Linux.
 - The board is chosen per build directory and can't change in one. The `<target>` name is the first argument of `isere_add_app` in `CMakeLists.txt`.
-- On the board: DHCP over Ethernet, then SNTP; it prints `isere: ip A.B.C.D` and its log on the UART (115200 baud, OpenSDA's USB serial port). On macOS, read it with `stty` and `cat` on one handle: `(stty 115200 raw; cat) < /dev/cu.usbmodem*`, because macOS resets port settings on close.
-- Useful Linux environment variables: `ISERE_CONFIG` (JSON over `config`), `ISERE_HANDLER_TIMEOUT_MS`, `ISERE_HEAP_SIZE` (budget the C heap like a board).
+
+### Boards
+
+Each board has its own guide, next to its port: what it needs, how to build, flash and run it, how to read its log, how to debug it (faults, resets, GDB), how to test on it, and its quirks. **Read the board's guide before building for, flashing or debugging a board.** In an app repository they are under `isere/portable/`.
+
+| Board | `-DISERE_BOARD=` | Engine | Status | Guide |
+|---|---|---|---|---|
+| Linux (development, tests, CI) | `linux` (default) | QuickJS or JerryScript | validated in CI | [`portable/linux/AGENTS.md`](portable/linux/AGENTS.md) |
+| NXP FRDM-K64F | `frdm-k64f` | JerryScript only | validated on hardware | [`portable/frdm-k64f/AGENTS.md`](portable/frdm-k64f/AGENTS.md) |
+| Raspberry Pi Pico 2 | `pico2` | QuickJS or JerryScript | builds; not yet run on hardware | [`portable/pico2/AGENTS.md`](portable/pico2/AGENTS.md) |
+
+A new port adds its `AGENTS.md` and a row here ([`PORTING.md`](PORTING.md) is how to write the port itself).
 
 ## Testing
 
