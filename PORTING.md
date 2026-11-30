@@ -16,6 +16,7 @@ You build a port with `cmake -DTARGET_PLATFORM=<platform>`. The value is the fol
 
 ```
 portable/<platform>/
+├── AGENTS.md                 working with the board: build, flash, log, debug, test, quirks (linked from the root AGENTS.md)
 ├── platform_features.cmake   before project(): toolchain, SDK, engine sizes and flags
 ├── platform_sources.cmake    the board's sources, appended to isère's core (FreeRTOS port, heap, drivers)
 ├── platform_extras.cmake     the board's flags and libraries on the core, and isere_platform_target()
