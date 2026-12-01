@@ -104,6 +104,7 @@ function(_isere_build_core)
   endif()
 
   set(ISERE_CORE_SOURCES
+    ${ISERE_DIR}/src/outbound.c
     ${ISERE_DIR}/src/crypto.c
     ${ISERE_DIR}/src/engine.c
     ${ISERE_DIR}/src/fetch.c

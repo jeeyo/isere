@@ -66,12 +66,14 @@ Done on `claude/pg-crypto`. Measured on the FRDM-K64F: 4096 PBKDF2-SHA-256 itera
 
 ### 2. A shared outbound connection out of `fetch.c`
 
-- Move connect, TLS setup (SNI from the host name, the CA chain, the DRBG), non-blocking read/write and timeouts out of `fetch.c` into `src/conn.c` / `include/conn.h`, an `isere_conn_t` with a TLS-upgrade call. `fetch.c` keeps HTTP framing and uses it.
+Done. `isere_outbound_open/start_tls/write/read/close`, one callback for open, sent, readable and error; writes don't copy; `isere_outbound_is_own_port` replaces fetch's for httpd. Timeouts stay with the caller. Every e2e test passes on both engines (valgrind included) and on the FRDM-K64F, TLS tests included; `start_tls` is exercised from step 4.
+
+- Move connect, TLS setup (SNI from the host name, the CA chain, the DRBG) and non-blocking read/write out of `fetch.c` into `src/outbound.c` / `include/outbound.h`, an `isere_outbound_t` with a TLS-upgrade call (`conn` names were taken by the inbound connection metrics). `fetch.c` keeps HTTP framing and uses it.
 - No behaviour change: the existing fetch tests (`tests/e2e`) are the check, plus `Server-Timing` `net` unchanged.
 
 ### 3. `connect()`: plain TCP sockets
 
-- `src/socket.c`, `include/socket.h`: sockets over `isere_conn_t`, owned by the request that opened them and cancelled with it (`isere_socket_cancel_request` / `_cancel_vm` next to fetch's in `src/engine.c`), counted against a limit (`ISERE_SOCKET_MAX`, 2 on the FRDM-K64F).
+- `src/socket.c`, `include/socket.h`: sockets over `isere_outbound_t`, owned by the request that opened them and cancelled with it (`isere_socket_cancel_request` / `_cancel_vm` next to fetch's in `src/engine.c`), counted against a limit (`ISERE_SOCKET_MAX`, 2 on the FRDM-K64F).
 - Back-pressure: C reads only while JS has a `read()` pending or less than a chunk (4 KB) is buffered; writes queue up to a bound and the write promise resolves when sent.
 - `src/prelude/sockets.js`, loaded lazily like the other prelude parts; both module loaders resolve `cloudflare:sockets` and `isere:sockets` to it.
 - Natives: open, read, write, close, each completing through an engine callback like `js_vm_fetch_done`.
@@ -94,7 +96,7 @@ Done on `claude/pg-crypto`. Measured on the FRDM-K64F: 4096 PBKDF2-SHA-256 itera
 
 - `SSLRequest` and `startTls()` in `pg.js`; `sslmode=require` by default.
 - CI: the Postgres container with `ssl=on`, using a server certificate signed by a test CA, and `ISERE_CA_FILE` set to it.
-- Manual: Neon (needs SNI, which `conn.c` sends) and Supabase from the Linux build.
+- Manual: Neon (needs SNI, which `outbound.c` sends) and Supabase from the Linux build.
 
 ### 7. Parking: connections that outlive a request
 

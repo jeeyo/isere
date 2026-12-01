@@ -10,6 +10,7 @@
 #include "app.h"
 #include "crypto.h"
 #include "engine.h"
+#include "outbound.h"
 #include "fetch.h"
 #include "http_parser.h"
 #include "loop.h"
@@ -1389,7 +1390,7 @@ static void __on_connection(uv_loop_t *loop, uv__io_t *w, unsigned int events)
       return;
     }
 
-    int self = ip[0] == '1' && strcmp(ip, "127.0.0.1") == 0 && isere_fetch_is_own_port(port);
+    int self = ip[0] == '1' && strcmp(ip, "127.0.0.1") == 0 && isere_outbound_is_own_port(port);
     int room = self ? __s.active_self < ISERE_HTTPD_SELF_RESERVE
       : (__s.active < __s.max_conns || __evict_idle());
     if (!room) {
