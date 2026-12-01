@@ -45,6 +45,11 @@ int isere_socket_write(js_vm_t *vm, uint32_t id, const uint8_t *data, size_t len
 // fn is released unless the result is ISERE_SOCKET_PENDING.
 int isere_socket_read(js_vm_t *vm, uint32_t id, js_ref_t fn, const uint8_t **data, const char **error);
 
+// Starts TLS over an open plain socket (a protocol's STARTTLS), verifying the server as
+// host: fn gets (error) or () once the handshake is done. Returns 0, or -1 with *error
+// (fn released) if it can't start: not open, or a read or write in progress.
+int isere_socket_start_tls(js_vm_t *vm, uint32_t id, const char *host, js_ref_t fn, const char **error);
+
 // Closes it; pending callbacks are released without being called. Unknown ids are ignored.
 void isere_socket_close(uint32_t id);
 

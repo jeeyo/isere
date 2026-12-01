@@ -29,6 +29,53 @@ async function run(q) {
     }
     return { opened: open.length }
   }
+  if (mode === 'tls') {
+    const socket = connect(address, { secureTransport: 'on' })
+    const writer = socket.writable.getWriter()
+    const reader = socket.readable.getReader()
+    await writer.write('hello')
+    const got = text(await readAll(reader, 5))
+    await socket.close()
+    return got
+  }
+  if (mode === 'starttls' || mode === 'starttls-wronghost') {
+    const plain = connect(address, { secureTransport: 'starttls' })
+    const w = plain.writable.getWriter()
+    const r = plain.readable.getReader()
+    await w.write('STARTTLS\n')
+    const ok = text(await readAll(r, 3))
+    const secure = mode === 'starttls' ? plain.startTls() : plain.startTls({ expectedServerHostname: 'wrong.example' })
+    try {
+      await secure.opened
+    } catch (e) {
+      return { ok, error: e.name, message: e.message }
+    }
+    const writer = secure.writable.getWriter()
+    const reader = secure.readable.getReader()
+    await writer.write('hello')
+    const got = text(await readAll(reader, 5))
+    await secure.close()
+    return { ok, got }
+  }
+  if (mode === 'starttls-misuse') {
+    const out = {}
+    const notStarttls = connect(address)
+    await notStarttls.opened
+    try { notStarttls.startTls(); out.withoutOption = 'no error' } catch (e) { out.withoutOption = e.name }
+    notStarttls.close()
+    const plain = connect(address, { secureTransport: 'starttls' })
+    const w = plain.writable.getWriter()
+    const r = plain.readable.getReader()
+    await w.write('STARTTLS\n')
+    await readAll(r, 3)
+    const secure = plain.startTls()
+    try { await w.write('x'); out.oldWrite = 'no error' } catch (e) { out.oldWrite = e.name }
+    try { await r.read(); out.oldRead = 'no error' } catch (e) { out.oldRead = e.name }
+    try { plain.startTls(); out.twice = 'no error' } catch (e) { out.twice = e.name }
+    await secure.opened
+    await secure.close()
+    return out
+  }
   const socket = connect(mode === 'string' ? address.hostname + ':' + address.port : address)
   if (mode === 'refused') {
     try { await socket.opened; return 'opened' } catch (e) { return { error: e.name, message: e.message } }

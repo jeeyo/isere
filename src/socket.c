@@ -249,6 +249,29 @@ int isere_socket_read(js_vm_t *vm, uint32_t id, js_ref_t fn, const uint8_t **dat
   return n;
 }
 
+int isere_socket_start_tls(js_vm_t *vm, uint32_t id, const char *host, js_ref_t fn, const char **error)
+{
+  socket_t *s = __find(id);
+  if (s == NULL || s->vm != vm || s->conn.state != ISERE_OUTBOUND_READY) {
+    *error = s == NULL || s->vm != vm ? "the socket is closed" : "the socket is not open";
+    js_vm_release(vm, fn);
+    return -1;
+  }
+  if (s->wbuf != NULL || s->write_fn != NULL || s->read_fn != NULL || s->open_fn != NULL) {
+    *error = "a read or write is in progress";
+    js_vm_release(vm, fn);
+    return -1;
+  }
+  if (isere_outbound_start_tls(&s->conn, host) < 0) {
+    *error = s->conn.ssl != NULL ? "the socket already uses TLS" : "TLS setup failed";
+    js_vm_release(vm, fn);
+    return -1;
+  }
+  // the handshake ends with ISERE_OUTBOUND_OPEN, as a TLS connect does
+  s->open_fn = fn;
+  return 0;
+}
+
 void isere_socket_close(uint32_t id)
 {
   socket_t *s = __find(id);

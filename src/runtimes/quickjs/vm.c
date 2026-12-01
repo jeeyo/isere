@@ -567,6 +567,30 @@ static JSValue __n_socket_read(JSContext *ctx, JSValueConst this_val, int argc, 
   return n == 0 ? JS_NULL : JS_NewUint8ArrayCopy(ctx, data, (size_t)n);
 }
 
+static JSValue __n_socket_start_tls(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0;
+  if (JS_ToUint32(ctx, &id, argv[0]) < 0) {
+    return JS_EXCEPTION;
+  }
+  if (!JS_IsFunction(ctx, argv[2])) {
+    return JS_ThrowTypeError(ctx, "startTls: bad arguments");
+  }
+  const char *host = JS_ToCString(ctx, argv[1]);
+  if (host == NULL) {
+    return JS_EXCEPTION;
+  }
+  js_ref_t fn = __ref(argv[2], ctx);
+  if (fn == NULL) {
+    JS_FreeCString(ctx, host);
+    return JS_ThrowOutOfMemory(ctx);
+  }
+  const char *error = NULL;
+  int r = isere_socket_start_tls(__vm(ctx), id, host, fn, &error);
+  JS_FreeCString(ctx, host);
+  return r < 0 ? JS_ThrowTypeError(ctx, "%s", error) : JS_UNDEFINED;
+}
+
 static JSValue __n_socket_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {
   uint32_t id = 0;
@@ -768,6 +792,7 @@ static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("socketWrite", 3, __n_socket_write),
   JS_CFUNC_DEF("socketRead", 2, __n_socket_read),
   JS_CFUNC_DEF("socketClose", 1, __n_socket_close),
+  JS_CFUNC_DEF("socketStartTls", 3, __n_socket_start_tls),
   JS_CFUNC_DEF("randomFill", 1, __n_random_fill),
   JS_CFUNC_DEF("fetch", 5, __n_fetch),
   JS_CFUNC_DEF("spin", 1, __n_spin),

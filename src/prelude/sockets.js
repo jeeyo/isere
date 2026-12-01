@@ -12,7 +12,9 @@
 //   await socket.close()
 //
 // Streams are only the subset drivers use: getReader() with read(), cancel() and
-// releaseLock(); getWriter() with write(), close() and releaseLock(). A socket belongs to
+// releaseLock(); getWriter() with write(), close() and releaseLock(). With
+// secureTransport: "starttls", socket.startTls() returns a TLS socket over the same
+// connection (a protocol's STARTTLS, Postgres' SSLRequest). A socket belongs to
 // the request that opened it and is closed when that request has responded.
 (function (g, native, shared) {
   'use strict';
@@ -56,30 +58,59 @@
   // ------------------------------------------------------------------- Socket
 
   function Socket(address, options) {
-    var self = this;
     var addr = parseAddress(address);
     var secure = options && options.secureTransport !== undefined ? String(options.secureTransport) : 'off';
-    if (secure !== 'off' && secure !== 'on') {
-      throw new TypeError('secureTransport must be "off" or "on"');
+    if (secure !== 'off' && secure !== 'on' && secure !== 'starttls') {
+      throw new TypeError('secureTransport must be "off", "on" or "starttls"');
     }
-    this._opened = deferred();
-    this._closed = deferred();
-    this.opened = this._opened.promise;
-    this.closed = this._closed.promise;
-    this._state = 'opening';       // opening, open, closed
-    this._eof = false;
-    this._reads = Promise.resolve();
-    this._writes = Promise.resolve();
-    this._pending = [];            // [resolve, reject] of reads and writes in flight
-    this._id = native.socketOpen(addr.hostname, addr.port, secure === 'on', function (err) {
-      if (err) { self._fail(SocketError('connect to ' + addr.hostname + ':' + addr.port + ' failed: ' + err)); return; }
+    init(this, addr, secure);
+    this._id = native.socketOpen(addr.hostname, addr.port, secure === 'on', this._onOpen('connect to'));
+  }
+
+  function init(socket, addr, secure) {
+    socket._addr = addr;
+    socket._secure = secure;
+    socket._opened = deferred();
+    socket._closed = deferred();
+    socket.opened = socket._opened.promise;
+    socket.closed = socket._closed.promise;
+    socket._state = 'opening';     // opening, open, closed, upgraded (startTls() took it over)
+    socket._eof = false;
+    socket._reads = Promise.resolve();
+    socket._writes = Promise.resolve();
+    socket._pending = [];          // [resolve, reject, side] of reads and writes in flight
+    socket.readable = { getReader: function () { return new Reader(socket); } };
+    socket.writable = { getWriter: function () { return new Writer(socket); } };
+  }
+
+  // the callback that ends opening: a connect, or startTls()'s handshake
+  Socket.prototype._onOpen = function (what) {
+    var self = this;
+    var addr = this._addr;
+    return function (err) {
+      if (err) { self._fail(SocketError(what + ' ' + addr.hostname + ':' + addr.port + ' failed: ' + err)); return; }
       if (self._state !== 'opening') return;
       self._state = 'open';
       self._opened.resolve({ remoteAddress: addr.hostname + ':' + addr.port });
-    });
-    this.readable = { getReader: function () { return new Reader(self); } };
-    this.writable = { getWriter: function () { return new Writer(self); } };
-  }
+    };
+  };
+
+  // TLS over this connection, as Workers does it: a new Socket for the rest of it, and this
+  // one unusable (its readers and writers included). Needs secureTransport: "starttls".
+  Socket.prototype.startTls = function (options) {
+    if (this._secure !== 'starttls') throw new TypeError('startTls() needs connect() with secureTransport: "starttls"');
+    if (this._state !== 'open') throw new TypeError('startTls() needs an open socket');
+    if (this._pending.length) throw new TypeError('startTls() needs no reads or writes in progress');
+    var host = options && options.expectedServerHostname !== undefined
+      ? String(options.expectedServerHostname) : this._addr.hostname;
+    var tls = Object.create(Socket.prototype);
+    init(tls, this._addr, 'on');
+    tls._id = this._id;
+    native.socketStartTls(this._id, host, tls._onOpen('TLS with'));
+    this._state = 'upgraded';
+    this._closed.resolve();
+    return tls;
+  };
 
   Socket.prototype._settle = function (fn) {
     var pending = this._pending;
@@ -88,7 +119,7 @@
   };
 
   Socket.prototype._fail = function (err) {
-    if (this._state === 'closed') return;
+    if (this._state === 'closed' || this._state === 'upgraded') return;
     this._state = 'closed';
     native.socketClose(this._id);
     this._opened.reject(err);
@@ -97,7 +128,8 @@
   };
 
   Socket.prototype.close = function () {
-    if (this._state !== 'closed') {
+    // after startTls() the connection is the new socket's to close
+    if (this._state !== 'closed' && this._state !== 'upgraded') {
       var wasOpening = this._state === 'opening';
       this._state = 'closed';
       native.socketClose(this._id);
@@ -131,6 +163,7 @@
 
   Socket.prototype._read = function () {
     var self = this;
+    if (this._state === 'upgraded') return Promise.reject(new TypeError('startTls() took this socket over'));
     if (this._eof || this._state === 'closed') return Promise.resolve({ value: undefined, done: true });
     return this._queue('read', function (resolve, reject) {
       if (self._eof || self._state !== 'open') { resolve({ value: undefined, done: true }); return; }
@@ -160,6 +193,7 @@
 
   Socket.prototype._write = function (chunk) {
     var self = this;
+    if (this._state === 'upgraded') return Promise.reject(new TypeError('startTls() took this socket over'));
     if (this._state === 'closed') return Promise.reject(SocketError('the socket is closed'));
     var bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : toBytes(chunk);
     return this._queue('write', function (resolve, reject) {

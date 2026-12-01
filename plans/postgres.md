@@ -84,6 +84,8 @@ Done. `src/socket.c` over `isere_outbound_t`; natives `socketOpen/Write/Read/Clo
 
 ### 4. TLS sockets and `startTls()`
 
+Done. `secureTransport: "on"` does TLS from the first byte; `"starttls"` stays plain until `socket.startTls({ expectedServerHostname })`, which returns a new socket over the same connection (`isere_socket_start_tls` over `isere_outbound_start_tls`) whose `opened` resolves once the certificate is verified for that name; the old socket, its reader and writer reject from then on, and its `close()` leaves the connection to the new one. Tests (`tests/e2e/socket.test.mjs`, a throwaway CA from `tests/e2e/lib/tls.mjs` trusted through `ISERE_CA_FILE`): TLS from the start, a STARTTLS upgrade, a certificate for another name, and misuse; they pass on both engines, valgrind included. Untested on the board for the same reason as step 3, and boards have no CA bundle yet (step 8).
+
 - `secureTransport: 'on'` (TLS from the start) and `'starttls'` with `socket.startTls()` returning a new `Socket` over the same connection, as in Workers.
 - Tests: `openssl s_server` with a test CA generated in the test run (`ISERE_CA_FILE` pointing at it); a wrong host name and an unknown CA fail with a clear error.
 

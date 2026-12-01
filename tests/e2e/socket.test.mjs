@@ -2,9 +2,12 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import tls from 'node:tls';
 
 import { startServer, isRemote } from './lib/target.mjs';
 import { request } from './lib/http.mjs';
+import { hasOpenssl } from './lib/jwt.mjs';
+import { testCertificates } from './lib/tls.mjs';
 
 // an address of this machine the server under test can reach: on a board, the network
 // decides (the route this machine takes to the board may be one the board can't take back)
@@ -86,5 +89,67 @@ describe('outbound sockets', { skip: host === null && 'set ISERE_TEST_HOST to an
     assert.equal(got.error, 'TypeError');
     assert.match(got.message, /too many open sockets/);
     assert.equal((await socket('echo')).result, 'hello', 'the closed ones were freed');
+  });
+});
+
+describe('outbound sockets over TLS', {
+  skip: (host === null && 'set ISERE_TEST_HOST to an address of this machine the board can reach') ||
+    (!hasOpenssl() && 'needs the openssl CLI'),
+}, () => {
+  // on Linux, by name: the certificate is checked against it
+  const tlsHost = isRemote ? host : 'localhost';
+  const listenOn = isRemote ? '0.0.0.0' : '127.0.0.1';
+  let server, echo, starttls;
+
+  before(async () => {
+    const certs = testCertificates({ extraIp: isRemote ? host : undefined });
+    server = await startServer({ env: { ISERE_CA_FILE: certs.ca } });
+    // TLS from the first byte, echoing
+    echo = tls.createServer({ key: certs.key, cert: certs.cert }, (c) => { c.on('error', () => {}); c.pipe(c); });
+    // plain until the client sends STARTTLS, then TLS over the same connection, echoing
+    starttls = net.createServer((c) => {
+      c.on('error', () => {});
+      c.once('data', (d) => {
+        if (d.toString() !== 'STARTTLS\n') { c.destroy(); return; }
+        c.write('OK\n');
+        const t = new tls.TLSSocket(c, { isServer: true, key: certs.key, cert: certs.cert });
+        t.on('error', () => {});
+        t.pipe(t);
+      });
+    });
+    await new Promise((resolve) => echo.listen(0, listenOn, resolve));
+    await new Promise((resolve) => starttls.listen(0, listenOn, resolve));
+  });
+  after(async () => {
+    await new Promise((resolve) => echo.close(resolve));
+    await new Promise((resolve) => starttls.close(resolve));
+    await server.stop();
+  });
+
+  async function socket(mode, port) {
+    const res = await request(server.url, `/__test/socket?mode=${mode}&host=${tlsHost}&port=${port}`, { timeoutMs: 15000 });
+    assert.equal(res.status, 200, res.body);
+    return JSON.parse(res.body);
+  }
+
+  it('talks TLS from the start with secureTransport "on"', async () => {
+    assert.equal((await socket('tls', echo.address().port)).result, 'hello');
+  });
+
+  it('upgrades a plain socket with startTls()', async () => {
+    assert.deepEqual((await socket('starttls', starttls.address().port)).result, { ok: 'OK\n', got: 'hello' });
+  });
+
+  it("rejects opened when the certificate isn't for the expected host", async () => {
+    const got = (await socket('starttls-wronghost', starttls.address().port)).result;
+    assert.equal(got.ok, 'OK\n');
+    assert.equal(got.error, 'SocketError');
+    assert.match(got.message, /certificate verification failed/);
+  });
+
+  it('refuses startTls() without "starttls", and the old socket after it', async () => {
+    assert.deepEqual((await socket('starttls-misuse', starttls.address().port)).result, {
+      withoutOption: 'TypeError', oldWrite: 'TypeError', oldRead: 'TypeError', twice: 'TypeError',
+    });
   });
 });
