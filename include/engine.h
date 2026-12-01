@@ -75,6 +75,13 @@ struct isere_fetch_result_s;
 // hands a finished fetch (or its error) to the JS callback `fn`
 void js_vm_fetch_done(js_vm_t *vm, js_ref_t fn, const struct isere_fetch_result_s *result);
 
+// calls `fn` with an operation's result: (error) when error is set, else () for
+// JS_CB_NONE, (undefined, Uint8Array of data) for JS_CB_BYTES, (undefined, null) for JS_CB_END
+#define JS_CB_NONE  0
+#define JS_CB_BYTES 1
+#define JS_CB_END   2
+void js_vm_callback(js_vm_t *vm, js_ref_t fn, const char *error, const uint8_t *data, size_t len, int kind);
+
 // ---------------------------------------------------------------------------
 // What src/engine.c provides to the bindings' natives
 
@@ -111,6 +118,11 @@ const char *isere_js_config_overrides(size_t *len);
 // console output from JS
 void isere_js_log(int level, const char *msg, size_t len);
 
+// runs `fn` (js_vm_callback) for the request that is waiting on it, as a fetch result
+// is run, and releases it (src/socket.c)
+void isere_engine_callback(js_vm_t *vm, uint32_t request_id, js_ref_t fn, const char *error,
+  const uint8_t *data, size_t len, int kind);
+
 // A request's headers the way the prelude's Headers holds them: names lower-cased,
 // a repeated name merged into one value joined with ", " in the order sent. Returns a
 // block (isere_free it) with *count of them, the strings inside the same block; NULL
@@ -122,6 +134,10 @@ typedef struct {
   size_t value_len;
 } isere_js_header_t;
 isere_js_header_t *isere_js_request_headers(const isere_request_t *req, size_t *count);
+
+// The source of a module isère provides rather than the app ('cloudflare:sockets',
+// 'isere:sockets'), or NULL; a module importing it by that name gets it.
+const char *isere_js_builtin_module(const char *name, size_t len, size_t *source_len);
 
 // Splits an absolute URL, scheme://authority path ?query #fragment, for the prelude's
 // URL. parts: scheme with its ':', authority, path, query with its '?', fragment with

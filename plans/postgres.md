@@ -73,6 +73,8 @@ Done. `isere_outbound_open/start_tls/write/read/close`, one callback for open, s
 
 ### 3. `connect()`: plain TCP sockets
 
+Done. `src/socket.c` over `isere_outbound_t`; natives `socketOpen/Write/Read/Close` and one generic callback (`js_vm_callback`, `isere_engine_callback`) in both engines; `src/prelude/sockets.js` built the first time an app imports `cloudflare:sockets` or `isere:sockets` (a built-in module, `isere_js_builtin_module`). Writes are copied; reads hand over up to `ISERE_SOCKET_READ_CHUNK`; at most `ISERE_SOCKET_MAX` (8, 2 on the FRDM-K64F). A peer's close ends reading and closes the socket; `writer.close()` closes the socket (no half-close in the TCP layer). Tests (`tests/e2e/socket.test.mjs`) pass on both engines, valgrind included. On the board they skip unless `ISERE_TEST_HOST` is an address the board can reach: the bench board is isolated (no route to the test machine), so it is still untested on hardware.
+
 - `src/socket.c`, `include/socket.h`: sockets over `isere_outbound_t`, owned by the request that opened them and cancelled with it (`isere_socket_cancel_request` / `_cancel_vm` next to fetch's in `src/engine.c`), counted against a limit (`ISERE_SOCKET_MAX`, 2 on the FRDM-K64F).
 - Back-pressure: C reads only while JS has a `read()` pending or less than a chunk (4 KB) is buffered; writes queue up to a bound and the write promise resolves when sent.
 - `src/prelude/sockets.js`, loaded lazily like the other prelude parts; both module loaders resolve `cloudflare:sockets` and `isere:sockets` to it.

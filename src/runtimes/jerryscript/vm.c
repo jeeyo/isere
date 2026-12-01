@@ -17,6 +17,7 @@
 #include "app.h"
 #include "crypto.h"
 #include "fetch.h"
+#include "socket.h"
 #include "mem.h"
 #include "platform.h"
 #include "ws.h"
@@ -29,6 +30,7 @@ struct js_vm {
   jerry_value_t dispatch;
   jerry_value_t ws_dispatch;  // __isere_dispatch.ws: socket events
   jerry_value_t *modules;   // per app module, once loaded
+  jerry_value_t builtin;    // 'cloudflare:sockets', once imported (0 before)
   size_t *resident;         // per app module, measured while loading it
   // JerryScript allocates inside its own arena: track it to account per request
   size_t arena_used;
@@ -721,6 +723,70 @@ NATIVE(__n_to_hex)
   return result;
 }
 
+// sockets (src/socket.c), for src/prelude/sockets.js
+static jerry_ref_t *__fn_ref(jerry_value_t v)
+{
+  if (!jerry_value_is_function(v)) {
+    return NULL;
+  }
+  jerry_ref_t *ref = isere_malloc(sizeof(jerry_ref_t));
+  if (ref != NULL) {
+    ref->value = jerry_value_copy(v);
+  }
+  return ref;
+}
+
+NATIVE(__n_socket_open)
+{
+  size_t len = 0;
+  char *host = __cstring(__arg(args, argc, 0), &len);
+  double port = jerry_value_as_number(__arg(args, argc, 1));
+  int tls = jerry_value_to_boolean(__arg(args, argc, 2));
+  jerry_ref_t *ref = host != NULL ? __fn_ref(__arg(args, argc, 3)) : NULL;
+  if (ref == NULL || !(port >= 1 && port <= 65535)) {
+    isere_free(host);
+    if (ref != NULL) js_vm_release(__vm(), ref);
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "connect: bad arguments");
+  }
+  const char *error = NULL;
+  uint32_t id = isere_socket_open(__vm(), host, (uint16_t)port, tls, ref, &error);
+  isere_free(host);
+  return id == 0 ? jerry_throw_sz(JERRY_ERROR_TYPE, error) : jerry_number(id);
+}
+
+NATIVE(__n_socket_write)
+{
+  size_t len = 0;
+  uint8_t *data = __bytes(__arg(args, argc, 1), &len);
+  jerry_ref_t *ref = data != NULL ? __fn_ref(__arg(args, argc, 2)) : NULL;
+  if (ref == NULL) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "write: bad arguments");
+  }
+  const char *error = NULL;
+  int r = isere_socket_write(__vm(), __arg_u32(args, argc, 0), data, len, ref, &error);
+  return r < 0 ? jerry_throw_sz(JERRY_ERROR_TYPE, error) : jerry_boolean(r == 1);
+}
+
+NATIVE(__n_socket_read)
+{
+  jerry_ref_t *ref = __fn_ref(__arg(args, argc, 1));
+  if (ref == NULL) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "read: bad arguments");
+  }
+  const uint8_t *data = NULL;
+  const char *error = NULL;
+  int n = isere_socket_read(__vm(), __arg_u32(args, argc, 0), ref, &data, &error);
+  if (n == ISERE_SOCKET_PENDING) return jerry_undefined();
+  if (n < 0) return jerry_throw_sz(JERRY_ERROR_TYPE, error);
+  return n == 0 ? jerry_null() : __uint8array(data, (size_t)n);
+}
+
+NATIVE(__n_socket_close)
+{
+  isere_socket_close(__arg_u32(args, argc, 0));
+  return jerry_undefined();
+}
+
 NATIVE(__n_url_split)
 {
   size_t len = 0;
@@ -963,7 +1029,23 @@ static jerry_value_t __resolve(const jerry_value_t specifier, const jerry_value_
   size_t len = 0;
   char *name = __cstring(specifier, &len);
   int index = name != NULL ? __find_module(name, len) : -1;
+  size_t builtin_len = 0;
+  const char *builtin = index < 0 && name != NULL ? isere_js_builtin_module(name, len, &builtin_len) : NULL;
   isere_free(name);
+  if (builtin != NULL) {
+    if (vm->builtin == 0) {
+      jerry_parse_options_t opts;
+      opts.options = JERRY_PARSE_MODULE | JERRY_PARSE_HAS_SOURCE_NAME;
+      opts.source_name = jerry_value_copy(specifier);
+      jerry_value_t module = jerry_parse((const jerry_char_t *)builtin, builtin_len, &opts);
+      jerry_value_free(opts.source_name);
+      if (jerry_value_is_exception(module)) {
+        return module;
+      }
+      vm->builtin = module;
+    }
+    return jerry_value_copy(vm->builtin);
+  }
   if (index < 0) {
     return jerry_throw_sz(JERRY_ERROR_REFERENCE, "module is not in the app");
   }
@@ -1127,6 +1209,10 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   __set_native(natives, "pbkdf2", __n_pbkdf2);
   __set_native(natives, "requestBody", __n_request_body);
   __set_native(natives, "urlSplit", __n_url_split);
+  __set_native(natives, "socketOpen", __n_socket_open);
+  __set_native(natives, "socketWrite", __n_socket_write);
+  __set_native(natives, "socketRead", __n_socket_read);
+  __set_native(natives, "socketClose", __n_socket_close);
   __set_native(natives, "randomFill", __n_random_fill);
   __set_native(natives, "fetch", __n_fetch);
   __set_native(natives, "spin", __n_spin);
@@ -1230,6 +1316,9 @@ uint32_t js_vm_free(js_vm_t *vm)
       if (vm->modules[i] != 0) {
         jerry_value_free(vm->modules[i]);
       }
+    }
+    if (vm->builtin != 0) {
+      jerry_value_free(vm->builtin);
     }
     // jerry_cleanup() releases the whole arena, so nothing can be left behind
     jerry_cleanup();
@@ -1431,6 +1520,36 @@ int js_vm_ws_event(js_vm_t *vm, uint32_t id, int type, const uint8_t *data, size
     GUARD(vm, r = __ws_event(vm, id, type, data, len, code), r = -1);
   }
   return r;
+}
+
+static void __callback(js_vm_t *vm, js_ref_t fn, const char *error, const uint8_t *data, size_t len, int kind)
+{
+  jerry_value_t args[2];
+  jerry_length_t argc = 0;
+  if (error != NULL) {
+    args[argc++] = jerry_string_sz(error);
+  } else if (kind != JS_CB_NONE) {
+    args[argc++] = jerry_undefined();
+    args[argc++] = kind == JS_CB_BYTES ? __uint8array(data, len) : jerry_null();
+  }
+  jerry_value_t f = jerry_value_copy(((jerry_ref_t *)fn)->value);
+  jerry_value_t undefined = jerry_undefined();
+  jerry_value_t r = jerry_call(f, undefined, args, argc);
+  jerry_value_free(f);
+  for (jerry_length_t i = 0; i < argc; i++) {
+    jerry_value_free(args[i]);
+  }
+  if (jerry_value_is_exception(r)) {
+    __print_exception(r, "callback");
+  }
+  jerry_value_free(r);
+}
+
+void js_vm_callback(js_vm_t *vm, js_ref_t fn, const char *error, const uint8_t *data, size_t len, int kind)
+{
+  if (!vm->dead) {
+    GUARD(vm, __callback(vm, fn, error, data, len, kind), (void)0);
+  }
 }
 
 int js_vm_dead(js_vm_t *vm)

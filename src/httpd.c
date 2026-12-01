@@ -11,6 +11,7 @@
 #include "crypto.h"
 #include "engine.h"
 #include "outbound.h"
+#include "socket.h"
 #include "fetch.h"
 #include "http_parser.h"
 #include "loop.h"
@@ -1468,6 +1469,7 @@ static void __httpd_task(void *param)
 
   isere_loop_init();
   isere_fetch_init();
+  isere_socket_init();
 
   if (isere_engine_init() < 0) {
     httpd->logger->error(ISERE_HTTPD_LOG_TAG, "unable to start the JS engine");
@@ -1514,6 +1516,8 @@ exit:
     isere_tcp_close(__s.serverfd);
   }
   isere_timer_stop(&__s.tick);
+  // sockets before fetch: fetch's deinit frees the TLS configuration both use
+  isere_socket_deinit();
   isere_fetch_deinit();
   isere_loop_deinit();
   isere_metrics_deinit();

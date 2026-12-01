@@ -295,6 +295,16 @@
     },
   };
 
+  // connect() for 'cloudflare:sockets' (src/engine.c, isere_js_builtin_module), built the
+  // first time an app imports it (src/prelude/sockets.js)
+  var socketsPart = null;
+  Object.defineProperty(g.isere, '_sockets', {
+    value: function () {
+      if (socketsPart === null) socketsPart = native.part('sockets')(g, native, shared);
+      return socketsPart;
+    },
+  });
+
   // --------------------------------------------------------------- dispatch
 
   var modules = [];

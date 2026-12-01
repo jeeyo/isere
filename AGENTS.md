@@ -80,7 +80,7 @@ export default {
 - Redirects are ordinary responses: `new Response(null, { status: 302, headers: { location: target } })`.
 - A thrown error or a rejected promise answers **500**; a handler that hasn't answered after **5 s** gets **504**, and a busy loop is interrupted at that deadline.
 - Modules import each other with relative names: `import { verify } from './jwt.js'`. Module-level state (caches, counters) persists across requests; it is lost if the engine instance is replaced after an out-of-memory error.
-- **Work ends with the response.** When a handler responds, isère cancels that request's pending timers and `fetch`es. `ctx.waitUntil(promise)` exists for compatibility but does not extend the request, so finish everything before responding.
+- **Work ends with the response.** When a handler responds, isère cancels that request's pending timers and `fetch`es and closes its sockets. `ctx.waitUntil(promise)` exists for compatibility but does not extend the request, so finish everything before responding.
 
 ## What exists in JS
 
@@ -90,6 +90,7 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 |---|---|
 | `Request`, `Response`, `Headers` | As above. Header names are lower-cased. |
 | `fetch(url, init)` | HTTP and HTTPS, 10 s timeout, responses up to 128 KB, `Connection: close`. Rejects with `TypeError('fetch failed: ...')`. A fetch to `127.0.0.1` reaches the app's own server. HTTPS verifies certificates against a CA bundle read from a file (`ISERE_CA_FILE` on Linux); boards have no CA bundle yet, so **HTTPS fetches fail on a board** and only plain HTTP works there. |
+| `connect(address, options)`, imported from `'cloudflare:sockets'` (or `'isere:sockets'`) | Outbound TCP the Workers way: `address` is `"host:port"` or `{ hostname, port }`; `options.secureTransport` `"off"` (default) or `"on"` (TLS, verified like HTTPS `fetch`). The socket has `opened`, `closed`, `close()`, `readable.getReader()` (`read()`, `cancel()`, `releaseLock()`) and `writable.getWriter()` (`write()` of bytes or a string, `close()`, `releaseLock()`); reads and writes may start before `opened` resolves. Only while handling a request; closed when that request has responded. A peer's close ends reading and closes the socket (no half-open sockets), and `writer.close()` closes the whole socket. At most 8 at once (2 on the FRDM-K64F); reads hand over up to 4 KB (1 KB). No `startTls()` yet. |
 | `URL`, `URLSearchParams` | A small implementation: `protocol host hostname port pathname search hash origin href searchParams`. `URL.canParse`. No user:password, no IPv6 literals. |
 | `crypto.subtle.importKey` (JWK: RSASSA-PKCS1-v1_5, ECDSA P-256; raw: HMAC, PBKDF2), `sign` and `verify` (HMAC), `verify` (RSA, ECDSA), `digest`, `deriveBits` (PBKDF2), all with SHA-256/384/512; `crypto.getRandomValues` | Signing only with HMAC; no encryption, key generation, `exportKey` or `deriveKey`. PBKDF2 runs in C, where the handler deadline can't interrupt it, so it is capped at 10,000 iterations. |
 | `TextEncoder`, `TextDecoder` | UTF-8 only. |
@@ -101,7 +102,7 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 | `isere.asset(name)` | A file of the app by its path (`"table.bin"`), read from flash in slices; see below. |
 | `isere.spin(ms)`, `isere.alloc(bytes)` | Calibration helpers; not for apps. |
 
-Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `window`, `document`, `localStorage`), outgoing WebSockets, `ReadableStream` bodies, `FormData`, `Blob`, `caches`, KV or any storage. Data an app needs must be in its source, config or assets, or be fetched.
+Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `net`, `window`, `document`, `localStorage`), outgoing WebSockets, `ReadableStream` bodies, `FormData`, `Blob`, `caches`, KV or any storage. Data an app needs must be in its source, config or assets, or be fetched.
 
 ## JavaScript: write for both engines
 

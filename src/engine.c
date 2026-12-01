@@ -8,6 +8,7 @@
 #include "mem.h"
 #include "platform.h"
 #include "fetch.h"
+#include "socket.h"
 #include "ws.h"
 
 // Every stretch of JS work for a request goes through __run(): it sets the
@@ -281,6 +282,7 @@ static void __finalize(js_request_t *st)
   // what a request leaves running is cancelled when it completes
   __clear_timers(NULL, req->id);
   isere_fetch_cancel_request(req->id);
+  isere_socket_cancel_request(req->id);
 
   req->engine = NULL;
   isere_free(st);
@@ -338,6 +340,7 @@ static int __after_run(js_vm_t *vm)
   }
   __clear_timers(vm, 0);
   isere_fetch_cancel_vm(vm);
+  isere_socket_cancel_vm(vm);
 
   struct uv__queue *q = uv__queue_head(&__e.inflight);
   while (q != &__e.inflight) {
@@ -421,6 +424,38 @@ static int __deliver_fetch(js_vm_t *vm, void *arg)
   __fetch_arg_t *a = (__fetch_arg_t *)arg;
   js_vm_fetch_done(vm, a->fn, a->result);
   return 0;
+}
+
+typedef struct {
+  js_ref_t fn;
+  const char *error;
+  const uint8_t *data;
+  size_t len;
+  int kind;
+} __callback_arg_t;
+
+static int __deliver_callback(js_vm_t *vm, void *arg)
+{
+  __callback_arg_t *a = (__callback_arg_t *)arg;
+  js_vm_callback(vm, a->fn, a->error, a->data, a->len, a->kind);
+  return 0;
+}
+
+void isere_engine_callback(js_vm_t *vm, uint32_t request_id, js_ref_t fn, const char *error,
+  const uint8_t *data, size_t len, int kind)
+{
+  isere_request_t *req = request_id ? isere_js_find_request(request_id) : NULL;
+  __callback_arg_t arg = { fn, error, data, len, kind };
+  __run(vm, req, __deliver_callback, &arg);
+  js_vm_release(vm, fn);
+  if (__after_run(vm)) {
+    return;
+  }
+
+  js_request_t *st = __state(req);
+  if (st != NULL && req->responded) {
+    __finalize(st);
+  }
 }
 
 void isere_engine_fetch_done(js_vm_t *vm, uint32_t request_id, js_ref_t fn, const isere_fetch_result_t *result)
@@ -571,6 +606,7 @@ void isere_engine_deinit(void)
   if (__e.warm != NULL) {
     __clear_timers(__e.warm, 0);
     isere_fetch_cancel_vm(__e.warm);
+    isere_socket_cancel_vm(__e.warm);
     uint32_t leftovers = js_vm_free(__e.warm);
     isere_metrics_js_leftover_objects(leftovers);
     isere_metrics_js_instance(0);
@@ -718,4 +754,16 @@ int isere_js_url_split(const char *s, size_t len, http_span_t parts[5])
   parts[4].off = (uint32_t)start;
   parts[4].len = (uint32_t)(len - start);
   return 0;
+}
+
+const char *isere_js_builtin_module(const char *name, size_t len, size_t *source_len)
+{
+  // connect() as Workers has it; the prelude builds it the first time it is imported
+  static const char sockets[] = "const s = isere._sockets();\nexport const connect = s.connect;\n";
+  if ((len == 18 && memcmp(name, "cloudflare:sockets", 18) == 0) ||
+      (len == 13 && memcmp(name, "isere:sockets", 13) == 0)) {
+    *source_len = sizeof(sockets) - 1;
+    return sockets;
+  }
+  return NULL;
 }
