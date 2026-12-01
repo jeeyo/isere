@@ -1,9 +1,9 @@
-// connect() from 'cloudflare:sockets' (also 'isere:sockets'): outbound TCP the Workers way,
+// connect() from 'isere:sockets': outbound TCP, shaped like Workers' connect(),
 // part of isère's prelude, compiled the first time an app imports it (src/engine.c,
 // isere_js_builtin_module). See src/prelude.js: `g` is the global object, `native` the
 // engine's natives, `shared` helpers from the core prelude.
 //
-//   import { connect } from 'cloudflare:sockets'
+//   import { connect } from 'isere:sockets'
 //   const socket = connect({ hostname: 'db.example.com', port: 5432 })
 //   const writer = socket.writable.getWriter()
 //   const reader = socket.readable.getReader()

@@ -30,7 +30,7 @@ struct js_vm {
   jerry_value_t dispatch;
   jerry_value_t ws_dispatch;  // __isere_dispatch.ws: socket events
   jerry_value_t *modules;   // per app module, once loaded
-  jerry_value_t builtin;    // 'cloudflare:sockets', once imported (0 before)
+  jerry_value_t builtin;    // 'isere:sockets', once imported (0 before)
   size_t *resident;         // per app module, measured while loading it
   // JerryScript allocates inside its own arena: track it to account per request
   size_t arena_used;

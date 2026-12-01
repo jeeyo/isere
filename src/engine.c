@@ -758,10 +758,10 @@ int isere_js_url_split(const char *s, size_t len, http_span_t parts[5])
 
 const char *isere_js_builtin_module(const char *name, size_t len, size_t *source_len)
 {
-  // connect() as Workers has it; the prelude builds it the first time it is imported
+  // connect(), shaped like Workers' but under isère's own name; the prelude builds it the
+  // first time it is imported
   static const char sockets[] = "const s = isere._sockets();\nexport const connect = s.connect;\n";
-  if ((len == 18 && memcmp(name, "cloudflare:sockets", 18) == 0) ||
-      (len == 13 && memcmp(name, "isere:sockets", 13) == 0)) {
+  if (len == 13 && memcmp(name, "isere:sockets", 13) == 0) {
     *source_len = sizeof(sockets) - 1;
     return sockets;
   }

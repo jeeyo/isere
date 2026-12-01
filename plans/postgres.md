@@ -26,13 +26,13 @@ against a hosted Postgres (Neon, Supabase, RDS, a LAN server) over TLS, on Linux
 | `crypto.subtle`: JWK `importKey`, `verify` (RSA, ECDSA P-256), `digest` (SHA-2) | `importKey('raw')`, HMAC `sign`/`verify`, PBKDF2 `deriveBits`: SCRAM-SHA-256, Postgres' default login since v14, needs them |
 | CA certificates from a file (`ISERE_CA_FILE`) on Linux | A CA bundle on boards: HTTPS, and so TLS to any hosted service, fails there today |
 | Timers, fetches and WebSockets cancelled when a request responds | A connection that outlives the request that opened it (a pool) |
-| Module loaders resolving relative names (`__normalize` in `quickjs/vm.c`, `__resolve` in `jerryscript/vm.c`) | A built-in module specifier for `cloudflare:sockets` |
+| Module loaders resolving relative names (`__normalize` in `quickjs/vm.c`, `__resolve` in `jerryscript/vm.c`) | A built-in module specifier, `isere:sockets` |
 
 mbedTLS is configured for TLS 1.2 with a 16 KB input and 4 KB output record buffer (`include/isere_mbedtls_config.h`), so one TLS connection costs about 25 KB of C heap. On the FRDM-K64F (about 85 KB free) that means **one** pooled Postgres connection, plus room for HTTP.
 
 ## Decisions
 
-- **Socket API: Workers-shaped.** `import { connect } from 'cloudflare:sockets'` (also `isere:sockets`), returning a `Socket` with `opened`, `closed`, `close()`, `startTls()`, `readable.getReader().read()` and `writable.getWriter().write()`. Only that subset of streams, enough for drivers, not a general `ReadableStream`. A driver written against it runs unchanged on Cloudflare Workers.
+- **Socket API: Workers-shaped, under isère's own name.** `import { connect } from 'isere:sockets'` (only that name: `cloudflare:sockets` is Cloudflare's), returning a `Socket` with `opened`, `closed`, `close()`, `startTls()`, `readable.getReader().read()` and `writable.getWriter().write()`. Only that subset of streams, enough for drivers, not a general `ReadableStream`. A driver that takes `connect` from its caller (rather than importing it) runs on Workers too.
 - **Driver in JS, crypto in C.** The wire protocol is parsing bytes and is cheap in JS; PBKDF2 (4096 HMAC-SHA256 iterations, about 650 ms on the FRDM-K64F, measured in step 1) and TLS stay in C behind standard WebCrypto and the socket.
 - **Driver ships with isère** as `lib/pg.js`, added to an app with `isere_add_app(<target> APP_DIRS isere/lib app)` and imported as `./pg.js` (top-level `.js` files are modules, not served). Moves to its own repository once the API settles, if ever.
 - **Pooling by parking, not a manifest key.** A generic native lets a request hand an idle socket to the runtime under a key, and a later request take it back (step 7). The pool policy lives in `pg.js`. No `bindings` key in `isere.json` yet; on Workers, where parking doesn't exist, the driver connects per request (Hyperdrive's job there).
@@ -73,11 +73,11 @@ Done. `isere_outbound_open/start_tls/write/read/close`, one callback for open, s
 
 ### 3. `connect()`: plain TCP sockets
 
-Done. `src/socket.c` over `isere_outbound_t`; natives `socketOpen/Write/Read/Close` and one generic callback (`js_vm_callback`, `isere_engine_callback`) in both engines; `src/prelude/sockets.js` built the first time an app imports `cloudflare:sockets` or `isere:sockets` (a built-in module, `isere_js_builtin_module`). Writes are copied; reads hand over up to `ISERE_SOCKET_READ_CHUNK`; at most `ISERE_SOCKET_MAX` (8, 2 on the FRDM-K64F). A peer's close ends reading and closes the socket; `writer.close()` closes the socket (no half-close in the TCP layer). Tests (`tests/e2e/socket.test.mjs`) pass on both engines, valgrind included. On the board they skip unless `ISERE_TEST_HOST` is an address the board can reach: the bench board is isolated (no route to the test machine), so it is still untested on hardware.
+Done. `src/socket.c` over `isere_outbound_t`; natives `socketOpen/Write/Read/Close` and one generic callback (`js_vm_callback`, `isere_engine_callback`) in both engines; `src/prelude/sockets.js` built the first time an app imports `isere:sockets` (a built-in module, `isere_js_builtin_module`). Writes are copied; reads hand over up to `ISERE_SOCKET_READ_CHUNK`; at most `ISERE_SOCKET_MAX` (8, 2 on the FRDM-K64F). A peer's close ends reading and closes the socket; `writer.close()` closes the socket (no half-close in the TCP layer). Tests (`tests/e2e/socket.test.mjs`) pass on both engines, valgrind included. On the board they skip unless `ISERE_TEST_HOST` is an address the board can reach: the bench board is isolated (no route to the test machine), so it is still untested on hardware.
 
 - `src/socket.c`, `include/socket.h`: sockets over `isere_outbound_t`, owned by the request that opened them and cancelled with it (`isere_socket_cancel_request` / `_cancel_vm` next to fetch's in `src/engine.c`), counted against a limit (`ISERE_SOCKET_MAX`, 2 on the FRDM-K64F).
 - Back-pressure: C reads only while JS has a `read()` pending or less than a chunk (4 KB) is buffered; writes queue up to a bound and the write promise resolves when sent.
-- `src/prelude/sockets.js`, loaded lazily like the other prelude parts; both module loaders resolve `cloudflare:sockets` and `isere:sockets` to it.
+- `src/prelude/sockets.js`, loaded lazily like the other prelude parts; both module loaders resolve `isere:sockets` to it.
 - Natives: open, read, write, close, each completing through an engine callback like `js_vm_fetch_done`.
 - Known limit, inherited from fetch: `isere_tcp_resolve` blocks the event loop while DNS resolves. Note it; a pool resolves once per connection.
 - Tests: a Node echo server in the test harness; partial reads, a large write, the peer closing, the request ending with a socket open (it is closed, the peer sees it), the limit (the next `connect()` rejects).
@@ -115,7 +115,7 @@ Done. `src/socket.c` over `isere_outbound_t`; natives `socketOpen/Write/Read/Clo
 
 ### 9. Documentation and the template
 
-- `AGENTS.md`: `connect()` in the table of globals (and `cloudflare:sockets`), HMAC/PBKDF2 under `crypto.subtle`, a "Databases" section with `pg.js`, limits (sockets per board, TLS memory, result cap), and what costs what on the board.
+- `AGENTS.md`: `connect()` from `isere:sockets`, HMAC/PBKDF2 under `crypto.subtle`, a "Databases" section with `pg.js`, limits (sockets per board, TLS memory, result cap), and what costs what on the board.
 - `jeeyo/isere-hello-world`: the same `AGENTS.md`, and `APP_DIRS isere/lib app` if the template should have the drivers available.
 
 ## Open questions

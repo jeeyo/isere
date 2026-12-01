@@ -295,7 +295,7 @@
     },
   };
 
-  // connect() for 'cloudflare:sockets' (src/engine.c, isere_js_builtin_module), built the
+  // connect() for 'isere:sockets' (src/engine.c, isere_js_builtin_module), built the
   // first time an app imports it (src/prelude/sockets.js)
   var socketsPart = null;
   Object.defineProperty(g.isere, '_sockets', {

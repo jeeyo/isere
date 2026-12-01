@@ -135,8 +135,7 @@ typedef struct {
 } isere_js_header_t;
 isere_js_header_t *isere_js_request_headers(const isere_request_t *req, size_t *count);
 
-// The source of a module isère provides rather than the app ('cloudflare:sockets',
-// 'isere:sockets'), or NULL; a module importing it by that name gets it.
+// The source of a module isère provides rather than the app ('isere:sockets'), or NULL; a module importing it by that name gets it.
 const char *isere_js_builtin_module(const char *name, size_t len, size_t *source_len);
 
 // Splits an absolute URL, scheme://authority path ?query #fragment, for the prelude's

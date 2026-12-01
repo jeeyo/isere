@@ -1,4 +1,4 @@
-// connect() from 'cloudflare:sockets': plain TCP to a server this test runs.
+// connect() from 'isere:sockets': plain TCP to a server this test runs.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -39,10 +39,6 @@ describe('outbound sockets', { skip: host === null && 'set ISERE_TEST_HOST to an
     assert.equal(res.status, 200, res.body);
     return JSON.parse(res.body);
   }
-
-  it('is the same connect() from cloudflare:sockets and isere:sockets', async () => {
-    assert.equal((await socket('same')).result, true);
-  });
 
   it('writes, then reads the echo back, with the write queued until the socket opens', async () => {
     assert.equal((await socket('echo')).result, 'hello');

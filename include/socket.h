@@ -11,7 +11,7 @@ extern "C" {
 #include "isere_config.h"
 #include "engine.h"
 
-// Outbound TCP sockets for JS: connect() from 'cloudflare:sockets' (src/prelude/sockets.js),
+// Outbound TCP sockets for JS: connect() from 'isere:sockets' (src/prelude/sockets.js),
 // over src/outbound.c. A socket belongs to the request that opened it and is closed when
 // that request completes. Engine-neutral: the bindings' natives call these and hand
 // results back through isere_engine_callback().

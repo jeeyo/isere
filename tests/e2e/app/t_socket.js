@@ -1,6 +1,5 @@
-// connect() from 'cloudflare:sockets' against the test's server at ?host=&port=; ?mode= says what to do.
-import { connect } from 'cloudflare:sockets'
-import { connect as connect2 } from 'isere:sockets'
+// connect() from 'isere:sockets' against the test's server at ?host=&port=; ?mode= says what to do.
+import { connect } from 'isere:sockets'
 
 const text = (chunks) => new TextDecoder().decode(chunks.reduce((a, b) => { const c = new Uint8Array(a.length + b.length); c.set(a); c.set(b, a.length); return c }, new Uint8Array(0)))
 
@@ -19,7 +18,6 @@ async function readAll(reader, want) {
 async function run(q) {
   const address = { hostname: q.get('host'), port: Number(q.get('port')) }
   const mode = q.get('mode')
-  if (mode === 'same') return connect === connect2
   if (mode === 'limit') {
     const open = []
     try {
