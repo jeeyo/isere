@@ -104,6 +104,31 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 
 Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `net`, `window`, `document`, `localStorage`), outgoing WebSockets, `ReadableStream` bodies, `FormData`, `Blob`, `caches`, KV or any storage. Data an app needs must be in its source, config or assets, or be fetched.
 
+## Postgres
+
+isère ships a Postgres client, `lib/pg.js` (the wire protocol over `connect()`, SCRAM-SHA-256 logins). Lay isère's `lib/` under the app and import it like an app module ([`examples/postgres`](examples/postgres)):
+
+```cmake
+isere_add_app(<target> APP_DIRS ${ISERE_PATH}/lib app)     # in an app repository: isere/lib
+```
+
+```js
+import { connect } from 'isere:sockets'
+import { postgres } from './pg.js'
+
+const sql = postgres(env.DATABASE_URL, { connect })        // postgres://user:password@host:port/db
+const rows = await sql`select id, name from users where id = ${id}`
+await sql.begin(async (tx) => { await tx`update ...`; await tx`insert ...` })
+await sql.end()
+```
+
+- Values in a template are always sent as parameters, never as SQL. `sql.query(text, values)` takes a string with `$1, $2...`.
+- A statement resolves to its rows, objects keyed by column, with `.command` (`SELECT`, `INSERT`...), `.count` and `.columns`. `bool`, `int2/int4`, `oid`, `float4/float8` become numbers or booleans, `json/jsonb` parsed values, `bytea` a `Uint8Array`, `NULL` `null`; `int8` and `numeric` stay strings (`{ bigint: true }` makes `int8` a `BigInt`), and everything else, dates included, is text.
+- A failed statement rejects with a `PostgresError` carrying `code` (SQLSTATE), `detail`, `hint`, `position`; the connection stays usable. `sql.begin(fn)` commits if `fn` resolves and rolls back if it throws.
+- A result over `maxRows` (default 1000) or `maxResultBytes` (default 32 KB of row data) rejects; the connection stays usable.
+- Statements on one `sql` run one at a time, on one connection opened on first use. The connection is the request's: make `sql` per request, and `sql.end()` before responding.
+- Plain TCP only for now: no TLS, so not yet hosted Postgres. MD5 passwords are not supported; cleartext ones only over TLS.
+
 ## JavaScript: write for both engines
 
 An app runs on QuickJS (quickjs-ng, near ES2023) or JerryScript (ES2020-ish), chosen at build time with `-DJS_RUNTIME=`. The FRDM-K64F board only fits **JerryScript**, so write for it:

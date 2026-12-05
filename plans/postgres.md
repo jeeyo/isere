@@ -91,6 +91,8 @@ Done. `secureTransport: "on"` does TLS from the first byte; `"starttls"` stays p
 
 ### 5. `lib/pg.js` over plain TCP
 
+Done. `lib/pg.js` (driver scope above, minus TLS; it takes `connect` from its caller), `examples/postgres` (`APP_DIRS ${ISERE_PATH}/lib app`; `GET /`, and `POST /query` for the tests), `tests/postgres` with a throwaway Postgres (`initdb` with SCRAM for TCP, run as `postgres` when root) driven by `tools/linux.sh` after the e2e suite; Postgres added to `tools/linux.Dockerfile` and CI's packages. 8 tests pass on both engines. Resident on JerryScript: 24.6 KB for the example's `index.js` with `pg.js` and the sockets part (over the 15 KB target for `pg.js`; to slim later). Not yet on the board, which can't reach a Postgres.
+
 - Everything in "Driver scope" except TLS. Written for JerryScript (no `?.`/`??`).
 - `examples/postgres`: an app with a few endpoints that exercise queries, types, errors, transactions and limits, built in CI like the other examples.
 - CI: a `postgres:17` service container (SCRAM is its default), `sslmode=disable`. Tests in `node:test` against the example, on both engines.

@@ -1,0 +1,108 @@
+// lib/pg.js against a real Postgres, through examples/postgres (its POST /query).
+// Run with ISERE_BUILD_DIR set to that example's build and ISERE_BINARY=isere_postgres.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { startServer, isRemote } from '../e2e/lib/target.mjs';
+import { request } from '../e2e/lib/http.mjs';
+import { startPostgres, PG_BIN } from './lib.mjs';
+
+const skip = (isRemote && 'needs a Postgres the board can reach') || (!PG_BIN && 'needs Postgres (initdb, pg_ctl)');
+
+describe('lib/pg.js', { skip }, () => {
+  let pg, server;
+  before(async () => {
+    pg = await startPostgres();
+    server = await startServer({ env: { ISERE_CONFIG: JSON.stringify({ DATABASE_URL: pg.url }) } });
+  });
+  after(async () => {
+    await server.stop();
+    pg.stop();
+  });
+
+  async function query(body) {
+    const res = await request(server.url, '/query', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), timeoutMs: 10000,
+    });
+    assert.equal(res.status, 200, res.body);
+    return JSON.parse(res.body);
+  }
+  const one = async (text, values, options) => {
+    const r = await query({ statements: [{ text, values }], options });
+    return r.results[0];
+  };
+
+  it('logs in with SCRAM-SHA-256 and answers GET /', async () => {
+    const res = await request(server.url, '/', { timeoutMs: 10000 });
+    assert.equal(res.status, 200, res.body);
+    assert.match(JSON.parse(res.body).version, /^PostgreSQL /);
+  });
+
+  it('refuses a wrong password with 28P01', async () => {
+    const r = await query({ url: pg.url.replace(/:[^:@]*@/, ':wrong@'), statements: [{ text: 'select 1' }] });
+    assert.equal(r.results[0].error, 'PostgresError');
+    assert.equal(r.results[0].code, '28P01');
+  });
+
+  it('decodes the common types', async () => {
+    const r = await one(`select 1::int2 as a, 2::int4 as b, 9007199254740993::int8 as c, 1.5::float8 as d,
+      12.30::numeric as e, true as f, null::text as g, '{"x":[1,2]}'::jsonb as h, '\\xdeadbeef'::bytea as i,
+      'héllo ✓'::text as j, 3::oid as k`);
+    assert.deepEqual(r.rows, [{
+      a: 1, b: 2, c: '9007199254740993', d: 1.5, e: '12.30', f: true, g: null, h: { x: [1, 2] },
+      i: { $bytes: 'deadbeef' }, j: 'héllo ✓', k: 3,
+    }]);
+    assert.deepEqual(r.columns, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k']);
+    assert.equal(r.command, 'SELECT');
+    assert.equal(r.count, 1);
+    assert.deepEqual((await one('select 9007199254740993::int8 as c', [], { bigint: true })).rows, [{ c: { $bigint: '9007199254740993' } }]);
+  });
+
+  it('sends values as parameters, never as SQL', async () => {
+    const evil = "x'); drop table pg_class; --";
+    const r = await one('select $1::text as t, $2::int as i, $3::bytea as b, $4::jsonb as j, $5::bool as f, $6::text is null as n',
+      [evil, 42, { $bytes: '00ff' }, { a: [1, 'two'] }, false, null]);
+    assert.deepEqual(r.rows, [{ t: evil, i: 42, b: { $bytes: '00ff' }, j: { a: [1, 'two'] }, f: false, n: true }]);
+  });
+
+  it('reports errors with their SQLSTATE, and the connection goes on', async () => {
+    const r = await query({ statements: [{ text: 'select 1/0' }, { text: 'selec 1' }, { text: 'select 7 as seven' }] });
+    assert.equal(r.results[0].code, '22012');
+    assert.match(r.results[0].message, /division by zero/);
+    assert.equal(r.results[1].code, '42601');
+    assert.deepEqual(r.results[2].rows, [{ seven: 7 }]);
+  });
+
+  it('commits a transaction, and rolls one back when it throws', async () => {
+    await one('create table if not exists t_tx (n int)');
+    await one('truncate t_tx');
+    const failed = await query({ transaction: true, fail: true, statements: [{ text: 'insert into t_tx values (1)' }] });
+    assert.equal(failed.outcome.message, 'deliberate failure');
+    assert.equal((await one('select count(*)::int as n from t_tx')).rows[0].n, 0);
+    const ok = await query({ transaction: true, statements: [{ text: 'insert into t_tx values (1), (2)' }] });
+    assert.equal(ok.outcome, 'ok');
+    assert.equal(ok.results[0].command, 'INSERT');
+    assert.equal(ok.results[0].count, 2);
+    assert.equal((await one('select count(*)::int as n from t_tx')).rows[0].n, 2);
+  });
+
+  it('reads results larger than a socket read', async () => {
+    const r = await one("select repeat('x', 1000) as s from generate_series(1, 20)", [], { maxResultBytes: 64 * 1024 });
+    assert.equal(r.rows.length, 20);
+    assert.equal(r.rows[19].s.length, 1000);
+  });
+
+  it('refuses results over the row or byte limit, and the connection goes on', async () => {
+    const r = await query({
+      options: { maxRows: 100, maxResultBytes: 2000 },
+      statements: [
+        { text: 'select * from generate_series(1, 101)' },
+        { text: "select repeat('y', 3000) as s" },
+        { text: 'select count(*)::int as n from generate_series(1, 101)' },
+      ],
+    });
+    assert.match(r.results[0].message, /over 100 rows/);
+    assert.match(r.results[1].message, /over 2000 bytes/);
+    assert.deepEqual(r.results[2].rows, [{ n: 101 }]);
+  });
+});
