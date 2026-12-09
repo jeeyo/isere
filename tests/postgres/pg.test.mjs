@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { startServer, isRemote } from '../e2e/lib/target.mjs';
 import { request } from '../e2e/lib/http.mjs';
 import { startPostgres, PG_BIN } from './lib.mjs';
+import { testCertificates } from '../e2e/lib/tls.mjs';
+import { hasOpenssl } from '../e2e/lib/jwt.mjs';
 
 const skip = (isRemote && 'needs a Postgres the board can reach') || (!PG_BIN && 'needs Postgres (initdb, pg_ctl)');
 
@@ -104,5 +106,63 @@ describe('lib/pg.js', { skip }, () => {
     assert.match(r.results[0].message, /over 100 rows/);
     assert.match(r.results[1].message, /over 2000 bytes/);
     assert.deepEqual(r.results[2].rows, [{ n: 101 }]);
+  });
+});
+
+describe('lib/pg.js over TLS', { skip: skip || (!hasOpenssl() && 'needs the openssl CLI') }, () => {
+  let certs, pg, plainPg, server;
+  // the certificate is for localhost; sslmode=require is what a hosted Postgres gets
+  const overTls = (url, mode = 'require') => url.replace('127.0.0.1', 'localhost') + '?sslmode=' + mode;
+
+  before(async () => {
+    certs = testCertificates();
+    pg = await startPostgres({ tls: certs });
+    plainPg = await startPostgres();
+    server = await startServer({
+      env: { ISERE_CONFIG: JSON.stringify({ DATABASE_URL: overTls(pg.url) }), ISERE_CA_FILE: certs.ca },
+    });
+  });
+  after(async () => {
+    await server.stop();
+    pg.stop();
+    plainPg.stop();
+  });
+
+  async function query(url, text) {
+    const res = await request(server.url, '/query', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url, statements: [{ text }] }), timeoutMs: 10000,
+    });
+    assert.equal(res.status, 200, res.body);
+    return JSON.parse(res.body).results[0];
+  }
+  const sslOf = 'select ssl, version from pg_stat_ssl where pid = pg_backend_pid()';
+
+  it('logs in and queries over TLS after SSLRequest, with sslmode=require', async () => {
+    const res = await request(server.url, '/', { timeoutMs: 10000 });
+    assert.equal(res.status, 200, res.body);
+    const r = await query(overTls(pg.url), sslOf);
+    assert.equal(r.rows[0].ssl, true, JSON.stringify(r));
+    assert.match(r.rows[0].version, /^TLSv1\.[23]$/);
+  });
+
+  it('stays plain with sslmode=disable, even where TLS is on offer', async () => {
+    const r = await query(overTls(pg.url, 'disable'), sslOf);
+    assert.equal(r.rows[0].ssl, false, JSON.stringify(r));
+  });
+
+  it('refuses a server without TLS when sslmode asks for it', async () => {
+    const r = await query(overTls(plainPg.url), 'select 1');
+    assert.equal(r.error, 'Error');
+    assert.match(r.message, /does not support TLS/);
+  });
+
+  it('refuses a server whose certificate it cannot verify', async () => {
+    await server.stop();
+    // without ISERE_CA_FILE, the default CA bundle doesn't know the test CA
+    server = await startServer({ env: { ISERE_CONFIG: JSON.stringify({ DATABASE_URL: overTls(pg.url) }) } });
+    const r = await query(overTls(pg.url), 'select 1');
+    assert.equal(r.error, 'SocketError', JSON.stringify(r));
+    assert.match(r.message, /certificate/);
   });
 });

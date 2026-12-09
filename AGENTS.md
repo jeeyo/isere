@@ -127,7 +127,7 @@ await sql.end()
 - A failed statement rejects with a `PostgresError` carrying `code` (SQLSTATE), `detail`, `hint`, `position`; the connection stays usable. `sql.begin(fn)` commits if `fn` resolves and rolls back if it throws.
 - A result over `maxRows` (default 1000) or `maxResultBytes` (default 32 KB of row data) rejects; the connection stays usable.
 - Statements on one `sql` run one at a time, on one connection opened on first use. The connection is the request's: make `sql` per request, and `sql.end()` before responding.
-- Plain TCP only for now: no TLS, so not yet hosted Postgres. MD5 passwords are not supported; cleartext ones only over TLS.
+- TLS through `sslmode` in the URL: `require` (also `verify-ca`, `verify-full`) sends Postgres' `SSLRequest` and upgrades with `startTls()`, verifying the server's certificate against the CA bundle and its name; `disable` stays plain. The default is `require`, except for `localhost` and `127.0.0.1`. On a board this needs a CA bundle, which boards don't have yet. MD5 passwords are not supported; cleartext ones only over TLS.
 
 ## JavaScript: write for both engines
 

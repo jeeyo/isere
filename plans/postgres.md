@@ -100,6 +100,8 @@ Done. `lib/pg.js` (driver scope above, minus TLS; it takes `connect` from its ca
 
 ### 6. Postgres over TLS
 
+Done. `sslmode` from the URL (`disable`; `require`, `verify-ca` and `verify-full` all verify fully; default `require` except for localhost) and `SSLRequest` then `startTls()`, refusing bytes that arrive before the handshake. `tests/postgres` adds a Postgres with `ssl=on` and the test CA (`tests/e2e/lib/tls.mjs`): TLS in use (`pg_stat_ssl`), `disable` staying plain, `require` against a server without TLS, and an untrusted certificate. 12 tests pass on both engines. Not done: the manual Neon and Supabase checks, which need accounts.
+
 - `SSLRequest` and `startTls()` in `pg.js`; `sslmode=require` by default.
 - CI: the Postgres container with `ssl=on`, using a server certificate signed by a test CA, and `ISERE_CA_FILE` set to it.
 - Manual: Neon (needs SNI, which `outbound.c` sends) and Supabase from the Linux build.

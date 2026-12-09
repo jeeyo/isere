@@ -1,5 +1,6 @@
 // A throwaway Postgres for tests: initdb into a temporary directory, SCRAM-SHA-256 for TCP
-// logins, started on a free port and stopped (and deleted) after. Needs Postgres' server
+// logins, started on a free port and stopped (and deleted) after; with `tls` ({ key, cert }
+// from tests/e2e/lib/tls.mjs) it also speaks TLS. Needs Postgres' server
 // binaries (initdb, pg_ctl); run as root, they run as the postgres user.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chownSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
@@ -36,18 +37,26 @@ function freePort() {
   });
 }
 
-export async function startPostgres() {
+export async function startPostgres({ tls } = {}) {
   const asRoot = process.getuid && process.getuid() === 0;
   const dir = mkdtempSync(path.join(tmpdir(), 'isere-pg-'));
   chmodSync(dir, 0o777);
   const data = path.join(dir, 'data');
   const pwfile = path.join(dir, 'pw');
   writeFileSync(pwfile, PASSWORD + '\n');
+  const owned = [dir, pwfile];
+  let ssl = '';
+  if (tls) {
+    // Postgres refuses a key that others can read
+    writeFileSync(path.join(dir, 'server.key'), tls.key, { mode: 0o600 });
+    writeFileSync(path.join(dir, 'server.crt'), tls.cert);
+    owned.push(path.join(dir, 'server.key'), path.join(dir, 'server.crt'));
+    ssl = ` -c ssl=on -c ssl_cert_file=${dir}/server.crt -c ssl_key_file=${dir}/server.key`;
+  }
   if (asRoot) {
     const uid = Number(execFileSync('id', ['-u', 'postgres'], { encoding: 'utf8' }));
     const gid = Number(execFileSync('id', ['-g', 'postgres'], { encoding: 'utf8' }));
-    chownSync(dir, uid, gid);
-    chownSync(pwfile, uid, gid);
+    for (const f of owned) chownSync(f, uid, gid);
   }
   const run = (bin, args) => {
     const [cmd, argv] = asRoot ? ['runuser', ['-u', 'postgres', '--', path.join(PG_BIN, bin), ...args]] : [path.join(PG_BIN, bin), args];
@@ -57,7 +66,7 @@ export async function startPostgres() {
   run('initdb', ['-D', data, '-U', 'postgres', '--pwfile', pwfile, '--auth-host=scram-sha-256', '--auth-local=trust', '-E', 'UTF8', '--no-locale']);
   const port = await freePort();
   run('pg_ctl', ['-D', data, '-w', '-l', path.join(dir, 'log'),
-    '-o', `-p ${port} -k ${dir} -c listen_addresses=127.0.0.1 -c fsync=off`, 'start']);
+    '-o', `-p ${port} -k ${dir} -c listen_addresses=127.0.0.1 -c fsync=off${ssl}`, 'start']);
   return {
     port,
     url: `postgres://postgres:${encodeURIComponent(PASSWORD)}@127.0.0.1:${port}/postgres`,
