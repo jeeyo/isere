@@ -50,6 +50,20 @@ int isere_socket_read(js_vm_t *vm, uint32_t id, js_ref_t fn, const uint8_t **dat
 // (fn released) if it can't start: not open, or a read or write in progress.
 int isere_socket_start_tls(js_vm_t *vm, uint32_t id, const char *host, js_ref_t fn, const char **error);
 
+// Parking: an idle open socket handed to the runtime under key, so it outlives the request
+// that opened it (a connection pool). While parked it belongs to no request or engine
+// instance; it is closed if the peer sends anything or closes, after idle_ms, or when another
+// socket is parked under the same key. Returns 0, or -1 with *error: not open, a read or
+// write in progress, or a key over ISERE_SOCKET_KEY_MAX bytes.
+#ifndef ISERE_SOCKET_KEY_MAX
+#define ISERE_SOCKET_KEY_MAX 256
+#endif
+int isere_socket_park(js_vm_t *vm, uint32_t id, const char *key, size_t key_len, uint32_t idle_ms,
+  const char **error);
+
+// The socket parked under key, now the running request's (its id), or 0 if there is none.
+uint32_t isere_socket_unpark(js_vm_t *vm, const char *key, size_t key_len);
+
 // Closes it; pending callbacks are released without being called. Unknown ids are ignored.
 void isere_socket_close(uint32_t id);
 

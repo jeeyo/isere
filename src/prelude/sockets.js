@@ -67,6 +67,11 @@
     this._id = native.socketOpen(addr.hostname, addr.port, secure === 'on', this._onOpen('connect to'));
   }
 
+  function handedOver(socket) { return socket._state === 'upgraded' || socket._state === 'parked'; }
+  function handedOverWhy(socket) {
+    return socket._state === 'parked' ? 'the socket was parked' : 'startTls() took this socket over';
+  }
+
   function init(socket, addr, secure) {
     socket._addr = addr;
     socket._secure = secure;
@@ -74,7 +79,8 @@
     socket._closed = deferred();
     socket.opened = socket._opened.promise;
     socket.closed = socket._closed.promise;
-    socket._state = 'opening';     // opening, open, closed, upgraded (startTls() took it over)
+    socket._state = 'opening';     // opening, open, closed, or handed over: upgraded (to startTls()'s
+                                   // socket) or parked (to the runtime)
     socket._eof = false;
     socket._reads = Promise.resolve();
     socket._writes = Promise.resolve();
@@ -119,7 +125,7 @@
   };
 
   Socket.prototype._fail = function (err) {
-    if (this._state === 'closed' || this._state === 'upgraded') return;
+    if (this._state === 'closed' || handedOver(this)) return;
     this._state = 'closed';
     native.socketClose(this._id);
     this._opened.reject(err);
@@ -129,7 +135,7 @@
 
   Socket.prototype.close = function () {
     // after startTls() the connection is the new socket's to close
-    if (this._state !== 'closed' && this._state !== 'upgraded') {
+    if (this._state !== 'closed' && !handedOver(this)) {
       var wasOpening = this._state === 'opening';
       this._state = 'closed';
       native.socketClose(this._id);
@@ -163,7 +169,7 @@
 
   Socket.prototype._read = function () {
     var self = this;
-    if (this._state === 'upgraded') return Promise.reject(new TypeError('startTls() took this socket over'));
+    if (handedOver(this)) return Promise.reject(new TypeError(handedOverWhy(this)));
     if (this._eof || this._state === 'closed') return Promise.resolve({ value: undefined, done: true });
     return this._queue('read', function (resolve, reject) {
       if (self._eof || self._state !== 'open') { resolve({ value: undefined, done: true }); return; }
@@ -193,7 +199,7 @@
 
   Socket.prototype._write = function (chunk) {
     var self = this;
-    if (this._state === 'upgraded') return Promise.reject(new TypeError('startTls() took this socket over'));
+    if (handedOver(this)) return Promise.reject(new TypeError(handedOverWhy(this)));
     if (this._state === 'closed') return Promise.reject(SocketError('the socket is closed'));
     var bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : toBytes(chunk);
     return this._queue('write', function (resolve, reject) {
@@ -255,9 +261,35 @@
     this._socket = null;
   };
 
+  // Parking: an idle open socket handed to isère under key, to outlive this request; a later
+  // request's unpark(key) gets it back (a connection pool). While parked it is closed if the
+  // peer sends anything or closes, after options.idleMs (default 5 minutes; 0 for never), or
+  // when another socket is parked under the same key. This socket can't be used afterwards.
+  function park(socket, key, options) {
+    if (!(socket instanceof Socket)) throw new TypeError('park() takes a socket from connect()');
+    if (socket._state !== 'open' || socket._eof) throw new TypeError('park() needs an open socket');
+    if (socket._pending.length) throw new TypeError('park() needs no reads or writes in progress');
+    var idle = options && options.idleMs !== undefined ? Number(options.idleMs) : 300000;
+    native.socketPark(socket._id, String(key), idle >= 0 ? idle : 0);
+    socket._state = 'parked';
+    socket._closed.resolve();
+  }
+
+  // the socket parked under key, now this request's, or null
+  function unpark(key) {
+    var id = native.socketUnpark(String(key));
+    if (!id) return null;
+    var socket = Object.create(Socket.prototype);
+    init(socket, { hostname: String(key), port: 0 }, 'off');
+    socket._id = id;
+    socket._state = 'open';
+    socket._opened.resolve({ remoteAddress: '' });
+    return socket;
+  }
+
   function connect(address, options) {
     return new Socket(address, options);
   }
 
-  return { connect: connect, Socket: Socket };
+  return { connect: connect, park: park, unpark: unpark, Socket: Socket };
 })

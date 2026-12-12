@@ -16,13 +16,17 @@ const host = process.env.ISERE_TEST_HOST || (isRemote ? null : '127.0.0.1');
 describe('outbound sockets', { skip: host === null && 'set ISERE_TEST_HOST to an address of this machine the board can reach' }, () => {
   let server, peer, port;
   let leftOpen = null;        // the connection that got 'left open', and whether it closed
+  let parkedPeer = null;      // the server's end of the last socket parked
   let mode = 'echo';
 
   before(async () => {
     server = await startServer();
     peer = net.createServer((c) => {
       const conn = { closed: false };
-      c.on('data', (d) => { if (d.toString().includes('left open')) leftOpen = conn; });
+      c.on('data', (d) => {
+        if (d.toString().includes('left open')) leftOpen = conn;
+        if (d.toString().includes('park-me')) parkedPeer = c;
+      });
       c.on('close', () => { conn.closed = true; });
       c.on('error', () => {});
       if (mode === 'peer-close') { c.end('bye'); return; }
@@ -81,6 +85,26 @@ describe('outbound sockets', { skip: host === null && 'set ISERE_TEST_HOST to an
     for (let i = 0; i < 50 && !(leftOpen && leftOpen.closed); i++) await new Promise((r) => setTimeout(r, 20));
     assert.ok(leftOpen, 'the peer got what the handler wrote');
     assert.equal(leftOpen.closed, true, 'and then the connection closed');
+  });
+
+  it('parks a socket in one request and unparks it in the next', async () => {
+    assert.equal((await socket('park', '&key=k1')).result, 'park-me, then TypeError', 'the parked socket is no longer usable');
+    assert.equal((await socket('unpark', '&key=k1')).result, 'again');
+    assert.equal((await socket('unpark', '&key=k1')).result, null, 'once taken, it is gone');
+    assert.equal((await socket('unpark', '&key=never-parked')).result, null);
+  });
+
+  it('closes a parked socket after its idle time', async () => {
+    await socket('park', '&key=k2&idle=50');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal((await socket('unpark', '&key=k2')).result, null);
+  });
+
+  it('closes a parked socket when the peer closes it', async () => {
+    await socket('park', '&key=k3');
+    parkedPeer.destroy();
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal((await socket('unpark', '&key=k3')).result, null);
   });
 
   it('refuses a socket past the limit, and the request still answers', async () => {

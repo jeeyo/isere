@@ -1,5 +1,5 @@
 // connect() from 'isere:sockets' against the test's server at ?host=&port=; ?mode= says what to do.
-import { connect } from 'isere:sockets'
+import { connect, park, unpark } from 'isere:sockets'
 
 const text = (chunks) => new TextDecoder().decode(chunks.reduce((a, b) => { const c = new Uint8Array(a.length + b.length); c.set(a); c.set(b, a.length); return c }, new Uint8Array(0)))
 
@@ -76,6 +76,15 @@ async function run(q) {
     await secure.close()
     return out
   }
+  if (mode === 'unpark') {
+    const s = unpark(q.get('key'))
+    if (s === null) return null
+    const reader = s.readable.getReader()
+    await s.writable.getWriter().write('again')
+    const got = text(await readAll(reader, 5))
+    await s.close()
+    return got
+  }
   const socket = connect(mode === 'string' ? address.hostname + ':' + address.port : address)
   if (mode === 'refused') {
     try { await socket.opened; return 'opened' } catch (e) { return { error: e.name, message: e.message } }
@@ -109,6 +118,12 @@ async function run(q) {
   if (mode === 'leave-open') {
     await writer.write('left open')
     return 'responded'                            // isère closes it once this response is out
+  }
+  if (mode === 'park') {
+    await writer.write('park-me')
+    const got = text(await readAll(reader, 7))
+    park(socket, q.get('key'), q.get('idle') !== null ? { idleMs: Number(q.get('idle')) } : undefined)
+    try { await writer.write('x'); return 'wrote after park' } catch (e) { return got + ', then ' + e.name }
   }
   if (mode === 'close-then-write') {
     await socket.opened

@@ -591,6 +591,35 @@ static JSValue __n_socket_start_tls(JSContext *ctx, JSValueConst this_val, int a
   return r < 0 ? JS_ThrowTypeError(ctx, "%s", error) : JS_UNDEFINED;
 }
 
+static JSValue __n_socket_park(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0, idle_ms = 0;
+  if (JS_ToUint32(ctx, &id, argv[0]) < 0 || JS_ToUint32(ctx, &idle_ms, argv[2]) < 0) {
+    return JS_EXCEPTION;
+  }
+  size_t len = 0;
+  const char *key = JS_ToCStringLen(ctx, &len, argv[1]);
+  if (key == NULL) {
+    return JS_EXCEPTION;
+  }
+  const char *error = NULL;
+  int r = isere_socket_park(__vm(ctx), id, key, len, idle_ms, &error);
+  JS_FreeCString(ctx, key);
+  return r < 0 ? JS_ThrowTypeError(ctx, "%s", error) : JS_UNDEFINED;
+}
+
+static JSValue __n_socket_unpark(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  size_t len = 0;
+  const char *key = JS_ToCStringLen(ctx, &len, argv[0]);
+  if (key == NULL) {
+    return JS_EXCEPTION;
+  }
+  uint32_t id = isere_socket_unpark(__vm(ctx), key, len);
+  JS_FreeCString(ctx, key);
+  return JS_NewUint32(ctx, id);
+}
+
 static JSValue __n_socket_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {
   uint32_t id = 0;
@@ -793,6 +822,8 @@ static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("socketRead", 2, __n_socket_read),
   JS_CFUNC_DEF("socketClose", 1, __n_socket_close),
   JS_CFUNC_DEF("socketStartTls", 3, __n_socket_start_tls),
+  JS_CFUNC_DEF("socketPark", 3, __n_socket_park),
+  JS_CFUNC_DEF("socketUnpark", 1, __n_socket_unpark),
   JS_CFUNC_DEF("randomFill", 1, __n_random_fill),
   JS_CFUNC_DEF("fetch", 5, __n_fetch),
   JS_CFUNC_DEF("spin", 1, __n_spin),

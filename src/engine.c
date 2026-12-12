@@ -760,7 +760,8 @@ const char *isere_js_builtin_module(const char *name, size_t len, size_t *source
 {
   // connect(), shaped like Workers' but under isère's own name; the prelude builds it the
   // first time it is imported
-  static const char sockets[] = "const s = isere._sockets();\nexport const connect = s.connect;\n";
+  static const char sockets[] =
+    "const s = isere._sockets();\nexport const connect = s.connect;\nexport const park = s.park;\nexport const unpark = s.unpark;\n";
   if (len == 13 && memcmp(name, "isere:sockets", 13) == 0) {
     *source_len = sizeof(sockets) - 1;
     return sockets;

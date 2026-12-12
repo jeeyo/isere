@@ -796,6 +796,31 @@ NATIVE(__n_socket_start_tls)
   return r < 0 ? jerry_throw_sz(JERRY_ERROR_TYPE, error) : jerry_undefined();
 }
 
+NATIVE(__n_socket_park)
+{
+  size_t len = 0;
+  char *key = __cstring(__arg(args, argc, 1), &len);
+  if (key == NULL) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "park: bad arguments");
+  }
+  const char *error = NULL;
+  int r = isere_socket_park(__vm(), __arg_u32(args, argc, 0), key, len, __arg_u32(args, argc, 2), &error);
+  isere_free(key);
+  return r < 0 ? jerry_throw_sz(JERRY_ERROR_TYPE, error) : jerry_undefined();
+}
+
+NATIVE(__n_socket_unpark)
+{
+  size_t len = 0;
+  char *key = __cstring(__arg(args, argc, 0), &len);
+  if (key == NULL) {
+    return jerry_throw_sz(JERRY_ERROR_TYPE, "unpark: bad arguments");
+  }
+  uint32_t id = isere_socket_unpark(__vm(), key, len);
+  isere_free(key);
+  return jerry_number(id);
+}
+
 NATIVE(__n_socket_close)
 {
   isere_socket_close(__arg_u32(args, argc, 0));
@@ -1229,6 +1254,8 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   __set_native(natives, "socketRead", __n_socket_read);
   __set_native(natives, "socketClose", __n_socket_close);
   __set_native(natives, "socketStartTls", __n_socket_start_tls);
+  __set_native(natives, "socketPark", __n_socket_park);
+  __set_native(natives, "socketUnpark", __n_socket_unpark);
   __set_native(natives, "randomFill", __n_random_fill);
   __set_native(natives, "fetch", __n_fetch);
   __set_native(natives, "spin", __n_spin);

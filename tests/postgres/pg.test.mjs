@@ -94,6 +94,24 @@ describe('lib/pg.js', { skip }, () => {
     assert.equal(r.rows[19].s.length, 1000);
   });
 
+  it('keeps a connection for the next request, unless parking is off', async () => {
+    const pid = async (options) => (await one('select pg_backend_pid() as p', [], options)).rows[0].p;
+    const first = await pid();
+    assert.equal(await pid(), first, 'the second request got the parked connection');
+    assert.notEqual(await pid({ park: null }), first, 'with parking off, a new connection');
+  });
+
+  it('replaces a parked connection the server dropped', async () => {
+    const pid = async () => (await one('select pg_backend_pid() as p')).rows[0].p;
+    const parked = await pid();
+    // from another connection: end the parked one's backend
+    await one('select pg_terminate_backend($1)', [parked], { park: null });
+    await new Promise((r) => setTimeout(r, 200));
+    const next = await pid();
+    assert.notEqual(next, parked);
+    assert.equal(await pid(), next);
+  });
+
   it('refuses results over the row or byte limit, and the connection goes on', async () => {
     const r = await query({
       options: { maxRows: 100, maxResultBytes: 2000 },

@@ -18,6 +18,9 @@ typedef struct {
   js_ref_t write_fn;
   js_ref_t read_fn;
   char *wbuf;                   // the write in progress, copied from JS
+  char *key;                    // set while parked: the runtime holds it, no request does
+  size_t key_len;
+  isere_timer_t idle;           // closes it if it stays parked this long
 } socket_t;
 
 static struct {
@@ -47,7 +50,7 @@ static socket_t *__find(uint32_t id)
 
 static void __release(socket_t *s, js_ref_t *fn)
 {
-  if (*fn != NULL) {
+  if (*fn != NULL && s->vm != NULL) {
     js_vm_release(s->vm, *fn);
     *fn = NULL;
   }
@@ -58,6 +61,8 @@ static void __free(socket_t *s)
 {
   isere_outbound_close(&s->conn);
   isere_timer_stop(&s->timer);
+  isere_timer_stop(&s->idle);
+  isere_free(s->key);
   uv__queue_remove(&s->node);
   __release(s, &s->open_fn);
   __release(s, &s->write_fn);
@@ -101,9 +106,32 @@ static void __on_early_error(isere_timer_t *timer)
   __fail(s->id, s->early_error);
 }
 
+// a parked socket must stay silent: anything from the peer (data, its close) closes it
+static void __check_parked(socket_t *s)
+{
+  int n = isere_outbound_read(&s->conn, (char *)__s.chunk, sizeof(__s.chunk));
+  if (n != ISERE_OUTBOUND_AGAIN) {
+    __free(s);
+  }
+}
+
+static void __on_idle(isere_timer_t *timer)
+{
+  __free((socket_t *)timer->opaque);
+}
+
 // a read that was waiting can go on: hand what arrived to its callback
 static void __readable(socket_t *s)
 {
+  if (s->key != NULL) {
+    __check_parked(s);
+    return;
+  }
+  // no read waiting (it was cancelled, or the socket was just unparked): leave the data
+  // where it is for the next read
+  if (s->read_fn == NULL) {
+    return;
+  }
   int n = isere_outbound_read(&s->conn, (char *)__s.chunk, sizeof(__s.chunk));
   if (n == ISERE_OUTBOUND_AGAIN) {
     return;
@@ -169,6 +197,7 @@ uint32_t isere_socket_open(js_vm_t *vm, const char *host, uint16_t port, int tls
   s->request_id = req->id;
   s->open_fn = fn;
   isere_timer_init(&s->timer, __on_early_error, s);
+  isere_timer_init(&s->idle, __on_idle, s);
   uv__queue_insert_tail(&__s.sockets, &s->node);
   __s.count++;
 
@@ -270,6 +299,77 @@ int isere_socket_start_tls(js_vm_t *vm, uint32_t id, const char *host, js_ref_t 
   // the handshake ends with ISERE_OUTBOUND_OPEN, as a TLS connect does
   s->open_fn = fn;
   return 0;
+}
+
+static socket_t *__find_parked(const char *key, size_t key_len)
+{
+  struct uv__queue *q;
+  uv__queue_foreach(q, &__s.sockets) {
+    socket_t *s = uv__queue_data(q, socket_t, node);
+    if (s->key != NULL && s->key_len == key_len && memcmp(s->key, key, key_len) == 0) {
+      return s;
+    }
+  }
+  return NULL;
+}
+
+int isere_socket_park(js_vm_t *vm, uint32_t id, const char *key, size_t key_len, uint32_t idle_ms,
+  const char **error)
+{
+  socket_t *s = __find(id);
+  if (s == NULL || s->vm != vm || s->key != NULL || s->conn.state != ISERE_OUTBOUND_READY) {
+    *error = s == NULL || s->vm != vm || s->key != NULL ? "the socket is closed" : "the socket is not open";
+    return -1;
+  }
+  if (s->wbuf != NULL || s->write_fn != NULL || s->read_fn != NULL || s->open_fn != NULL) {
+    *error = "a read or write is in progress";
+    return -1;
+  }
+  if (key_len == 0 || key_len > ISERE_SOCKET_KEY_MAX) {
+    *error = "bad key";
+    return -1;
+  }
+  char *k = isere_malloc(key_len);
+  if (k == NULL) {
+    *error = "out of memory";
+    return -1;
+  }
+  memcpy(k, key, key_len);
+  socket_t *old = __find_parked(key, key_len);
+  if (old != NULL) {
+    __free(old);
+  }
+  s->key = k;
+  s->key_len = key_len;
+  s->vm = NULL;
+  s->request_id = 0;
+  if (idle_ms > 0) {
+    isere_timer_start(&s->idle, idle_ms);
+  }
+  // anything already there, or the peer closing, means it can't be handed on
+  uint32_t sid = s->id;
+  __check_parked(s);
+  if (__find(sid) == NULL) {
+    *error = "the peer sent data or closed";
+    return -1;
+  }
+  return 0;
+}
+
+uint32_t isere_socket_unpark(js_vm_t *vm, const char *key, size_t key_len)
+{
+  isere_request_t *req = isere_js_current_request();
+  socket_t *s = req != NULL ? __find_parked(key, key_len) : NULL;
+  if (s == NULL) {
+    return 0;
+  }
+  isere_timer_stop(&s->idle);
+  isere_free(s->key);
+  s->key = NULL;
+  s->key_len = 0;
+  s->vm = vm;
+  s->request_id = req->id;
+  return s->id;
 }
 
 void isere_socket_close(uint32_t id)

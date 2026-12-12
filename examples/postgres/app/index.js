@@ -1,4 +1,4 @@
-import { connect } from 'isere:sockets'
+import { connect, park, unpark } from 'isere:sockets'
 import { postgres } from './pg.js'
 
 // JSON can't carry bytes or dates: { "$bytes": "<hex>" } and { "$date": "<iso>" } stand for them
@@ -31,7 +31,8 @@ function failure(e) {
 // in turn on one connection (inside a transaction if asked, thrown out of it if fail)
 async function query(request, env) {
   const body = await request.json()
-  const sql = postgres(body.url || env.DATABASE_URL, Object.assign({ connect }, body.options || {}))
+  // connections are parked between requests unless the body says { options: { park: null } }
+  const sql = postgres(body.url || env.DATABASE_URL, Object.assign({ connect, park, unpark }, body.options || {}))
   const out = []
   const each = async (q) => {
     for (const s of body.statements) {
@@ -60,7 +61,7 @@ export default {
     const { pathname } = new URL(request.url)
     if (pathname === '/query' && request.method === 'POST') return query(request, env)
     if (pathname === '/') {
-      const sql = postgres(env.DATABASE_URL, { connect })
+      const sql = postgres(env.DATABASE_URL, { connect, park, unpark })
       try {
         const [row] = await sql`select now() as now, version() as version`
         return Response.json(row)
