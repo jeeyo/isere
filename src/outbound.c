@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app.h"
 #include "crypto.h"
 #include "mem.h"
 #include "tcp.h"
@@ -46,17 +47,27 @@ static int __tls_init(void)
   mbedtls_ssl_config_init(&__c.conf);
   mbedtls_x509_crt_init(&__c.ca);
 
+  // ISERE_CA_FILE, else the bundle the app embedded (CA_FILE), else the system's file
   const char *ca_file = getenv("ISERE_CA_FILE");
-  if (ca_file == NULL) {
-    ca_file = ISERE_CA_FILE_DEFAULT;
-  }
+  if (ca_file == NULL && isere_app.ca_pem != NULL) {
+    // PEM wants the terminating NUL counted; a positive result is certificates skipped
+    int ret = mbedtls_x509_crt_parse(&__c.ca, (const unsigned char *)isere_app.ca_pem,
+      isere_app.ca_pem_len + 1);
+    if (ret < 0 || __c.ca.raw.p == NULL) {
+      fprintf(stderr, "[tls] could not load the embedded CA certificates (%d)\n", ret);
+    } else if (ret > 0) {
+      fprintf(stderr, "[tls] %d embedded CA certificates could not be used\n", ret);
+    }
+  } else {
+    if (ca_file == NULL) {
+      ca_file = ISERE_CA_FILE_DEFAULT;
+    }
 #if defined(MBEDTLS_FS_IO)
-  if (mbedtls_x509_crt_parse_file(&__c.ca, ca_file) < 0) {
-    fprintf(stderr, "[tls] could not load CA certificates from %s\n", ca_file);
-  }
-#else
-  (void)ca_file;
+    if (mbedtls_x509_crt_parse_file(&__c.ca, ca_file) < 0) {
+      fprintf(stderr, "[tls] could not load CA certificates from %s\n", ca_file);
+    }
 #endif
+  }
 
   if (mbedtls_ssl_config_defaults(&__c.conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
       MBEDTLS_SSL_PRESET_DEFAULT) != 0) {
@@ -98,6 +109,17 @@ static int __bio_recv(void *ctx, unsigned char *buf, size_t len)
   return (int)n;
 }
 
+// verify-ca: a server certificate that doesn't name the host is still good
+static int __verify_any_name(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
+{
+  (void)ctx;
+  (void)crt;
+  if (depth == 0) {
+    *flags &= ~(uint32_t)MBEDTLS_X509_BADCERT_CN_MISMATCH;
+  }
+  return 0;
+}
+
 static int __tls_setup(isere_outbound_t *c)
 {
   if (__tls_init() < 0) {
@@ -112,6 +134,9 @@ static int __tls_setup(isere_outbound_t *c)
     mbedtls_ssl_free(ssl);
     isere_free(ssl);
     return -1;
+  }
+  if (c->any_name) {
+    mbedtls_ssl_set_verify(ssl, __verify_any_name, NULL);
   }
   mbedtls_ssl_set_bio(ssl, c, __bio_send, __bio_recv, NULL);
   c->ssl = ssl;
@@ -299,7 +324,7 @@ int isere_outbound_open(isere_outbound_t *c, const char *host, uint16_t port, in
   return 0;
 }
 
-int isere_outbound_start_tls(isere_outbound_t *c, const char *host)
+int isere_outbound_start_tls(isere_outbound_t *c, const char *host, int flags)
 {
   size_t host_len = strlen(host);
   if (c->state != ISERE_OUTBOUND_READY || c->ssl != NULL || c->out != NULL ||
@@ -307,6 +332,7 @@ int isere_outbound_start_tls(isere_outbound_t *c, const char *host)
     return -1;
   }
   memcpy(c->host, host, host_len + 1);
+  c->any_name = (flags & ISERE_OUTBOUND_ANY_NAME) != 0;
   if (__tls_setup(c) < 0) {
     return -1;
   }

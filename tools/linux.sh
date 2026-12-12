@@ -21,6 +21,8 @@
 # Environment overrides:
 #   ISERE_PORT       port to listen on (default 8080)
 #   HIL_RESULTS_DIR  where results go (default <repo>/hil-results)
+#   POSTGRES_CA_FILE PEM embedded in examples/postgres (CA_FILE), and with ISERE_PG_URL
+#   ISERE_PG_URL     tests/postgres/remote.test.mjs runs against that Postgres too
 #
 # Exit codes: 0 passed, 1 tests failed, 2 build/startup failed.
 
@@ -73,6 +75,7 @@ do_build_postgres() {
   mkdir -p "$PG_BUILD_DIR"
   ( cd "$PG_BUILD_DIR" \
     && cmake "$REPO/examples/postgres" -DISERE_PATH="$REPO" -DJS_RUNTIME="$RUNTIME" \
+       -DPOSTGRES_CA_FILE="${POSTGRES_CA_FILE:-}" \
     && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) > "$RESULTS/build-postgres.log" 2>&1
 }
 

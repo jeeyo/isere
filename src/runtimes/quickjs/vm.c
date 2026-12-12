@@ -585,8 +585,10 @@ static JSValue __n_socket_start_tls(JSContext *ctx, JSValueConst this_val, int a
     JS_FreeCString(ctx, host);
     return JS_ThrowOutOfMemory(ctx);
   }
+  // the 4th argument: true to skip checking that the certificate names host
+  int any_name = argc > 3 && JS_ToBool(ctx, argv[3]) > 0;
   const char *error = NULL;
-  int r = isere_socket_start_tls(__vm(ctx), id, host, fn, &error);
+  int r = isere_socket_start_tls(__vm(ctx), id, host, any_name, fn, &error);
   JS_FreeCString(ctx, host);
   return r < 0 ? JS_ThrowTypeError(ctx, "%s", error) : JS_UNDEFINED;
 }
@@ -821,7 +823,7 @@ static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("socketWrite", 3, __n_socket_write),
   JS_CFUNC_DEF("socketRead", 2, __n_socket_read),
   JS_CFUNC_DEF("socketClose", 1, __n_socket_close),
-  JS_CFUNC_DEF("socketStartTls", 3, __n_socket_start_tls),
+  JS_CFUNC_DEF("socketStartTls", 4, __n_socket_start_tls),
   JS_CFUNC_DEF("socketPark", 3, __n_socket_park),
   JS_CFUNC_DEF("socketUnpark", 1, __n_socket_unpark),
   JS_CFUNC_DEF("randomFill", 1, __n_random_fill),

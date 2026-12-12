@@ -48,7 +48,9 @@ int isere_socket_read(js_vm_t *vm, uint32_t id, js_ref_t fn, const uint8_t **dat
 // Starts TLS over an open plain socket (a protocol's STARTTLS), verifying the server as
 // host: fn gets (error) or () once the handshake is done. Returns 0, or -1 with *error
 // (fn released) if it can't start: not open, or a read or write in progress.
-int isere_socket_start_tls(js_vm_t *vm, uint32_t id, const char *host, js_ref_t fn, const char **error);
+// any_name: verify the certificate's chain but not that it names host
+int isere_socket_start_tls(js_vm_t *vm, uint32_t id, const char *host, int any_name, js_ref_t fn,
+  const char **error);
 
 // Parking: an idle open socket handed to the runtime under key, so it outlives the request
 // that opened it (a connection pool). While parked it belongs to no request or engine

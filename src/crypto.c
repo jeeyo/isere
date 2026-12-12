@@ -13,6 +13,7 @@
 #include "mbedtls/ecdsa.h"
 #include "mbedtls/ecp.h"
 #include "mbedtls/entropy.h"
+#include "psa/crypto.h"
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/sha1.h"
 #include "mbedtls/base64.h"
@@ -40,14 +41,36 @@ int isere_crypto_init(void)
     return -1;
   }
   __initialized = 1;
+#if defined(MBEDTLS_PSA_CRYPTO_C)
+  // TLS 1.3 runs on PSA crypto, whose randomness is __drbg (below)
+  if (psa_crypto_init() != PSA_SUCCESS) {
+    return -1;
+  }
+#endif
   return 0;
 }
+
+#if defined(MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG)
+psa_status_t mbedtls_psa_external_get_random(mbedtls_psa_external_random_context_t *context,
+  uint8_t *output, size_t output_size, size_t *output_length)
+{
+  (void)context;
+  if (!__initialized || mbedtls_ctr_drbg_random(&__drbg, output, output_size) != 0) {
+    return PSA_ERROR_INSUFFICIENT_ENTROPY;
+  }
+  *output_length = output_size;
+  return PSA_SUCCESS;
+}
+#endif
 
 void isere_crypto_deinit(void)
 {
   if (!__initialized) {
     return;
   }
+#if defined(MBEDTLS_PSA_CRYPTO_C)
+  mbedtls_psa_crypto_free();
+#endif
   mbedtls_ctr_drbg_free(&__drbg);
   mbedtls_entropy_free(&__entropy);
   __initialized = 0;

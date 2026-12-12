@@ -103,6 +103,7 @@
 
   // TLS over this connection, as Workers does it: a new Socket for the rest of it, and this
   // one unusable (its readers and writers included). Needs secureTransport: "starttls".
+  // { checkHostname: false } (isère's own) verifies the chain only, not the name in it.
   Socket.prototype.startTls = function (options) {
     if (this._secure !== 'starttls') throw new TypeError('startTls() needs connect() with secureTransport: "starttls"');
     if (this._state !== 'open') throw new TypeError('startTls() needs an open socket');
@@ -112,7 +113,7 @@
     var tls = Object.create(Socket.prototype);
     init(tls, this._addr, 'on');
     tls._id = this._id;
-    native.socketStartTls(this._id, host, tls._onOpen('TLS with'));
+    native.socketStartTls(this._id, host, tls._onOpen('TLS with'), Boolean(options && options.checkHostname === false));
     this._state = 'upgraded';
     this._closed.resolve();
     return tls;

@@ -37,7 +37,7 @@ function freePort() {
   });
 }
 
-export async function startPostgres({ tls } = {}) {
+export async function startPostgres({ tls, tlsMin } = {}) {
   const asRoot = process.getuid && process.getuid() === 0;
   const dir = mkdtempSync(path.join(tmpdir(), 'isere-pg-'));
   chmodSync(dir, 0o777);
@@ -52,6 +52,7 @@ export async function startPostgres({ tls } = {}) {
     writeFileSync(path.join(dir, 'server.crt'), tls.cert);
     owned.push(path.join(dir, 'server.key'), path.join(dir, 'server.crt'));
     ssl = ` -c ssl=on -c ssl_cert_file=${dir}/server.crt -c ssl_key_file=${dir}/server.key`;
+    if (tlsMin) ssl += ` -c ssl_min_protocol_version=${tlsMin}`;
   }
   if (asRoot) {
     const uid = Number(execFileSync('id', ['-u', 'postgres'], { encoding: 'utf8' }));

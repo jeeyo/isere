@@ -117,6 +117,15 @@ Done, as `park(socket, key, { idleMs })` and `unpark(key)` exported from `isere:
 
 ### 8. The board
 
+Done. `isere_add_app(<target> ... CA_FILE roots.pem)` embeds PEM certificates in flash; TLS uses them unless `ISERE_CA_FILE` names a file (Linux), and without either the system bundle. Tested on the FRDM-K64F, moved onto the LAN, against a CloudNativePG PostgreSQL 18 in the home cluster (`jeeyo/home`: `k8s/manifests/isere-resources`, LAN-only at 10.0.0.203:5432) with `tests/postgres/remote.test.mjs`, 6/6. What it took:
+
+- CloudNativePG accepts only TLS 1.3, so mbedTLS now does TLS 1.3 too (through PSA crypto, its randomness from isère's CTR_DRBG): 28.9 KB of flash, 664 B of static RAM.
+- Its certificate names only in-cluster Services, so `sslmode=verify-ca` now verifies the chain without the name (an mbedTLS verify callback drops only the name mismatch, so SNI is still sent); `startTls({ checkHostname: false })` in `isere:sockets`. `require` and `verify-full` still check the name.
+- A TLS connection was never parked: `startTls()` resolving the plain socket's `closed` marked the connection closed. Fixed, with a Linux test that parks a TLS connection.
+- `pg.js` wrote and read messages with a typed array or `DataView` per field; one buffer and byte arithmetic took a statement from 45 to 28 ms on the board.
+- Measurements are in `BENCHMARK.md` (Postgres). Max fragment length: not usable, since mbedTLS' TLS 1.3 client offers only `record_size_limit`, which OpenSSL doesn't implement.
+- Not done: a hosted Postgres (needs an account); the CA bundle for one (e.g. ISRG Root X1) is the same `CA_FILE`.
+
 - Embed CA certificates: `isere_add_app(<target> ... CA_FILE roots.pem)` puts a PEM bundle in flash and TLS uses it in place of a file. Document which roots the common hosts need (e.g. ISRG Root X1, Amazon Root CA 1).
 - FRDM-K64F against a LAN Postgres (plain, then TLS), then a hosted one. Record: TLS handshake ms, SCRAM ms, a one-row query ms with a parked connection, `pg.js` resident heap, `heap_min_free` with the connection open during a load test.
 - Try mbedTLS' max fragment length to cut the 16 KB input buffer; keep it only if the target servers honour it.

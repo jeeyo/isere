@@ -791,7 +791,9 @@ NATIVE(__n_socket_start_tls)
     return jerry_throw_sz(JERRY_ERROR_TYPE, "startTls: bad arguments");
   }
   const char *error = NULL;
-  int r = isere_socket_start_tls(__vm(), __arg_u32(args, argc, 0), host, ref, &error);
+  // the 4th argument: true to skip checking that the certificate names host
+  int any_name = jerry_value_to_boolean(__arg(args, argc, 3));
+  int r = isere_socket_start_tls(__vm(), __arg_u32(args, argc, 0), host, any_name, ref, &error);
   isere_free(host);
   return r < 0 ? jerry_throw_sz(JERRY_ERROR_TYPE, error) : jerry_undefined();
 }

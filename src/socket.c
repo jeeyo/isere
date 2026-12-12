@@ -278,7 +278,8 @@ int isere_socket_read(js_vm_t *vm, uint32_t id, js_ref_t fn, const uint8_t **dat
   return n;
 }
 
-int isere_socket_start_tls(js_vm_t *vm, uint32_t id, const char *host, js_ref_t fn, const char **error)
+int isere_socket_start_tls(js_vm_t *vm, uint32_t id, const char *host, int any_name, js_ref_t fn,
+  const char **error)
 {
   socket_t *s = __find(id);
   if (s == NULL || s->vm != vm || s->conn.state != ISERE_OUTBOUND_READY) {
@@ -291,7 +292,7 @@ int isere_socket_start_tls(js_vm_t *vm, uint32_t id, const char *host, js_ref_t 
     js_vm_release(vm, fn);
     return -1;
   }
-  if (isere_outbound_start_tls(&s->conn, host) < 0) {
+  if (isere_outbound_start_tls(&s->conn, host, any_name ? ISERE_OUTBOUND_ANY_NAME : 0) < 0) {
     *error = s->conn.ssl != NULL ? "the socket already uses TLS" : "TLS setup failed";
     js_vm_release(vm, fn);
     return -1;

@@ -2,6 +2,8 @@
 // Run with ISERE_BUILD_DIR set to that example's build and ISERE_BINARY=isere_postgres.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 
 import { startServer, isRemote } from '../e2e/lib/target.mjs';
 import { request } from '../e2e/lib/http.mjs';
@@ -128,22 +130,28 @@ describe('lib/pg.js', { skip }, () => {
 });
 
 describe('lib/pg.js over TLS', { skip: skip || (!hasOpenssl() && 'needs the openssl CLI') }, () => {
-  let certs, pg, plainPg, server;
+  // tls13Pg is like CloudNativePG's: TLS 1.3 only, its certificate naming another host
+  let certs, pg, plainPg, tls13Pg, caFile, server;
   // the certificate is for localhost; sslmode=require is what a hosted Postgres gets
   const overTls = (url, mode = 'require') => url.replace('127.0.0.1', 'localhost') + '?sslmode=' + mode;
 
   before(async () => {
     certs = testCertificates();
+    const other = testCertificates({ names: ['db.internal'] });
     pg = await startPostgres({ tls: certs });
     plainPg = await startPostgres();
+    tls13Pg = await startPostgres({ tls: other, tlsMin: 'TLSv1.3' });
+    caFile = path.join(path.dirname(certs.ca), 'both.pem');
+    writeFileSync(caFile, readFileSync(certs.ca, 'utf8') + readFileSync(other.ca, 'utf8'));
     server = await startServer({
-      env: { ISERE_CONFIG: JSON.stringify({ DATABASE_URL: overTls(pg.url) }), ISERE_CA_FILE: certs.ca },
+      env: { ISERE_CONFIG: JSON.stringify({ DATABASE_URL: overTls(pg.url) }), ISERE_CA_FILE: caFile },
     });
   });
   after(async () => {
     await server.stop();
     pg.stop();
     plainPg.stop();
+    tls13Pg.stop();
   });
 
   async function query(url, text) {
@@ -173,6 +181,27 @@ describe('lib/pg.js over TLS', { skip: skip || (!hasOpenssl() && 'needs the open
     const r = await query(overTls(plainPg.url), 'select 1');
     assert.equal(r.error, 'Error');
     assert.match(r.message, /does not support TLS/);
+  });
+
+  it('speaks TLS 1.3, and verify-ca accepts a certificate for another name', async () => {
+    const r = await query(tls13Pg.url + '?sslmode=verify-ca', sslOf);
+    assert.equal(r.rows && r.rows[0].ssl, true, JSON.stringify(r));
+    assert.equal(r.rows[0].version, 'TLSv1.3');
+  });
+
+  it('parks a TLS connection for the next request', async () => {
+    const pid = 'select pg_backend_pid() as pid'
+    const a = await query(overTls(pg.url), pid);
+    const b = await query(overTls(pg.url), pid);
+    assert.equal(b.rows[0].pid, a.rows[0].pid, JSON.stringify([a, b]));
+  });
+
+  it('refuses a certificate for another name with sslmode=require or verify-full', async () => {
+    for (const mode of ['require', 'verify-full']) {
+      const r = await query(tls13Pg.url + '?sslmode=' + mode, 'select 1');
+      assert.equal(r.error, 'SocketError', JSON.stringify(r));
+      assert.match(r.message, /certificate/);
+    }
   });
 
   it('refuses a server whose certificate it cannot verify', async () => {

@@ -1,7 +1,7 @@
 # isère as a library for apps. After project():
 #
 #   isere_init()                                   builds isère's core once
-#   isere_add_app(<target> APP_DIRS <dir>... [MANIFEST <isere.json>] [BUILD_ID <id>])
+#   isere_add_app(<target> APP_DIRS <dir>... [MANIFEST <isere.json>] [CA_FILE <pem>] [BUILD_ID <id>])
 #
 # <target> is an ordinary executable afterwards. Call both in the top-level CMakeLists.txt.
 # Targets isère creates: isere_core, isere_quickjs, isere_jerry_internal, isere_mbedtls,
@@ -276,7 +276,7 @@ function(_isere_build_core)
 endfunction()
 
 function(isere_add_app tgt)
-  cmake_parse_arguments(ARG "" "BUILD_ID;MANIFEST" "APP_DIRS" ${ARGN})
+  cmake_parse_arguments(ARG "" "BUILD_ID;MANIFEST;CA_FILE" "APP_DIRS" ${ARGN})
   if(NOT TARGET isere_core)
     message(FATAL_ERROR "isere_add_app(${tgt}): call isere_init() after project() first")
   endif()
@@ -315,13 +315,23 @@ function(isere_add_app tgt)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
   endif()
 
+  # CA certificates for TLS, embedded in place of a file (ISERE_CA_FILE still wins on Linux)
+  set(ca_file "")
+  if(ARG_CA_FILE)
+    get_filename_component(ca_file "${ARG_CA_FILE}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(NOT EXISTS "${ca_file}")
+      message(FATAL_ERROR "isere_add_app(${tgt}): CA_FILE ${ca_file} does not exist")
+    endif()
+    list(APPEND app_depends "${ca_file}")
+  endif()
+
   # the app: modules, static files, the manifest and the prelude, regenerated when any of them change
   set(gen "${CMAKE_CURRENT_BINARY_DIR}/isere_gen/${tgt}")
   string(REPLACE ";" "|" app_dirs_arg "${app_dirs}")
   add_custom_command(
     OUTPUT ${gen}/app_bundle.c
     COMMAND ${CMAKE_COMMAND} "-DAPP_DIRS=${app_dirs_arg}" "-DMANIFEST=${manifest}" "-DAPP_TARGET=${tgt}"
-      -DPRELUDE=${ISERE_DIR}/src/prelude.js
+      "-DCA_FILE=${ca_file}" -DPRELUDE=${ISERE_DIR}/src/prelude.js
       -DOUTPUT=${gen}/app_bundle.c -P ${ISERE_DIR}/tools/bundle_app.cmake
     DEPENDS ${app_depends}
     COMMENT "Bundling ${tgt}'s app from ${app_dirs}"
