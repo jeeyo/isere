@@ -259,6 +259,15 @@ Dependabot opens a pull request when isère has a new version (`.github/dependab
 
 isère's `README.md` and `PORTING.md` (next to this file) have the details behind it. When isère changes what apps see (an API, a limit, a build step), this file changes with it, and so does the template, [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world).
 
+### Licences, when upgrading a dependency
+
+isère and its apps must not have to become LGPL or GPL. **Before moving a submodule in `3rdparty/` to another commit, or adding one, compare its licence file at the old and new commits** (`git -C 3rdparty/<name> diff <old> <new> -- 'LICENSE*' 'COPYING*'`), and look for files with a licence of their own among the sources isère compiles. If the terms got stricter, stop and ask the maintainer.
+
+- **dqlite** (`ISERE_WITH_RAFT`) is LGPL-3.0 **with an exception for static linking**. Firmware links it statically, and without the exception whoever distributes it would have to give users the app's object code or source for relinking, so an upgrade that drops or narrows the exception is not acceptable. Compile its files unmodified and keep isère's adaptations in `src/raft/compat`: changes to dqlite's own files must be published under the LGPL.
+- **littlefs** (`ISERE_WITH_RAFT`) is BSD-3-Clause: its notice must go with the firmware.
+- After an upgrade, update `THIRD_PARTY_NOTICES.md` and the copies in `licenses/`.
+- An app that distributes firmware built with `ISERE_WITH_RAFT` includes `THIRD_PARTY_NOTICES.md` and `licenses/` with it.
+
 ## isère's version numbers
 
 This is about isère itself (`package.json`), not apps: an app may set a `version` in `isere.json` and number it as it likes, or leave it out. isère uses [semantic versioning](https://semver.org). **With every change to isère, tell the user whether it is a patch, a feature or a breaking change, and why, and suggest the next version number.** The user decides; don't change the version, tag or publish without their answer.
