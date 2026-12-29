@@ -114,7 +114,7 @@ CI publishes the npm package when a version tag is pushed, after all its other j
 git tag v0.1.0 && git push origin v0.1.0     # v<version in package.json>, on main
 ```
 
-A published version can't be replaced, only followed by another. It needs an npm token with write access in the repository secret `NPM_TOKEN`.
+A published version can't be replaced, only followed by another. There is no token: npm accepts releases from this workflow (the package's settings on npmjs.com, **Trusted Publisher**: GitHub Actions, `jeeyo/isere`, `ci.yml`).
 
 ## `tools/hil.sh`
 
