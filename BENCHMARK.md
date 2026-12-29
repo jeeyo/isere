@@ -52,7 +52,7 @@ The same app and the commit before it (`8a45aa3`), on this board, a run apart:
 
 ### Postgres (`lib/pg.js`)
 
-[`tools/pg_bench.mjs`](tools/pg_bench.mjs) against `examples/postgres` built for this board with the database's CA embedded (`-DPOSTGRES_CA_FILE`), and a PostgreSQL 18.1 on the LAN (CloudNativePG, one instance; TLS 1.3 only, an ECDSA P-256 certificate, SCRAM-SHA-256 with 4,096 iterations). Each request is `POST /query` with one `select 1 as one`; the server's own `Server-Timing`, the median of 7.
+[`tools/pg_bench.mjs`](tools/pg_bench.mjs) against `examples/postgres` built for this board with the database's CA embedded (`-DPOSTGRES_CA_FILE`), and a PostgreSQL 18.1 on the LAN (one instance; TLS 1.3 only, an ECDSA P-256 certificate, SCRAM-SHA-256 with 4,096 iterations). Each request is `POST /query` with one `select 1 as one`; the server's own `Server-Timing`, the median of 7.
 
 | request | wall | CPU (JS) | peak C heap |
 |---|---:|---:|---:|

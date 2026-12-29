@@ -130,7 +130,7 @@ describe('lib/pg.js', { skip }, () => {
 });
 
 describe('lib/pg.js over TLS', { skip: skip || (!hasOpenssl() && 'needs the openssl CLI') }, () => {
-  // tls13Pg is like CloudNativePG's: TLS 1.3 only, its certificate naming another host
+  // tls13Pg accepts only TLS 1.3, and its certificate names another host
   let certs, pg, plainPg, tls13Pg, caFile, server;
   // the certificate is for localhost; sslmode=require is what a hosted Postgres gets
   const overTls = (url, mode = 'require') => url.replace('127.0.0.1', 'localhost') + '?sslmode=' + mode;

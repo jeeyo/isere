@@ -73,7 +73,7 @@
 #define MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED
 #define MBEDTLS_SSL_SERVER_NAME_INDICATION
 
-// TLS 1.3 too (some servers accept nothing older, CloudNativePG's Postgres by default):
+// TLS 1.3 too (some servers accept nothing older):
 // ephemeral (EC)DHE only, no PSK or early data. mbedTLS does TLS 1.3 through PSA crypto,
 // which takes its randomness from isère's CTR_DRBG (mbedtls_psa_external_get_random)
 // rather than keeping a second generator, and a few key slots are plenty for one handshake
