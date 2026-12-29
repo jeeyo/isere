@@ -5,7 +5,7 @@
 #
 # <target> is an ordinary executable afterwards. Call both in the top-level CMakeLists.txt.
 # Targets isère creates: isere_core, isere_quickjs, isere_jerry_internal, isere_mbedtls,
-# jerry-core, jerry-ext, amalgam, lwipcore, lwipallapps, otelproto.
+# jerry-core, jerry-ext, amalgam, lwipcore, lwipallapps, otelproto, isere_littlefs.
 
 include_guard(GLOBAL)
 
@@ -138,6 +138,11 @@ function(_isere_build_core)
   if(ISERE_WITH_OTEL)
     list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/src/otel.c)
   endif()
+  if(ISERE_WITH_STORAGE)
+    include(${ISERE_DIR}/cmake/storage.cmake)
+    isere_storage_sources(${TARGET_PLATFORM} storage_sources)
+    list(APPEND ISERE_CORE_SOURCES ${storage_sources})
+  endif()
 
   # the board's FreeRTOS port, heap, drivers: appended to ISERE_CORE_SOURCES
   include(${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_sources.cmake OPTIONAL)
@@ -231,6 +236,17 @@ function(_isere_build_core)
       ${OTELPROTO_DIR}/opentelemetry/proto/common/v1/common.proto
       ${OTELPROTO_DIR}/opentelemetry/proto/resource/v1/resource.proto)
     list(APPEND libs otelproto)
+  endif()
+
+  if(ISERE_WITH_STORAGE)
+    math(EXPR storage_size "${ISERE_STORAGE_KB} * 1024")
+    target_compile_definitions(isere_core PUBLIC ISERE_WITH_STORAGE ISERE_STORAGE_SIZE=${storage_size})
+    if(ISERE_STORAGE_CACHE_SIZE)
+      target_compile_definitions(isere_core PUBLIC ISERE_STORAGE_CACHE_SIZE=${ISERE_STORAGE_CACHE_SIZE})
+    endif()
+    if(TARGET isere_littlefs)
+      list(APPEND libs isere_littlefs)
+    endif()
   endif()
 
   _isere_identity(isere_sha)

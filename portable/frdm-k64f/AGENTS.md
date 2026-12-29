@@ -120,4 +120,5 @@ ISERE_URL=http://<ip>:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mj
 - **OpenSDA firmware.** A board still running the 2014 mbed interface firmware can drop off USB after a failed transfer; replug it. DAPLink `k20dx_frdmk64f_0x5000` builds don't start under that firmware's 2014 bootloader (v0201): keep the mbed interface firmware on such a board.
 - **The CPU never sleeps.** There is no idle hook or tickless idle, so FreeRTOS's idle task spins and the board draws about the same power idle as under load.
 - **HTTPS `fetch` fails:** there is no CA bundle on the board yet; plain HTTP works.
+- **Persistent storage is unproven here.** `ISERE_WITH_STORAGE` reserves the last 64 KB of flash (`ISERE_STORAGE_KB`) and builds, but `src/block_device.c` has not run on a board yet. While it writes or erases (13 ms a sector, at most 113 ms), the whole board stands still. `program` leaves the area alone; a mass erase empties it.
 - **Only 4 connections:** more are queued or answered 503, and a slow client holds one.
