@@ -114,6 +114,8 @@ CI publishes the npm package, `@jeeyo/isere`, when a version tag is pushed, afte
 git tag v0.1.0 && git push origin v0.1.0     # v<version in package.json>, on main
 ```
 
+A release candidate, such as `0.2.0-rc.1`, is published the same way, under npm's `next` tag: `npm install @jeeyo/isere@next`.
+
 A published version can't be replaced, only followed by another. There is no token: npm accepts releases from this workflow (the package's settings on npmjs.com, **Trusted Publisher**: GitHub Actions, `jeeyo/isere`, `ci.yml`).
 
 ## `tools/hil.sh`

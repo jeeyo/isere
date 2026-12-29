@@ -223,4 +223,7 @@ jobs:
           path: package
 
       - name: npm publish
-        run: npm publish "./package/jeeyo-isere-${GITHUB_REF_NAME#v}.tgz"
+        run: |
+          # a release candidate (v0.2.0-rc.1) goes to "next", which only an app that asks for it gets
+          case "$GITHUB_REF_NAME" in *-*) tag=next ;; *) tag=latest ;; esac
+          npm publish "./package/jeeyo-isere-${GITHUB_REF_NAME#v}.tgz" --tag "$tag"
