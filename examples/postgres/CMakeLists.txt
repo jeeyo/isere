@@ -8,8 +8,8 @@
 # server's (a self-hosted CA, or e.g. ISRG Root X1 for a hosted Postgres) for sslmode=verify-*.
 cmake_minimum_required(VERSION 3.19)
 
-# isère, from the isere/ submodule (or ISERE_PATH), and the board's toolchain
-include(isere/cmake/isere_import.cmake)
+# isère, from npm (or ISERE_PATH), and the board's toolchain
+include(node_modules/isere/cmake/isere_import.cmake)
 
 project(isere_postgres C CXX ASM)
 

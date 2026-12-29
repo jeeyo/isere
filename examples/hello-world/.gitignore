@@ -1,2 +1,3 @@
 build*/
 .toolchain/
+node_modules/

@@ -1,22 +1,23 @@
 # Developing an isère app
 
-How every [isère](https://github.com/jeeyo/isere) app works: HTTP endpoints written in JavaScript, embedded into firmware for a microcontroller board or into a Linux binary. isère is the runtime (FreeRTOS, a JS engine, an HTTP server). An app repository (start from [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world)) has isère in `isere/` as a git submodule, and this file at `isere/AGENTS.md`; the app's own `AGENTS.md` says what that app is and does, and leaves the rest to this file.
+How every [isère](https://github.com/jeeyo/isere) app works: HTTP endpoints written in JavaScript, embedded into firmware for a microcontroller board or into a Linux binary. isère is the runtime (FreeRTOS, a JS engine, an HTTP server). An app repository (start from [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world)) installs isère from npm, and has this file at `node_modules/isere/AGENTS.md`; the app's own `AGENTS.md` says what that app is and does, and leaves the rest to this file.
 
-Change the app, not isère: an isère change belongs in isère's own repository, after which the app updates its submodule. An app keeps nothing of isère's outside `isere/`: no copies of its build files, toolchain setup or guides, only links to them. (Working on isère itself? `README.md`, `tools/README.md` and `PORTING.md` here are for that; this file is about apps.)
+Change the app, not isère: an isère change belongs in isère's own repository, after which the app updates to a version that has it. An app keeps nothing of isère's in its repository: no copies of its build files, toolchain setup or guides, only links to them. (Working on isère itself? `README.md`, `tools/README.md` and `PORTING.md` here are for that; this file is about apps.)
 
 ## Layout
 
 ```
-CMakeLists.txt        include(isere/cmake/isere_import.cmake) → project() → isere_init() → isere_add_app(<target> APP_DIRS app)
+CMakeLists.txt        include(node_modules/isere/cmake/isere_import.cmake) → project() → isere_init() → isere_add_app(<target> APP_DIRS app)
 isere.json            the app's name, description, version and env
-jsconfig.json         types for the editor, from isere/types
+jsconfig.json         types for the editor, from isère
+package.json          the isère version; package-lock.json pins it
 app/index.js          the handler: every request that isn't a file in app/
 app/*.js              other modules index.js imports, by file name
 app/<anything else>   served as it is at its path (an index.html at its directory too), and readable with isere.asset()
 AGENTS.md             what this app is: its endpoints, files, config and tests; points here for the rest
-CLAUDE.md             @AGENTS.md and @isere/AGENTS.md, so Claude reads both
+CLAUDE.md             @AGENTS.md and @node_modules/isere/AGENTS.md, so Claude reads both
 .github/              CI, which builds with isère's build-app action, and Dependabot, which proposes isère updates
-isere/                isère (submodule); its examples/jwks is a larger example (JWT verification)
+node_modules/isere/   isère (ignored by git); its examples/jwks is a larger example (JWT verification)
 ```
 
 `isere_add_app(<target> APP_DIRS dir1 dir2 ...)` embeds every file of each directory into the firmware at build time, as C arrays in flash. Nothing is read from a file system at run time. With several directories, later ones are laid over earlier ones: a file of the same name replaces the earlier one.
@@ -107,11 +108,11 @@ Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `n
 
 ## Types in the editor
 
-`isere/types` declares everything above, `isere:sockets` and `isere:postgres`, so VS Code (or any editor with TypeScript) completes and checks the app's JavaScript, and flags what isère or JerryScript doesn't have. An app needs a `jsconfig.json` next to its `CMakeLists.txt` (not in `app/`, where every file is served):
+`isere/types`, in the package, declares everything above, `isere:sockets` and `isere:postgres`, so VS Code (or any editor with TypeScript) completes and checks the app's JavaScript, and flags what isère or JerryScript doesn't have. An app needs a `jsconfig.json` next to its `CMakeLists.txt` (not in `app/`, where every file is served):
 
 ```json
 {
-  "extends": "./isere/types/jsconfig.app.json",
+  "extends": "isere/types/jsconfig.app.json",
   "include": ["app/*.js"]
 }
 ```
@@ -217,9 +218,7 @@ isere_add_app(my_app APP_DIRS app CA_FILE roots.pem)
 ## Building and running
 
 ```sh
-# once: isère and only the submodules it needs (not --recursive: that pulls SDKs no board here needs)
-git submodule update --init isere
-git -C isere submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls 3rdparty/lwip
+npm install                                # isère, with the libraries it builds (Node 22 or later)
 
 # Linux, for development (the default board)
 cmake -B build -DJS_RUNTIME=jerryscript && cmake --build build -j
@@ -233,11 +232,12 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 ```
 
 - The Linux build runs on Linux only (in Docker on a Mac); the board build works on macOS and Linux.
+- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. The Pico 2 and `ISERE_WITH_OTEL` need one: the package leaves out what only they use.
 - The board is chosen per build directory and can't change in one. The `<target>` name is the first argument of `isere_add_app` in `CMakeLists.txt`.
 
 ### Boards
 
-Each board has its own guide, next to its port: what it needs, how to build, flash and run it, how to read its log, how to debug it (faults, resets, GDB), how to test on it, and its quirks. **Read the board's guide before building for, flashing or debugging a board.** In an app repository they are under `isere/portable/`.
+Each board has its own guide, next to its port: what it needs, how to build, flash and run it, how to read its log, how to debug it (faults, resets, GDB), how to test on it, and its quirks. **Read the board's guide before building for, flashing or debugging a board.** In an app repository they are under `node_modules/isere/portable/`.
 
 | Board | `-DISERE_BOARD=` | Engine | Status | Guide |
 |---|---|---|---|---|
@@ -251,15 +251,25 @@ A new port adds its `AGENTS.md` and a row here ([`PORTING.md`](PORTING.md) is ho
 
 - Test against a running server with plain HTTP: Node's built-in `node:test` and `fetch` need no dependencies. Start the Linux build, run the tests with the server's URL, stop it.
 - Test on both engines on Linux, then on the board: a test suite that takes the base URL from an environment variable runs unchanged against `http://<board ip>:8080`.
-- CI (`.github/workflows/build.yml`) builds and runs the app on Linux with both engines and builds the FRDM-K64F firmware. Building is isère's `isere/.github/actions/build-app` (submodules, toolchain, build, the firmware as an artifact; its inputs are in its `action.yml`), after `git submodule update --init isere`. Add your tests after it.
+- CI (`.github/workflows/build.yml`) builds and runs the app on Linux with both engines and builds the FRDM-K64F firmware. Building is isère's `node_modules/isere/.github/actions/build-app` (toolchain, build, the firmware as an artifact; its inputs are in its `action.yml`), after `npm ci`. Add your tests after it.
 
 ## Updating isère
 
-Dependabot opens a pull request when isère's `main` moves (`.github/dependabot.yml`), and the app's CI checks it. By hand:
-
-```sh
-git -C isere fetch && git -C isere checkout <commit-or-tag>
-git -C isere submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls 3rdparty/lwip
-```
+Dependabot opens a pull request when isère has a new version (`.github/dependabot.yml`), and the app's CI checks it. By hand: `npm install isere@latest`. While isère is at 0.x, a new minor version (0.1 to 0.2) may be breaking, and `^0.1.0` doesn't take it by itself.
 
 isère's `README.md` and `PORTING.md` (next to this file) have the details behind it. When isère changes what apps see (an API, a limit, a build step), this file changes with it, and so does the template, [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world).
+
+## Version numbers
+
+isère (`package.json`) and every app (`isere.json`) use [semantic versioning](https://semver.org). **With every change, tell the user whether it is a patch, a feature or a breaking change, and why, and suggest the next version number.** The user decides; don't change the version, tag or publish without their answer.
+
+| Change | Version | At 0.x |
+|---|---|---|
+| **Patch**: a fix or an internal change; whoever uses it changes nothing | 1.2.3 → 1.2.4 | 0.1.2 → 0.1.3 |
+| **Feature**: something new, and all that worked still does | 1.2.3 → 1.3.0 | 0.1.2 → 0.1.3 |
+| **Breaking**: something that worked has to be changed | 1.2.3 → 2.0.0 | 0.1.2 → 0.2.0 |
+
+- At 0.x, npm's `^` takes the last number by itself but not the middle one, so only a breaking change moves the middle one.
+- A release takes the highest kind among its changes since the last one.
+- For isère, what counts is what an app sees: the JS API and its types, module names, `isere.json`, the CMake functions and options, `build-app`'s inputs, limits, supported boards. For an app, it is its endpoints and configuration.
+- Changes to documentation, tests or CI alone need no release.

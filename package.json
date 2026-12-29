@@ -1,0 +1,10 @@
+{
+  "name": "isere",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A small serverless runtime for microcontrollers: HTTP endpoints in JavaScript, built into firmware",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/jeeyo/isere.git" },
+  "homepage": "https://github.com/jeeyo/isere#readme",
+  "keywords": ["microcontroller", "firmware", "freertos", "quickjs", "jerryscript", "http"]
+}

@@ -48,6 +48,19 @@ function(_isere_git_describe dir out)
   set(${out} "${id}" PARENT_SCOPE)
 endfunction()
 
+# isère's own identity: its commit in a git checkout, its version in the npm package, where
+# git would answer for the app's repository
+function(_isere_identity out)
+  if(NOT EXISTS "${ISERE_DIR}/.git" AND EXISTS "${ISERE_DIR}/package.json")
+    file(READ "${ISERE_DIR}/package.json" package)
+    string(JSON id GET "${package}" version)
+  else()
+    _isere_git_describe("${ISERE_DIR}" id)
+    string(REGEX REPLACE "-dirty$" "" id "${id}")
+  endif()
+  set(${out} "${id}" PARENT_SCOPE)
+endfunction()
+
 # Fixes isère carries for a third-party library until upstream has them: applies
 # patches/<name>/*.patch to its checkout at configure time. Applying is idempotent
 # (a patch already in place is skipped), so reconfiguring and fresh checkouts both work.
@@ -244,8 +257,7 @@ function(_isere_build_core)
     list(APPEND libs otelproto)
   endif()
 
-  _isere_git_describe("${ISERE_DIR}" isere_sha)
-  string(REGEX REPLACE "-dirty$" "" isere_sha "${isere_sha}")
+  _isere_identity(isere_sha)
   target_compile_definitions(isere_core ${scope}
     ISERE_RUNTIME_NAME="${JS_RUNTIME}"
     ISERE_JS_STACK_SIZE=\(${ISERE_JS_STACK_KB}*1024\)
@@ -348,8 +360,7 @@ function(isere_add_app tgt)
   elseif(ISERE_BUILD_ID)
     set(ISERE_APP_BUILD_ID "${ISERE_BUILD_ID}")
   else()
-    _isere_git_describe("${ISERE_DIR}" isere_sha)
-    string(REGEX REPLACE "-dirty$" "" isere_sha "${isere_sha}")
+    _isere_identity(isere_sha)
     get_filename_component(app_root "${CMAKE_SOURCE_DIR}" REALPATH)
     get_filename_component(isere_root "${ISERE_DIR}" REALPATH)
     if(app_root STREQUAL isere_root)

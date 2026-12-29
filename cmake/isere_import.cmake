@@ -1,20 +1,19 @@
-# Brings isère into an app project; include() it before project(). With isère as the isere/
-# submodule:
+# Brings isère into an app project; include() it before project(). With isère from npm:
 #
 #   cmake_minimum_required(VERSION 3.19)
-#   include(isere/cmake/isere_import.cmake)
+#   include(node_modules/isere/cmake/isere_import.cmake)
 #   project(my_app C CXX ASM)
 #   isere_init()
 #   isere_add_app(my_app APP_DIRS app)
 #
 # isère is found at, in order:
 #   - ISERE_PATH, as a CMake variable (-DISERE_PATH=...) or an environment variable
-#   - an isere/ or lib/isere/ folder in the app
-#   - otherwise (only for a copy of this file in an app without the submodule) it is fetched
+#   - the isère this file is part of: the npm package, or a checkout (a submodule, say)
+#   - for a copy of this file: an isere/ or lib/isere/ folder in the app, otherwise it is fetched
 #     from GitHub at ISERE_FETCH_FROM_GIT_TAG (default main), with only the submodules the
 #     chosen board needs
 #
-# Don't copy this file into an app that has the submodule: the copy goes stale.
+# Don't copy this file into an app that has isère: the copy goes stale.
 
 if(DEFINED PROJECT_NAME)
   message(FATAL_ERROR "include isere_import.cmake before project(): it chooses the board's toolchain")
@@ -26,6 +25,7 @@ endif()
 
 if(NOT ISERE_PATH)
   foreach(_isere_candidate
+      "${CMAKE_CURRENT_LIST_DIR}/.."
       "${CMAKE_CURRENT_LIST_DIR}/isere"
       "${CMAKE_SOURCE_DIR}/isere"
       "${CMAKE_SOURCE_DIR}/lib/isere")

@@ -65,6 +65,76 @@ jobs:
       - name: tools/types.sh
         run: tools/types.sh
 
+  package:
+    # isère as apps install it (tools/package.sh). Nothing is published.
+    name: npm package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the libraries that go in it
+        run: git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls 3rdparty/lwip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: tools/package.sh
+        run: tools/package.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isere-npm
+          path: build-package/*.tgz
+
+  package-app:
+    # an app that has only the package: hello-world, with the checkout of isère deleted
+    name: App from the package (${{ matrix.board }}, ${{ matrix.runtime }})
+    needs: package
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { board: linux, runtime: quickjs }
+          - { board: linux, runtime: jerryscript }
+          - { board: frdm-k64f, runtime: jerryscript }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: isere-npm
+          path: ${{ runner.temp }}
+
+      - name: Install the package in a copy of the example, and delete the rest
+        run: |
+          cp -r examples/hello-world "$RUNNER_TEMP/app"
+          rm -rf "$RUNNER_TEMP/app/node_modules"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          mv "$RUNNER_TEMP/app" app
+          cd app && npm install "$RUNNER_TEMP"/isere-*.tgz
+
+      - uses: ./app/node_modules/isere/.github/actions/build-app
+        with:
+          board: ${{ matrix.board }}
+          runtime: ${{ matrix.runtime }}
+          source: app
+
+      - name: Run it and ask
+        if: matrix.board == 'linux'
+        run: |
+          ./build/hello_world > app.log 2>&1 &
+          for i in $(seq 50); do curl -sf -o /dev/null http://127.0.0.1:8080/__version && break; sleep 0.2; done
+          curl -sf http://127.0.0.1:8080/__version | tee version.json
+          grep -q '+isere\.[0-9]*\.[0-9]*\.[0-9]*' version.json
+          test "$(curl -sf http://127.0.0.1:8080/)" = "hello from isère"
+          kill %1
+
   examples:
     # the example apps (examples/hello-world, the source of jeeyo/isere-hello-world, and
     # examples/jwks) built as an app builds itself, with build-app, then run and asked

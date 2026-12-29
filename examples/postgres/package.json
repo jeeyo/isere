@@ -1,0 +1,8 @@
+{
+  "name": "isere-postgres",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "isere": "^0.1.0"
+  }
+}
