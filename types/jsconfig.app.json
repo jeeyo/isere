@@ -1,0 +1,21 @@
+// The base of an app's jsconfig.json (AGENTS.md, "Types in the editor").
+{
+  "compilerOptions": {
+    // what both engines have: JerryScript stops here, QuickJS has more. No "dom" and no
+    // @types: isère has its own subset of those globals.
+    "lib": ["es2020", "es2021.string", "es2021.promise", "es2022.array", "es2022.object", "es2022.string"],
+    "types": [],
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    // plain JavaScript passes without annotations; an app can turn "strict" or
+    // "strictNullChecks" (headers.get() may be null) on in its own jsconfig.json
+    "strict": false,
+    "strictBindCallApply": true
+  },
+  "files": ["./index.d.ts"]
+}

@@ -5,6 +5,7 @@ A starting point for your own [isère](https://github.com/jeeyo/isere) app: HTTP
 ```
 CMakeLists.txt        your project: includes isère, builds the app into firmware
 isere.json            the app's name, description, version and env
+jsconfig.json         types for the editor, from isere/types
 app/index.js          the handler: every request that isn't a file in app/
 AGENTS.md             for coding agents: what this app is (isère itself is in isere/AGENTS.md)
 .github/              CI, and Dependabot, which proposes isère updates as pull requests

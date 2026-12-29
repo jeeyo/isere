@@ -1,4 +1,5 @@
 // Every request that isn't a file in this directory comes here. env is "env" in ../isere.json.
+/** @type {ExportedHandler<typeof import('../isere.json').env>} */
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)

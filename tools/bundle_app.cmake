@@ -16,8 +16,8 @@
 #                        app/docs/index.html at /docs/)
 # Names starting with "." are left out (.gitignore, .DS_Store, .claude/), except .well-known/.
 #
-# isère's own libraries (LIB_DIR/<name>.js) are modules imported by their bare name, embedded
-# only when a module of the app imports them: import postgres from 'postgres'.
+# isère's own libraries (LIB_DIR/<name>.js) are modules imported as 'isere:<name>', embedded
+# only when a module of the app imports them: import postgres from 'isere:postgres'.
 #
 # With several directories, later ones are laid over earlier ones: a file of the same name
 # replaces the earlier one. That lets a test app add endpoints to an example by replacing
@@ -165,7 +165,10 @@ if(LIB_DIR)
     foreach(path IN LISTS app_paths)
       file(READ "${path}" source)
       if(source MATCHES "(from|import)[ \t\r\n]*['\"]${lib_name}['\"]")
-        list(APPEND module_names "${lib_name}")
+        message(FATAL_ERROR "${path}: isère's ${lib_name} is imported as 'isere:${lib_name}'")
+      endif()
+      if(source MATCHES "(from|import)[ \t\r\n]*['\"]isere:${lib_name}['\"]")
+        list(APPEND module_names "isere:${lib_name}")
         list(APPEND module_paths "${lib}")
         break()
       endif()

@@ -1,4 +1,4 @@
-import postgres from 'postgres'
+import postgres from 'isere:postgres'
 import { api } from './api.js'
 
 // JSON can't carry bytes or dates: { "$bytes": "<hex>" } and { "$date": "<iso>" } stand for them
@@ -47,6 +47,7 @@ async function query(request, env) {
     }
     if (body.fail) throw new Error('deliberate failure')
   }
+  /** @type {string | ReturnType<typeof failure>} */
   let outcome = 'ok'
   try {
     if (body.transaction) await sql.begin(each)
@@ -58,6 +59,7 @@ async function query(request, env) {
   return Response.json({ outcome, results: out })
 }
 
+/** @type {ExportedHandler<typeof import('../isere.json').env>} */
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)

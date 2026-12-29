@@ -1,0 +1,5 @@
+{
+  "extends": "../../types/jsconfig.app.json",
+  "compilerOptions": { "strict": true },
+  "include": ["*.ts"]
+}

@@ -9,6 +9,7 @@ Change the app, not isère: an isère change belongs in isère's own repository,
 ```
 CMakeLists.txt        include(isere/cmake/isere_import.cmake) → project() → isere_init() → isere_add_app(<target> APP_DIRS app)
 isere.json            the app's name, description, version and env
+jsconfig.json         types for the editor, from isere/types
 app/index.js          the handler: every request that isn't a file in app/
 app/*.js              other modules index.js imports, by file name
 app/<anything else>   served as it is at its path (an index.html at its directory too), and readable with isere.asset()
@@ -104,12 +105,35 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 
 Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `net`, `window`, `document`, `localStorage`), outgoing WebSockets, `ReadableStream` bodies, `FormData`, `Blob`, `caches`, KV or any storage. Data an app needs must be in its source, config or assets, or be fetched.
 
+## Types in the editor
+
+`isere/types` declares everything above, `isere:sockets` and `isere:postgres`, so VS Code (or any editor with TypeScript) completes and checks the app's JavaScript, and flags what isère or JerryScript doesn't have. An app needs a `jsconfig.json` next to its `CMakeLists.txt` (not in `app/`, where every file is served):
+
+```json
+{
+  "extends": "./isere/types/jsconfig.app.json",
+  "include": ["app/*.js"]
+}
+```
+
+- Give the handler its types, `env`'s from `isere.json`:
+
+  ```js
+  /** @type {ExportedHandler<typeof import('../isere.json').env>} */
+  export default {
+    async fetch(request, env, ctx) { ... },
+  }
+  ```
+- Code without annotations passes. For stricter checks add `"compilerOptions": { "strictNullChecks": true }`, which makes you handle `null` (from `headers.get()`, `isere.asset()`, `unpark()`), or `"strict": true`.
+- On the command line: `npx -p typescript tsc -p jsconfig.json` (5.7 or later).
+- It is for the editor only: apps are JavaScript, the build doesn't read types, and syntax JerryScript can't parse (`?.`, `??`) isn't flagged.
+
 ## Postgres
 
 isère has a Postgres client with the API of [postgres.js](https://github.com/porsager/postgres) (the npm package `postgres`, v3). Importing it is all it takes: the build embeds `lib/postgres.js` in apps that do ([`examples/postgres`](examples/postgres)).
 
 ```js
-import postgres from 'postgres'
+import postgres from 'isere:postgres'
 
 const sql = postgres(env.DATABASE_URL)                     // postgres://user:password@host:port/db
 const rows = await sql`select id, name from users where id = ${id}`
@@ -179,7 +203,7 @@ t.text(offset, length)               // the slice decoded as UTF-8
 
 ## CA certificates
 
-HTTPS `fetch`, `connect()` with TLS and `postgres` verify the server's certificate against a CA bundle. A board has no file system, so the app embeds the bundle in flash:
+HTTPS `fetch`, `connect()` with TLS and `isere:postgres` verify the server's certificate against a CA bundle. A board has no file system, so the app embeds the bundle in flash:
 
 ```cmake
 isere_add_app(my_app APP_DIRS app CA_FILE roots.pem)

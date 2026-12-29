@@ -51,6 +51,20 @@ jobs:
           report_paths: 'hil-results/*/tests.xml'
           check_name: Tests (${{ matrix.runtime }})
 
+  types:
+    # types/: its tests, and the example apps checked with it
+    name: Types
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: tools/types.sh
+        run: tools/types.sh
+
   examples:
     # the example apps (examples/hello-world, the source of jeeyo/isere-hello-world, and
     # examples/jwks) built as an app builds itself, with build-app, then run and asked

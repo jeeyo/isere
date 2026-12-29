@@ -3,14 +3,14 @@
 An isère app that talks to Postgres with isère's client, which has the API of [postgres.js](https://github.com/porsager/postgres): the wire protocol in JS ([`lib/postgres.js`](../../lib/postgres.js)), SCRAM-SHA-256 logins, TLS, and values that always travel as parameters.
 
 ```js
-import postgres from 'postgres'
+import postgres from 'isere:postgres'
 
 const sql = postgres(env.DATABASE_URL)
 const users = await sql`select id, name from users where id = ${id}`
 await sql.end()
 ```
 
-Importing `'postgres'` is what puts the client in the firmware; `CMakeLists.txt` needs nothing for it.
+Importing `'isere:postgres'` is what puts the client in the firmware; `CMakeLists.txt` needs nothing for it.
 
 ```sh
 cmake -B build && cmake --build build -j
