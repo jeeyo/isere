@@ -33,6 +33,7 @@ cmake --build build -j
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
 | `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F) | empty |
+| `ISERE_WITH_RAFT` | compiles in dqlite's Raft core, and littlefs to store its state (in development; nothing uses them yet). Needs the submodules `3rdparty/dqlite` and `3rdparty/littlefs` | `OFF` |
 | `ISERE_WITH_OTEL` | OpenTelemetry exporter (Linux only; formerly `WITH_OTEL`) | `OFF` |
 | `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | its collector (formerly `OTEL_HOST`, `OTEL_PORT`) | `127.0.0.1`, `4318` |
 | `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
@@ -101,6 +102,7 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 |---|---|
 | [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit, cache miss and a mix, plus what metrics cost. It writes `BENCHMARK.md` tables. |
 | [`startup.mjs`](startup.mjs) | Boot time and per-request phase timings for each engine and mode (criterion 10). |
+| [`raft.sh`](raft.sh) | The upstream tests of what `ISERE_WITH_RAFT` builds in: dqlite's Raft core on its simulated cluster (with ASan/UBSan), and littlefs losing power at every write, with the FRDM-K64F's flash geometry. About ten seconds, on Linux or macOS; needs Python's `toml` package (`python3-toml`) or Python 3.15+, and `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. |
 | [`package.sh`](package.sh) | Builds the npm package that apps install, into `build-package/`. CI publishes it: [Releasing to npm](#releasing-to-npm). |
 | [`types.sh`](types.sh) | Checks the type declarations in `types/` with TypeScript: `tests/types`, and the example apps with their `jsconfig.json`. Needs only Node. |
 | [`fuzz.sh`](fuzz.sh) | libFuzzer with ASan/UBSan on the HTTP, WebSocket and Postgres protocol parsers. |
@@ -142,7 +144,7 @@ LAN ──Ethernet── FRDM-K64F RJ45 (DHCP; the board also needs a route to a
 brew install cmake node wrk open-ocd
 ```
 
-The ARM toolchain is found on `PATH`, in `ARM_TOOLCHAIN_PATH`, or unpacked from Arm's release into the repository's ignored `.toolchain/` folder. Submodules: `3rdparty/FreeRTOS`, `3rdparty/jerryscript`, `3rdparty/lwip` (2.2.1) and `3rdparty/mbedtls`. NXP's SDK files the port needs are vendored in `portable/frdm-k64f/sdk/`.
+The ARM toolchain is found on `PATH`, in `ARM_TOOLCHAIN_PATH`, or unpacked from Arm's release into the repository's ignored `.toolchain/` folder. Submodules: `3rdparty/FreeRTOS`, `3rdparty/jerryscript`, `3rdparty/lwip` (2.2.1) and `3rdparty/mbedtls`; with `ISERE_WITH_RAFT`, also `3rdparty/dqlite` and `3rdparty/littlefs`. NXP's SDK files the port needs are vendored in `portable/frdm-k64f/sdk/`.
 
 On macOS, a serial port's settings reset when its last handle closes, so `hil.sh` configures the port and reads it on one handle. A board whose OpenSDA still runs the 2014 mbed interface firmware can drop off USB after a failed transfer; a replug brings it back. (DAPLink's `k20dx_frdmk64f_0x5000` builds don't start under that firmware's 2014 mbed bootloader, v0201: it takes the file, then nothing enumerates. Keep the mbed interface firmware on such a board.)
 

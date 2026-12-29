@@ -53,6 +53,45 @@ jobs:
           report_paths: 'hil-results/*/tests.xml'
           check_name: Tests (${{ matrix.runtime }})
 
+  raft:
+    # what ISERE_WITH_RAFT builds in: the upstream tests of dqlite's Raft core and of
+    # littlefs (tools/raft.sh), then isère with both compiled in
+    name: Raft and littlefs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the submodules
+        run: git submodule update --init 3rdparty/dqlite 3rdparty/littlefs
+
+      - name: Install littlefs's test dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-toml
+
+      - name: tools/raft.sh
+        run: tools/raft.sh
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raft-logs
+          path: build-raft/logs/
+
+      - name: Build for Linux with ISERE_WITH_RAFT
+        uses: ./.github/actions/build-app
+        with:
+          raft: "true"
+
+      - name: Build for the FRDM-K64F with ISERE_WITH_RAFT
+        uses: ./.github/actions/build-app
+        with:
+          board: frdm-k64f
+          runtime: jerryscript
+          build-dir: build-k64f
+          raft: "true"
+
   types:
     # types/: its tests, and the example apps checked with it
     name: Types
@@ -199,7 +238,7 @@ jobs:
     # (the package's settings on npmjs.com, Trusted Publisher: jeeyo/isere, ci.yml).
     name: Publish to npm
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, types, package, package-app, examples, firmware-build]
+    needs: [linux, raft, types, package, package-app, examples, firmware-build]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

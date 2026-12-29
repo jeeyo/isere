@@ -1,0 +1,47 @@
+# dqlite's own tests for the Raft core isère uses, built from the submodule without libuv
+# or SQLite: every core test of its Makefile.am except test_compress.c and
+# test_encoding_limits.c, which test files isère leaves out. Run by tools/raft.sh.
+cmake_minimum_required(VERSION 3.19)
+project(isere_raft_tests C)
+
+get_filename_component(ISERE_DIR "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+include("${ISERE_DIR}/cmake/raft.cmake")
+
+set(D "${ISERE_DQLITE_DIR}")
+
+# not isere_raft: the tests need assertions on, and dqlite's simulated cluster (fixture.c)
+add_library(raft_test_support STATIC
+  ${ISERE_RAFT_SOURCES}
+  ${D}/src/raft/fixture.c
+  ${D}/src/tracing.c
+  ${D}/test/lib/munit.c
+  ${D}/test/raft/lib/cluster.c
+  ${D}/test/raft/lib/fault.c
+  ${D}/test/raft/lib/fsm.c
+  ${D}/test/raft/lib/heap.c)
+target_include_directories(raft_test_support PUBLIC ${ISERE_RAFT_INCLUDE_DIRS})
+target_compile_definitions(raft_test_support PUBLIC _GNU_SOURCE)
+# vla-bound: munit declares a zero-length array for tests without parameters
+target_compile_options(raft_test_support PUBLIC -std=gnu11 -g -O1 -w -UNDEBUG
+  -fsanitize=address,undefined -fno-sanitize=vla-bound -fno-sanitize-recover=undefined)
+target_link_options(raft_test_support PUBLIC -fsanitize=address,undefined)
+# the simulator counts messages by type in arrays one short (N_MESSAGE_TYPES is 6, and
+# RAFT_IO_TIMEOUT_NOW is type 6), so the count spills into the next field of its struct
+set_source_files_properties(${D}/src/raft/fixture.c PROPERTIES COMPILE_OPTIONS "-fno-sanitize=bounds")
+if(APPLE)
+  target_sources(raft_test_support PRIVATE macos.c)
+  target_compile_options(raft_test_support PUBLIC -include ${CMAKE_CURRENT_LIST_DIR}/macos.h)
+endif()
+
+function(raft_test name dir)
+  list(TRANSFORM ARGN PREPEND "${D}/test/raft/${dir}/test_" OUTPUT_VARIABLE sources)
+  list(TRANSFORM sources APPEND ".c")
+  add_executable(${name} "${D}/test/raft/${dir}/main_core.c" ${sources})
+  target_link_libraries(${name} PRIVATE raft_test_support)
+endfunction()
+
+raft_test(raft-unit unit byte configuration err flags log queue)
+raft_test(raft-integration integration apply assign barrier bootstrap digest election
+  fixture heap init membership recover replication snapshot start strerror tick transfer
+  voter_contacts)
+raft_test(raft-fuzzy fuzzy election liveness membership replication)
