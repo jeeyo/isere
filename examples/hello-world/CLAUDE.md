@@ -1,2 +1,2 @@
 @AGENTS.md
-@node_modules/isere/AGENTS.md
+@node_modules/@jeeyo/isere/AGENTS.md

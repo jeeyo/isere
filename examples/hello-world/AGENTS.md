@@ -1,6 +1,6 @@
 # hello-world
 
-This repository is an [isère](https://github.com/jeeyo/isere) app. **Run `npm install`, then read `node_modules/isere/AGENTS.md` first**: it is how every isère app works (layout, `isere.json`, handlers, the JavaScript available, memory on a board, building, testing, updating isère), and it comes with the isère version this app has installed. This file covers only what is particular to this app; replace it with your own app's when you start from the template.
+This repository is an [isère](https://github.com/jeeyo/isere) app. **Run `npm install`, then read `node_modules/@jeeyo/isere/AGENTS.md` first**: it is how every isère app works (layout, `isere.json`, handlers, the JavaScript available, memory on a board, building, testing, updating isère), and it comes with the isère version this app has installed. This file covers only what is particular to this app; replace it with your own app's when you start from the template.
 
 ## What it is
 
@@ -31,4 +31,4 @@ cmake -B build -DJS_RUNTIME=jerryscript && cmake --build build -j
 curl http://127.0.0.1:8080/        # hello from isère
 ```
 
-When you make this template your own app: rename the target in `CMakeLists.txt` and the name in `isere.json`, describe the app here (what it is, its endpoints, its files, its config, how to test it), and leave everything that is true of every isère app to `node_modules/isere/AGENTS.md`.
+When you make this template your own app: rename the target in `CMakeLists.txt` and the name in `isere.json`, describe the app here (what it is, its endpoints, its files, its config, how to test it), and leave everything that is true of every isère app to `node_modules/@jeeyo/isere/AGENTS.md`.

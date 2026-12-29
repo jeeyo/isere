@@ -6,7 +6,7 @@
 cmake_minimum_required(VERSION 3.19)
 
 # isère, from npm (or ISERE_PATH), and the board's toolchain
-include(node_modules/isere/cmake/isere_import.cmake)
+include(node_modules/@jeeyo/isere/cmake/isere_import.cmake)
 
 project(hello_world C CXX ASM)
 

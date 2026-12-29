@@ -1,7 +1,7 @@
 # Brings isère into an app project; include() it before project(). With isère from npm:
 #
 #   cmake_minimum_required(VERSION 3.19)
-#   include(node_modules/isere/cmake/isere_import.cmake)
+#   include(node_modules/@jeeyo/isere/cmake/isere_import.cmake)
 #   project(my_app C CXX ASM)
 #   isere_init()
 #   isere_add_app(my_app APP_DIRS app)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Builds isère's npm package, which is how an app gets isère: build-package/isere-<version>.tgz,
+# Builds isère's npm package, which is how an app gets isère: build-package/jeeyo-isere-<version>.tgz,
 # with the version in package.json. CI publishes it when a version tag is pushed.
 #
 # The package is staged in build-package/isere: isère's tracked files that an app builds with,

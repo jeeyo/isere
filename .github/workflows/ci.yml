@@ -117,9 +117,9 @@ jobs:
           rm -rf "$RUNNER_TEMP/app/node_modules"
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           mv "$RUNNER_TEMP/app" app
-          cd app && npm install "$RUNNER_TEMP"/isere-*.tgz
+          cd app && npm install "$RUNNER_TEMP"/jeeyo-isere-*.tgz
 
-      - uses: ./app/node_modules/isere/.github/actions/build-app
+      - uses: ./app/node_modules/@jeeyo/isere/.github/actions/build-app
         with:
           board: ${{ matrix.board }}
           runtime: ${{ matrix.runtime }}
@@ -223,4 +223,4 @@ jobs:
           path: package
 
       - name: npm publish
-        run: npm publish "./package/isere-${GITHUB_REF_NAME#v}.tgz" --access public
+        run: npm publish "./package/jeeyo-isere-${GITHUB_REF_NAME#v}.tgz"

@@ -108,7 +108,7 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 
 ## Releasing to npm
 
-CI publishes the npm package when a version tag is pushed, after all its other jobs have passed on that commit. Set the new version in `package.json`, merge that to `main`, then:
+CI publishes the npm package, `@jeeyo/isere`, when a version tag is pushed, after all its other jobs have passed on that commit. Set the new version in `package.json`, merge that to `main`, then:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0     # v<version in package.json>, on main

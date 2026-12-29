@@ -1,13 +1,13 @@
 # Developing an isère app
 
-How every [isère](https://github.com/jeeyo/isere) app works: HTTP endpoints written in JavaScript, embedded into firmware for a microcontroller board or into a Linux binary. isère is the runtime (FreeRTOS, a JS engine, an HTTP server). An app repository (start from [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world)) installs isère from npm, and has this file at `node_modules/isere/AGENTS.md`; the app's own `AGENTS.md` says what that app is and does, and leaves the rest to this file.
+How every [isère](https://github.com/jeeyo/isere) app works: HTTP endpoints written in JavaScript, embedded into firmware for a microcontroller board or into a Linux binary. isère is the runtime (FreeRTOS, a JS engine, an HTTP server). An app repository (start from [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world)) installs isère from npm, and has this file at `node_modules/@jeeyo/isere/AGENTS.md`; the app's own `AGENTS.md` says what that app is and does, and leaves the rest to this file.
 
 Change the app, not isère: an isère change belongs in isère's own repository, after which the app updates to a version that has it. An app keeps nothing of isère's in its repository: no copies of its build files, toolchain setup or guides, only links to them. (Working on isère itself? `README.md`, `tools/README.md` and `PORTING.md` here are for that; this file is about apps.)
 
 ## Layout
 
 ```
-CMakeLists.txt        include(node_modules/isere/cmake/isere_import.cmake) → project() → isere_init() → isere_add_app(<target> APP_DIRS app)
+CMakeLists.txt        include(node_modules/@jeeyo/isere/cmake/isere_import.cmake) → project() → isere_init() → isere_add_app(<target> APP_DIRS app)
 isere.json            the app's name, description, version and env
 jsconfig.json         types for the editor, from isère
 package.json          the isère version; package-lock.json pins it
@@ -15,9 +15,9 @@ app/index.js          the handler: every request that isn't a file in app/
 app/*.js              other modules index.js imports, by file name
 app/<anything else>   served as it is at its path (an index.html at its directory too), and readable with isere.asset()
 AGENTS.md             what this app is: its endpoints, files, config and tests; points here for the rest
-CLAUDE.md             @AGENTS.md and @node_modules/isere/AGENTS.md, so Claude reads both
+CLAUDE.md             @AGENTS.md and @node_modules/@jeeyo/isere/AGENTS.md, so Claude reads both
 .github/              CI, which builds with isère's build-app action, and Dependabot, which proposes isère updates
-node_modules/isere/   isère (ignored by git); its examples/jwks is a larger example (JWT verification)
+node_modules/@jeeyo/isere/   isère (ignored by git); its examples/jwks is a larger example (JWT verification)
 ```
 
 `isere_add_app(<target> APP_DIRS dir1 dir2 ...)` embeds every file of each directory into the firmware at build time, as C arrays in flash. Nothing is read from a file system at run time. With several directories, later ones are laid over earlier ones: a file of the same name replaces the earlier one.
@@ -108,11 +108,11 @@ Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `n
 
 ## Types in the editor
 
-`isere/types`, in the package, declares everything above, `isere:sockets` and `isere:postgres`, so VS Code (or any editor with TypeScript) completes and checks the app's JavaScript, and flags what isère or JerryScript doesn't have. An app needs a `jsconfig.json` next to its `CMakeLists.txt` (not in `app/`, where every file is served):
+`@jeeyo/isere/types`, in the package, declares everything above, `isere:sockets` and `isere:postgres`, so VS Code (or any editor with TypeScript) completes and checks the app's JavaScript, and flags what isère or JerryScript doesn't have. An app needs a `jsconfig.json` next to its `CMakeLists.txt` (not in `app/`, where every file is served):
 
 ```json
 {
-  "extends": "isere/types/jsconfig.app.json",
+  "extends": "@jeeyo/isere/types/jsconfig.app.json",
   "include": ["app/*.js"]
 }
 ```
@@ -237,7 +237,7 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 
 ### Boards
 
-Each board has its own guide, next to its port: what it needs, how to build, flash and run it, how to read its log, how to debug it (faults, resets, GDB), how to test on it, and its quirks. **Read the board's guide before building for, flashing or debugging a board.** In an app repository they are under `node_modules/isere/portable/`.
+Each board has its own guide, next to its port: what it needs, how to build, flash and run it, how to read its log, how to debug it (faults, resets, GDB), how to test on it, and its quirks. **Read the board's guide before building for, flashing or debugging a board.** In an app repository they are under `node_modules/@jeeyo/isere/portable/`.
 
 | Board | `-DISERE_BOARD=` | Engine | Status | Guide |
 |---|---|---|---|---|
@@ -251,11 +251,11 @@ A new port adds its `AGENTS.md` and a row here ([`PORTING.md`](PORTING.md) is ho
 
 - Test against a running server with plain HTTP: Node's built-in `node:test` and `fetch` need no dependencies. Start the Linux build, run the tests with the server's URL, stop it.
 - Test on both engines on Linux, then on the board: a test suite that takes the base URL from an environment variable runs unchanged against `http://<board ip>:8080`.
-- CI (`.github/workflows/build.yml`) builds and runs the app on Linux with both engines and builds the FRDM-K64F firmware. Building is isère's `node_modules/isere/.github/actions/build-app` (toolchain, build, the firmware as an artifact; its inputs are in its `action.yml`), after `npm ci`. Add your tests after it.
+- CI (`.github/workflows/build.yml`) builds and runs the app on Linux with both engines and builds the FRDM-K64F firmware. Building is isère's `node_modules/@jeeyo/isere/.github/actions/build-app` (toolchain, build, the firmware as an artifact; its inputs are in its `action.yml`), after `npm ci`. Add your tests after it.
 
 ## Updating isère
 
-Dependabot opens a pull request when isère has a new version (`.github/dependabot.yml`), and the app's CI checks it. By hand: `npm install isere@latest`. While isère is at 0.x, a new minor version (0.1 to 0.2) may be breaking, and `^0.1.0` doesn't take it by itself.
+Dependabot opens a pull request when isère has a new version (`.github/dependabot.yml`), and the app's CI checks it. By hand: `npm install @jeeyo/isere@latest`. While isère is at 0.x, a new minor version (0.1 to 0.2) may be breaking, and `^0.1.0` doesn't take it by itself.
 
 isère's `README.md` and `PORTING.md` (next to this file) have the details behind it. When isère changes what apps see (an API, a limit, a build step), this file changes with it, and so does the template, [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world).
 

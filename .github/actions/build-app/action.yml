@@ -5,7 +5,7 @@
 #   - uses: actions/checkout@v4
 #   - uses: actions/setup-node@v4
 #   - run: npm ci
-#   - uses: ./node_modules/isere/.github/actions/build-app
+#   - uses: ./node_modules/@jeeyo/isere/.github/actions/build-app
 #     with: { board: frdm-k64f, runtime: jerryscript }
 #
 # isère's own CI builds its firmware and the examples with it too.
