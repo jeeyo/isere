@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Builds isère's npm package, which is how an app gets isère: build-package/isere-<version>.tgz,
-# with the version in package.json. It publishes nothing.
+# with the version in package.json. CI publishes it when a version tag is pushed.
 #
 # The package is staged in build-package/isere: isère's tracked files that an app builds with,
 # and from each library in 3rdparty/ only the parts compiled, at the commits isère pins, with

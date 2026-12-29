@@ -66,7 +66,7 @@ jobs:
         run: tools/types.sh
 
   package:
-    # isère as apps install it (tools/package.sh). Nothing is published.
+    # isère as apps install it (tools/package.sh); the publish job sends it to npm
     name: npm package
     runs-on: ubuntu-24.04
     steps:
@@ -190,3 +190,39 @@ jobs:
           board: frdm-k64f
           runtime: ${{ matrix.runtime }}
           source: ${{ matrix.project == 'isere' && '.' || format('examples/{0}', matrix.project) }}
+
+  publish:
+    # a release: pushing the tag v<version in package.json>, on main, publishes to npm the
+    # package that the jobs above built and tested. Needs the repository secret NPM_TOKEN.
+    name: Publish to npm
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, types, package, package-app, examples, firmware-build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write   # for --provenance: npm shows the commit and run it was built from
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The tag is package.json's version, on main
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "::error::tag $GITHUB_REF_NAME, but package.json has $version"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: isere-npm
+          path: package
+
+      - name: npm publish
+        run: npm publish "./package/isere-${GITHUB_REF_NAME#v}.tgz" --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
