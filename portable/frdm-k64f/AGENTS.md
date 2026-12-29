@@ -21,7 +21,7 @@ LAN ──Ethernet── the RJ45 (DHCP, and a route to an NTP server)
 
 - `cmake`, `node` (22+), `openocd` (stock builds have `target/kx.cfg`; on macOS `brew install cmake node open-ocd`).
 - `arm-none-eabi-gcc`: on `PATH`, in `ARM_TOOLCHAIN_PATH`, or Arm's release unpacked into the repository's ignored `.toolchain/`.
-- Submodules: `3rdparty/FreeRTOS 3rdparty/jerryscript 3rdparty/lwip 3rdparty/mbedtls` (an app: the same under `isere/`). NXP's SDK files the port needs are vendored in `sdk/`.
+- Submodules: `3rdparty/FreeRTOS 3rdparty/jerryscript 3rdparty/lwip 3rdparty/mbedtls` (an app: in the npm package). NXP's SDK files the port needs are vendored in `sdk/`.
 
 ## Build
 

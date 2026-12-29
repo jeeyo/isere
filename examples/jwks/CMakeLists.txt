@@ -6,8 +6,8 @@
 #   cmake --build build-k64f
 cmake_minimum_required(VERSION 3.19)
 
-# isère, from the isere/ submodule (or ISERE_PATH), and the board's toolchain
-include(isere/cmake/isere_import.cmake)
+# isère, from npm (or ISERE_PATH), and the board's toolchain
+include(node_modules/@jeeyo/isere/cmake/isere_import.cmake)
 
 project(isere_jwks C CXX ASM)
 

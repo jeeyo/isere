@@ -1,10 +1,11 @@
 # Builds an isère app in GitHub Actions: the submodules the board needs, its toolchain, the
-# build, and for a board the firmware as an artifact. An app runs it from its isere/ submodule,
-# so it always matches the isère the app is pinned to:
+# build, and for a board the firmware as an artifact. An app runs it from the isère it
+# installed, so it always matches that version:
 #
 #   - uses: actions/checkout@v4
-#   - run: git submodule update --init isere
-#   - uses: ./isere/.github/actions/build-app
+#   - uses: actions/setup-node@v4
+#   - run: npm ci
+#   - uses: ./node_modules/@jeeyo/isere/.github/actions/build-app
 #     with: { board: frdm-k64f, runtime: jerryscript }
 #
 # isère's own CI builds its firmware and the examples with it too.
@@ -39,6 +40,8 @@ runs:
           *) echo "::error::build-app doesn't know the board '$BOARD'"; exit 1 ;;
         esac
         isere="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
+        # the npm package has the libraries in it, and git there would act on the app's repository
+        [ -e "$isere/.git" ] || exit 0
         git -C "$isere" submodule update --init $modules
 
     - name: Install Arm GNU Toolchain 14.2.Rel1 (checksum-pinned)

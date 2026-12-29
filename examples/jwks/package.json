@@ -1,0 +1,8 @@
+{
+  "name": "isere-jwks",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@jeeyo/isere": "^0.1.0-rc.1"
+  }
+}

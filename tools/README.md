@@ -101,9 +101,22 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 |---|---|
 | [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit, cache miss and a mix, plus what metrics cost. It writes `BENCHMARK.md` tables. |
 | [`startup.mjs`](startup.mjs) | Boot time and per-request phase timings for each engine and mode (criterion 10). |
+| [`package.sh`](package.sh) | Builds the npm package that apps install, into `build-package/`. CI publishes it: [Releasing to npm](#releasing-to-npm). |
 | [`types.sh`](types.sh) | Checks the type declarations in `types/` with TypeScript: `tests/types`, and the example apps with their `jsconfig.json`. Needs only Node. |
 | [`fuzz.sh`](fuzz.sh) | libFuzzer with ASan/UBSan on the HTTP, WebSocket and Postgres protocol parsers. |
 | [`freertos_measure.sh`](freertos_measure.sh) | The FreeRTOS tick and preemption measurements in `PORTING.md (FreeRTOS configuration)`. |
+
+## Releasing to npm
+
+CI publishes the npm package, `@jeeyo/isere`, when a version tag is pushed, after all its other jobs have passed on that commit. Set the new version in `package.json`, merge that to `main`, then:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0     # v<version in package.json>, on main
+```
+
+A release candidate, such as `0.2.0-rc.1`, is published the same way, under npm's `next` tag: `npm install @jeeyo/isere@next`.
+
+A published version can't be replaced, only followed by another. There is no token: npm accepts releases from this workflow (the package's settings on npmjs.com, **Trusted Publisher**: GitHub Actions, `jeeyo/isere`, `ci.yml`).
 
 ## `tools/hil.sh`
 

@@ -1,5 +1,5 @@
 # CI for an isère app (from the isere-hello-world template): the app on Linux, run and asked
-# for its greeting, and its FRDM-K64F firmware. How to build is isère's: build-app, in isere/.
+# for its greeting, and its FRDM-K64F firmware. How to build is isère's: build-app, in the npm package.
 name: Build
 
 on:
@@ -16,8 +16,11 @@ jobs:
         runtime: [quickjs, jerryscript]
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init isere
-      - uses: ./isere/.github/actions/build-app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: ./node_modules/@jeeyo/isere/.github/actions/build-app
         with:
           runtime: ${{ matrix.runtime }}
 
@@ -35,8 +38,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: git submodule update --init isere
-      - uses: ./isere/.github/actions/build-app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: ./node_modules/@jeeyo/isere/.github/actions/build-app
         with:
           board: frdm-k64f
           runtime: jerryscript

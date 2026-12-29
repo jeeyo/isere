@@ -65,6 +65,76 @@ jobs:
       - name: tools/types.sh
         run: tools/types.sh
 
+  package:
+    # isère as apps install it (tools/package.sh); the publish job sends it to npm
+    name: npm package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the libraries that go in it
+        run: git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls 3rdparty/lwip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: tools/package.sh
+        run: tools/package.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isere-npm
+          path: build-package/*.tgz
+
+  package-app:
+    # an app that has only the package: hello-world, with the checkout of isère deleted
+    name: App from the package (${{ matrix.board }}, ${{ matrix.runtime }})
+    needs: package
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { board: linux, runtime: quickjs }
+          - { board: linux, runtime: jerryscript }
+          - { board: frdm-k64f, runtime: jerryscript }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: isere-npm
+          path: ${{ runner.temp }}
+
+      - name: Install the package in a copy of the example, and delete the rest
+        run: |
+          cp -r examples/hello-world "$RUNNER_TEMP/app"
+          rm -rf "$RUNNER_TEMP/app/node_modules"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          mv "$RUNNER_TEMP/app" app
+          cd app && npm install "$RUNNER_TEMP"/jeeyo-isere-*.tgz
+
+      - uses: ./app/node_modules/@jeeyo/isere/.github/actions/build-app
+        with:
+          board: ${{ matrix.board }}
+          runtime: ${{ matrix.runtime }}
+          source: app
+
+      - name: Run it and ask
+        if: matrix.board == 'linux'
+        run: |
+          ./build/hello_world > app.log 2>&1 &
+          for i in $(seq 50); do curl -sf -o /dev/null http://127.0.0.1:8080/__version && break; sleep 0.2; done
+          curl -sf http://127.0.0.1:8080/__version | tee version.json
+          grep -q '+isere\.[0-9]*\.[0-9]*\.[0-9]*' version.json
+          test "$(curl -sf http://127.0.0.1:8080/)" = "hello from isère"
+          kill %1
+
   examples:
     # the example apps (examples/hello-world, the source of jeeyo/isere-hello-world, and
     # examples/jwks) built as an app builds itself, with build-app, then run and asked
@@ -120,3 +190,40 @@ jobs:
           board: frdm-k64f
           runtime: ${{ matrix.runtime }}
           source: ${{ matrix.project == 'isere' && '.' || format('examples/{0}', matrix.project) }}
+
+  publish:
+    # a release: pushing the tag v<version in package.json>, on main, publishes to npm the
+    # package that the jobs above built and tested. There is no token: npm trusts this workflow
+    # (the package's settings on npmjs.com, Trusted Publisher: jeeyo/isere, ci.yml).
+    name: Publish to npm
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, types, package, package-app, examples, firmware-build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write   # how npm knows this workflow
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The tag is package.json's version, on main
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "::error::tag $GITHUB_REF_NAME, but package.json has $version"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24   # trusted publishing needs npm 11.5.1 or later
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: isere-npm
+          path: package
+
+      - name: npm publish
+        run: |
+          # a release candidate (v0.2.0-rc.1) goes to "next", which only an app that asks for it gets
+          case "$GITHUB_REF_NAME" in *-*) tag=next ;; *) tag=latest ;; esac
+          npm publish "./package/jeeyo-isere-${GITHUB_REF_NAME#v}.tgz" --tag "$tag"
