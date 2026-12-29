@@ -232,7 +232,7 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 ```
 
 - The Linux build runs on Linux only (in Docker on a Mac); the board build works on macOS and Linux.
-- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. The Pico 2 and `ISERE_WITH_OTEL` need one: the package leaves out what only they use.
+- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. The Pico 2, `ISERE_WITH_OTEL` and `ISERE_WITH_RAFT` need one: the package leaves out what only they use.
 - The board is chosen per build directory and can't change in one. The `<target>` name is the first argument of `isere_add_app` in `CMakeLists.txt`.
 
 ### Boards
@@ -264,9 +264,11 @@ isère's `README.md` and `PORTING.md` (next to this file) have the details behin
 isère and its apps must not have to become LGPL or GPL. **Before moving a submodule in `3rdparty/` to another commit, or adding one, compare its licence file at the old and new commits** (`git -C 3rdparty/<name> diff <old> <new> -- 'LICENSE*' 'COPYING*'`), and look for files with a licence of their own among the sources isère compiles. If the terms got stricter, stop and ask the maintainer.
 
 - **dqlite** (`ISERE_WITH_RAFT`) is LGPL-3.0 **with an exception for static linking**. Firmware links it statically, and without the exception whoever distributes it would have to give users the app's object code or source for relinking, so an upgrade that drops or narrows the exception is not acceptable. Compile its files unmodified and keep isère's adaptations in `src/raft/compat`: changes to dqlite's own files must be published under the LGPL.
-- **littlefs** (`ISERE_WITH_RAFT`) is BSD-3-Clause: its notice must go with the firmware.
-- After an upgrade, update `THIRD_PARTY_NOTICES.md` and the copies in `licenses/`.
-- An app that distributes firmware built with `ISERE_WITH_RAFT` includes `THIRD_PARTY_NOTICES.md` and `licenses/` with it.
+- **Mbed TLS** is Apache-2.0 *or* GPL-2.0-or-later, and isère uses it under Apache-2.0: an upgrade must keep that choice.
+- **NXP's SDK** repository is under NXP's own agreement: only take files marked BSD-3-Clause into `portable/frdm-k64f/sdk/`.
+- The rest are permissive (MIT, BSD, Apache-2.0, ISC, Zlib, Unicode) and ask for their notices to go with the firmware. That includes newlib, which the board toolchain links in: check it when changing the toolchain.
+- After an upgrade, or when adding a dependency or copying in someone's code, update `THIRD_PARTY_NOTICES.md` and the copies in `licenses/`.
+- **An app that distributes its firmware or binary includes `THIRD_PARTY_NOTICES.md` and `licenses/` from `node_modules/@jeeyo/isere/` with it**, whatever its build options.
 
 ## isère's version numbers
 
