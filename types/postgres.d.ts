@@ -1,7 +1,7 @@
 // isère's Postgres client (lib/postgres.js), with the names the npm package `postgres` has
 // for the same types. AGENTS.md lists what differs from it.
 
-declare module 'postgres' {
+declare module 'isere:postgres' {
   /** Make it in the handler, and `await sql.end()` before responding. */
   function postgres(url: string | URL | null | undefined, options?: postgres.Options): postgres.Sql
   function postgres(options?: postgres.Options): postgres.Sql

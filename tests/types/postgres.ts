@@ -1,5 +1,5 @@
 // Compiled, never run: types/postgres.d.ts.
-import postgres from 'postgres'
+import postgres from 'isere:postgres'
 
 interface User { id: number; name: string }
 

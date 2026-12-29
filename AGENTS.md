@@ -107,7 +107,7 @@ Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `n
 
 ## Types in the editor
 
-`isere/types` declares everything above, `isere:sockets` and `postgres`, so VS Code (or any editor with TypeScript) completes and checks the app's JavaScript, and flags what isère or JerryScript doesn't have. An app needs a `jsconfig.json` next to its `CMakeLists.txt` (not in `app/`, where every file is served):
+`isere/types` declares everything above, `isere:sockets` and `isere:postgres`, so VS Code (or any editor with TypeScript) completes and checks the app's JavaScript, and flags what isère or JerryScript doesn't have. An app needs a `jsconfig.json` next to its `CMakeLists.txt` (not in `app/`, where every file is served):
 
 ```json
 {
@@ -133,7 +133,7 @@ Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `n
 isère has a Postgres client with the API of [postgres.js](https://github.com/porsager/postgres) (the npm package `postgres`, v3). Importing it is all it takes: the build embeds `lib/postgres.js` in apps that do ([`examples/postgres`](examples/postgres)).
 
 ```js
-import postgres from 'postgres'
+import postgres from 'isere:postgres'
 
 const sql = postgres(env.DATABASE_URL)                     // postgres://user:password@host:port/db
 const rows = await sql`select id, name from users where id = ${id}`
@@ -203,7 +203,7 @@ t.text(offset, length)               // the slice decoded as UTF-8
 
 ## CA certificates
 
-HTTPS `fetch`, `connect()` with TLS and `postgres` verify the server's certificate against a CA bundle. A board has no file system, so the app embeds the bundle in flash:
+HTTPS `fetch`, `connect()` with TLS and `isere:postgres` verify the server's certificate against a CA bundle. A board has no file system, so the app embeds the bundle in flash:
 
 ```cmake
 isere_add_app(my_app APP_DIRS app CA_FILE roots.pem)

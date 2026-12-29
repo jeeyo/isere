@@ -1,4 +1,4 @@
-import postgres from 'postgres'
+import postgres from 'isere:postgres'
 import { api } from './api.js'
 
 // JSON can't carry bytes or dates: { "$bytes": "<hex>" } and { "$date": "<iso>" } stand for them
