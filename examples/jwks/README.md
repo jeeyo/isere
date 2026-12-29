@@ -1,10 +1,10 @@
 # isère JWKS example
 
-JWT verification against a cached JWKS, as an [isère](https://github.com/jeeyo/isere) app. It is the workload isère was built around, and isère's own firmware embeds this app (its tests add `tests/e2e/app`). The project is laid out like [`examples/hello-world`](../hello-world): it includes isère with `isere_import.cmake` and builds with `isere_add_app()`, so it can be copied out into a repository of its own.
+JWT verification against a cached JWKS, as an [isère](https://github.com/jeeyo/isere) app. It is the workload isère was built around, and isère's own firmware embeds this app (its tests add `tests/e2e/app`). The project is laid out like [`examples/hello-world`](../hello-world): it includes isère from `isere/` and builds with `isere_add_app()`, so it can be copied out into a repository of its own.
 
 ```
 CMakeLists.txt        includes isère, builds the app into firmware
-isere_import.cmake    finds isère and sets up the board's toolchain (copied from isère, keep it identical)
+isere/                isère: here a link to this repository, in one of its own a submodule
 isere.json            name, version, and the JWKS settings as env
 app/index.js          the handler: sends /verify to verify.js, 404 for anything else
 app/verify.js         GET /verify: checks Authorization: Bearer <jwt> against the JWKS, 200 with the claims or 401
@@ -22,20 +22,18 @@ The JWKS is cached in a module-level variable, which persists between requests w
 
 ## Build and run
 
-Inside isère's repository, isère is two directories up:
-
 ```sh
-cmake -B build -DISERE_PATH=../.. -DJS_RUNTIME=jerryscript   # Linux (in Docker on a Mac)
+cmake -B build -DJS_RUNTIME=jerryscript   # Linux (in Docker on a Mac)
 cmake --build build -j
 ./build/isere_jwks &
 curl -s http://127.0.0.1:8080/.well-known/jwks.json
 curl -i http://127.0.0.1:8080/verify -H "authorization: Bearer <jwt>"
 
-cmake -B build-k64f -DISERE_PATH=../.. -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript
+cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript
 cmake --build build-k64f -j                                  # build-k64f/isere_jwks.elf and .bin
 ```
 
-In a repository of its own, add isère as the `isere/` submodule instead, as [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) does, and drop `-DISERE_PATH`.
+In a repository of its own, replace the `isere` link with isère as a submodule, as [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) does.
 
 The keys in `app/.well-known/jwks.json` are isère's demo keys; their private halves are in isère's `tests/e2e/keys/` for the tests and protect nothing. Put your own public keys there, or point `jwks_url` at your identity provider's JWKS.
 

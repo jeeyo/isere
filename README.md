@@ -21,7 +21,7 @@ An app is a directory: `index.js` handles every request, other files in it are t
 
 ```cmake
 cmake_minimum_required(VERSION 3.19)
-include(isere_import.cmake)    # copied from cmake/; finds isère and the board's toolchain
+include(isere/cmake/isere_import.cmake)    # isère is a submodule in isere/
 project(my_app C CXX ASM)
 isere_init()
 isere_add_app(my_app APP_DIRS app)
