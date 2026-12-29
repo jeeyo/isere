@@ -1,6 +1,6 @@
 // Where the tests run: a local Linux build (default) or a remote board.
 //
-//   ISERE_URL        test an already-running server (e.g. http://192.168.7.1:8080 for the Pico 2)
+//   ISERE_URL        test an already-running server (e.g. http://<board ip>:8080 for a board)
 //   ISERE_BUILD_DIR  Linux build directory holding ./isere (default <repo>/build)
 //   ISERE_PORT       port the Linux build listens on (default 8080)
 

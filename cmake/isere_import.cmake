@@ -38,12 +38,10 @@ endif()
 
 if(NOT ISERE_PATH)
   set(ISERE_FETCH_FROM_GIT_TAG main CACHE STRING "isère branch or tag to fetch when ISERE_PATH is not set")
-  # only what the board needs: a recursive clone would pull pico-sdk and its submodules
+  # only what the board needs: a recursive clone would pull every library's own submodules
   set(_isere_submodules 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls)
   if(ISERE_BOARD STREQUAL "frdm-k64f" OR TARGET_PLATFORM STREQUAL "frdm-k64f")
     list(APPEND _isere_submodules 3rdparty/lwip)
-  elseif(ISERE_BOARD STREQUAL "pico2" OR TARGET_PLATFORM STREQUAL "pico2")
-    list(APPEND _isere_submodules 3rdparty/pico-sdk)
   endif()
   message(STATUS "Fetching isère ${ISERE_FETCH_FROM_GIT_TAG} from GitHub (set ISERE_PATH to use a local copy)")
   include(FetchContent)

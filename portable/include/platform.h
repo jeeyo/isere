@@ -18,8 +18,8 @@ uint64_t platform_now_ns(void);
 uint64_t platform_time_ms(void);
 
 // CPU time consumed by the calling task, nanoseconds.
-// Linux: the thread's CPU clock. Pico 2: the DWT cycle counter scaled to ns;
-// accurate only while the calling task is the one running.
+// Linux: the thread's CPU clock. FRDM-K64F: elapsed time, since the httpd task
+// doesn't block in the stretches isère measures.
 uint64_t platform_task_cpu_ns(void);
 
 // CPU time consumed by the whole device (all tasks except idle), nanoseconds
@@ -28,7 +28,7 @@ uint64_t platform_busy_cpu_ns(void);
 // The heap underneath isère's accounting allocator (src/mem.c). Linux: the C
 // library's malloc, which is thread-safe on its own; FreeRTOS's heap_3 would
 // wrap every call in a critical section, two signal-mask syscalls in the POSIX
-// port. Pico 2: pvPortMalloc, since other tasks share the heap.
+// port. FRDM-K64F: pvPortMalloc, since other tasks share the heap.
 void *platform_malloc(size_t size);
 void platform_free(void *ptr);
 

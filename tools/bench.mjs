@@ -2,7 +2,7 @@
 // isère's benchmark (criterion 7). One script for the Linux build and a board.
 //
 //   node tools/bench.mjs --build quickjs=build-linux-quickjs --build jerryscript=build-linux-jerryscript
-//   node tools/bench.mjs --url http://192.168.7.1:8080          # a board: one engine, its own config
+//   node tools/bench.mjs --url http://<board ip>:8080          # a board: one engine, its own config
 //
 // Options:
 //   --duration SEC     seconds per cell (default 50: 12 cells, about 10 minutes per engine)

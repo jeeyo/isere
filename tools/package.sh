@@ -6,7 +6,7 @@
 # The package is staged in build-package/isere: isère's tracked files that an app builds with,
 # and from each library in 3rdparty/ only the parts compiled, at the commits isère pins, with
 # patches/ applied. (Packing the repository itself would drop files: npm follows the libraries'
-# own .gitignore files.) Not in it: what only pico2 (pico-sdk) and ISERE_WITH_OTEL need.
+# own .gitignore files.) Not in it: what only ISERE_WITH_OTEL needs.
 #
 # Needs git, node and npm, and the submodules listed below.
 set -euo pipefail
