@@ -2,14 +2,14 @@
 #
 # Fast validation loop on the Linux build. Run this until it's green, then tools/hil.sh.
 #
-#   build -> fuzz the HTTP and WebSocket parsers -> node:test suite (incl. valgrind)
+#   build -> fuzz the HTTP, WebSocket and Postgres parsers -> node:test suite (incl. valgrind)
 #   -> examples/postgres and tests/postgres (skipped without Postgres installed) -> benchmark
 #
 # Usage: tools/linux.sh [options]
 #   --runtime NAME        quickjs (default) or jerryscript
 #   --skip-build          test the existing build in build-linux-<runtime>/
 #   --no-valgrind         skip the valgrind memory tests
-#   --fuzz SEC            seconds of libFuzzer per parser, HTTP and WebSocket (default 30, 0 = skip; needs clang)
+#   --fuzz SEC            seconds of libFuzzer per parser (default 30, 0 = skip; needs clang)
 #   --bench-duration SEC  wrk duration per concurrency level (default 10)
 #   --bench-conns "N..."  concurrency levels (default "1 2 4")
 #   --no-bench            skip the benchmark
@@ -121,7 +121,7 @@ run_fuzz() {
 }
 
 if [ "$FUZZ" -gt 0 ]; then
-  step fuzz run_fuzz || fail 1 fuzz "a parser fuzzer (HTTP or WebSocket) found a problem, see fuzz.log"
+  step fuzz run_fuzz || fail 1 fuzz "a parser fuzzer found a problem, see fuzz.log"
 fi
 
 TEST_ENV="ISERE_BUILD_DIR=$BUILD_DIR ISERE_PORT=$PORT"

@@ -46,7 +46,7 @@ Settings come from the environment (the full list is in [`tools/README.md`](../.
 - **Logs** go to stderr: one NDJSON line per request, plus `console.log` output.
 - **GDB:** `gdb --args ./build/isere`. FreeRTOS tasks are pthreads here, so `info threads` and `thread apply all bt` show every task. Build with `-DCMAKE_BUILD_TYPE=Debug` for readable stepping.
 - **valgrind:** `valgrind --leak-check=full ./build/isere`, then exercise the app and stop it with Ctrl-C. `tests/e2e/leak.test.mjs` does this automatically.
-- **Sanitizers:** `tools/fuzz.sh` builds the HTTP parser with libFuzzer, ASan and UBSan.
+- **Sanitizers:** `tools/fuzz.sh` builds the HTTP, WebSocket and Postgres protocol parsers with libFuzzer, ASan and UBSan.
 - **Memory like a board:** run with `ISERE_HEAP_SIZE` and JerryScript, then read `js.heap_used` and `device.heap_min_free` at `/__metrics`. It approximates a board's C heap, not its fragmentation, so confirm on hardware.
 
 ## Testing

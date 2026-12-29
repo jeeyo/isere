@@ -114,6 +114,8 @@ function(_isere_build_core)
     ${ISERE_DIR}/src/loop.c
     ${ISERE_DIR}/src/mem.c
     ${ISERE_DIR}/src/metrics.c
+    ${ISERE_DIR}/src/pg.c
+    ${ISERE_DIR}/src/pg_scram.c
     ${ISERE_DIR}/src/socket.c
     ${ISERE_DIR}/src/ws.c
     ${ISERE_DIR}/src/internals/uv_poll.c

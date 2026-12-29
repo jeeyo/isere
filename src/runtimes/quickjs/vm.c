@@ -12,6 +12,7 @@
 #include "app.h"
 #include "crypto.h"
 #include "fetch.h"
+#include "pg.h"
 #include "socket.h"
 #include "mem.h"
 #include "platform.h"
@@ -800,6 +801,279 @@ static JSValue __n_asset_read(JSContext *ctx, JSValueConst this_val, int argc, J
   return JS_NewUint8ArrayCopy(ctx, (const uint8_t *)a->source + (size_t)offset, (size_t)length);
 }
 
+// ------------------------------------------------------------------ Postgres (include/pg.h)
+
+static JSValue __pg_error(JSContext *ctx, const char *error)
+{
+  return JS_ThrowTypeError(ctx, "%s", error);
+}
+
+// what was written, as a Uint8Array
+static JSValue __pg_written(JSContext *ctx, isere_pg_writer_t *w)
+{
+  JSValue out = w->error != NULL ? __pg_error(ctx, w->error) : JS_NewUint8ArrayCopy(ctx, w->b, w->len);
+  isere_free(w->b);
+  return out;
+}
+
+static void __pg_put_string(JSContext *ctx, isere_pg_writer_t *w, JSValueConst v)
+{
+  size_t len = 0;
+  const char *s = JS_ToCStringLen(ctx, &len, v);
+  if (s == NULL) {
+    w->error = "not a string";
+    return;
+  }
+  isere_pg_string(w, s, len);
+  JS_FreeCString(ctx, s);
+}
+
+static uint32_t __pg_u32(JSContext *ctx, JSValue v)       // frees v
+{
+  uint32_t n = 0;
+  JS_ToUint32(ctx, &n, v);
+  JS_FreeValue(ctx, v);
+  return n;
+}
+
+static uint32_t __pg_length(JSContext *ctx, JSValueConst array)
+{
+  return __pg_u32(ctx, JS_GetPropertyStr(ctx, array, "length"));
+}
+
+static JSValue __pg_message(JSContext *ctx, int argc, JSValueConst *argv)
+{
+  isere_pg_writer_t w = { 0 };
+  isere_pg_begin(&w, (char)__pg_u32(ctx, JS_DupValue(ctx, argv[1])));
+  for (int i = 2; i < argc; i++) {
+    if (JS_IsNumber(argv[i])) {
+      isere_pg_int32(&w, __pg_u32(ctx, JS_DupValue(ctx, argv[i])));
+    } else if (JS_IsObject(argv[i])) {
+      size_t len = 0;
+      uint8_t *p = JS_GetUint8Array(ctx, &len, argv[i]);
+      if (p == NULL && len == 0) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+      }
+      isere_pg_bytes(&w, p, p != NULL ? len : 0);
+    } else {
+      __pg_put_string(ctx, &w, argv[i]);
+    }
+  }
+  isere_pg_end(&w);
+  return __pg_written(ctx, &w);
+}
+
+static JSValue __pg_query(JSContext *ctx, JSValueConst text, JSValueConst params)
+{
+  isere_pg_writer_t w = { 0 };
+  uint32_t n = __pg_length(ctx, params) / 2;
+  if (n > 65535) {
+    return __pg_error(ctx, "a query takes 65535 parameters at most");
+  }
+  isere_pg_begin(&w, 'P');
+  isere_pg_string(&w, "", 0);
+  __pg_put_string(ctx, &w, text);
+  isere_pg_int16(&w, n);
+  for (uint32_t i = 0; i < n; i++) {
+    isere_pg_int32(&w, __pg_u32(ctx, JS_GetPropertyUint32(ctx, params, i * 2 + 1)));
+  }
+  isere_pg_end(&w);
+  isere_pg_begin(&w, 'B');
+  isere_pg_bytes(&w, "\0\0\0\0", 4);               // no names, every value as text
+  isere_pg_int16(&w, n);
+  for (uint32_t i = 0; i < n; i++) {
+    JSValue v = JS_GetPropertyUint32(ctx, params, i * 2);
+    size_t len = 0;
+    const char *s = JS_IsNull(v) ? NULL : JS_ToCStringLen(ctx, &len, v);
+    if (s == NULL && !JS_IsNull(v)) {
+      w.error = "not a string";
+    }
+    isere_pg_int32(&w, s != NULL ? (uint32_t)len : UINT32_MAX);
+    isere_pg_bytes(&w, s, len);
+    JS_FreeCString(ctx, s);
+    JS_FreeValue(ctx, v);
+  }
+  isere_pg_int16(&w, 0);
+  isere_pg_end(&w);
+  isere_pg_bytes(&w, "D\0\0\0\6P\0E\0\0\0\11\0\0\0\0\0S\0\0\0\4", 22);   // Describe, Execute, Sync
+  return __pg_written(ctx, &w);
+}
+
+static JSValue __pg_value(JSContext *ctx, uint32_t type, const uint8_t *p, size_t len)
+{
+  switch (isere_pg_kind(type)) {
+    case ISERE_PG_AS_BOOL: return JS_NewBool(ctx, len == 1 && p[0] == 't');
+    case ISERE_PG_AS_NUMBER: {
+      int32_t n;
+      if (isere_pg_integer(p, len, &n)) {
+        return JS_NewInt32(ctx, n);
+      }
+      double d = 0;
+      JSValue s = JS_NewStringLen(ctx, (const char *)p, len);
+      int failed = JS_ToFloat64(ctx, &d, s);
+      JS_FreeValue(ctx, s);
+      return failed ? JS_EXCEPTION : JS_NewFloat64(ctx, d);
+    }
+    case ISERE_PG_AS_BYTES: {
+      if (len < 2 || p[0] != '\\' || p[1] != 'x') break;
+      uint8_t *to = isere_malloc(len / 2);
+      if (to == NULL) {
+        return JS_ThrowOutOfMemory(ctx);
+      }
+      long n = isere_pg_bytea(p, len, to);
+      JSValue out = n < 0 ? __pg_error(ctx, "bad bytea from the server") : JS_NewUint8ArrayCopy(ctx, to, (size_t)n);
+      isere_free(to);
+      return out;
+    }
+    default: break;
+  }
+  return JS_NewStringLen(ctx, (const char *)p, len);
+}
+
+// (buffer, pos, names, types, rows, arrays)
+static JSValue __pg_rows(JSContext *ctx, const uint8_t *b, size_t len, size_t pos, JSValueConst *a)
+{
+  isere_pg_reader_t r;
+  uint32_t columns = __pg_length(ctx, a[0]);
+  uint32_t count = __pg_length(ctx, a[2]);
+  int arrays = JS_ToBool(ctx, a[3]);
+  while (pos < len && b[pos] == 'D' && isere_pg_next(b, len, pos, &r) == 1) {
+    uint32_t n = isere_pg_get16(&r);
+    JSValue row = arrays ? JS_NewArray(ctx) : JS_NewObject(ctx);
+    for (uint32_t i = 0; i < n && i < columns; i++) {
+      size_t size = 0;
+      const uint8_t *p = isere_pg_value(&r, &size);
+      JSValue v = p == NULL ? JS_NULL
+        : __pg_value(ctx, __pg_u32(ctx, JS_GetPropertyUint32(ctx, a[1], i)), p, size);
+      if (JS_IsException(v)) {
+        JS_FreeValue(ctx, row);
+        return v;
+      }
+      if (arrays) {
+        JS_SetPropertyUint32(ctx, row, i, v);
+      } else {
+        JSValue name = JS_GetPropertyUint32(ctx, a[0], i);
+        JSAtom atom = JS_ValueToAtom(ctx, name);
+        JS_DefinePropertyValue(ctx, row, atom, v, JS_PROP_C_W_E);
+        JS_FreeAtom(ctx, atom);
+        JS_FreeValue(ctx, name);
+      }
+    }
+    if (r.bad || n != columns) {
+      JS_FreeValue(ctx, row);
+      return __pg_error(ctx, "bad DataRow from the server");
+    }
+    if (JS_SetPropertyUint32(ctx, a[2], count++, row) < 0) {
+      return JS_EXCEPTION;
+    }
+    pos = r.end;
+  }
+  return JS_NewUint32(ctx, (uint32_t)pos);
+}
+
+static JSValue __pg_columns(JSContext *ctx, isere_pg_reader_t *r)
+{
+  uint32_t n = isere_pg_get16(r);
+  JSValue out = JS_NewArray(ctx);
+  for (uint32_t i = 0; i < n && !r->bad; i++) {
+    size_t len = 0;
+    const char *name = isere_pg_get_string(r, &len);
+    isere_pg_take(r, 6);                             // the table's OID, the column's number
+    uint32_t type = (uint32_t)isere_pg_get32(r);
+    isere_pg_take(r, 8);                             // size, modifier, format
+    JSValue column = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, column, "name", JS_NewStringLen(ctx, name, len));
+    JS_SetPropertyStr(ctx, column, "type", JS_NewUint32(ctx, type));
+    JS_SetPropertyUint32(ctx, out, i, column);
+  }
+  if (r->bad) {
+    JS_FreeValue(ctx, out);
+    return __pg_error(ctx, "bad RowDescription from the server");
+  }
+  return out;
+}
+
+static JSValue __pg_strings(JSContext *ctx, isere_pg_reader_t *r)
+{
+  JSValue out = JS_NewArray(ctx);
+  for (uint32_t i = 0; r->pos < r->end; i++) {
+    size_t len = 0;
+    const char *s = isere_pg_get_string(r, &len);
+    if (r->bad) {
+      break;
+    }
+    JS_SetPropertyUint32(ctx, out, i, JS_NewStringLen(ctx, s, len));
+  }
+  return out;
+}
+
+static JSValue __pg_scram(JSContext *ctx, JSValueConst *argv)
+{
+  size_t password_len = 0, nonce_len = 0, first_len = 0;
+  const char *password = JS_ToCStringLen(ctx, &password_len, argv[1]);
+  const char *nonce = JS_ToCStringLen(ctx, &nonce_len, argv[2]);
+  const char *first = JS_ToCStringLen(ctx, &first_len, argv[3]);
+  char final[ISERE_PG_SCRAM_FINAL], verifier[ISERE_PG_SCRAM_VERIFIER];
+  const char *error = password == NULL || nonce == NULL || first == NULL ? "out of memory"
+    : isere_pg_scram(password, password_len, nonce, nonce_len, first, first_len, final, verifier);
+  JS_FreeCString(ctx, password);
+  JS_FreeCString(ctx, nonce);
+  JS_FreeCString(ctx, first);
+  if (error != NULL) {
+    return __pg_error(ctx, error);
+  }
+  JSValue out = JS_NewArray(ctx);
+  JS_SetPropertyUint32(ctx, out, 0, JS_NewString(ctx, final));
+  JS_SetPropertyUint32(ctx, out, 1, JS_NewString(ctx, verifier));
+  return out;
+}
+
+// isere._pg isn't for apps, but one can reach it, so arguments are checked like any native's.
+// (argv has 4 entries at least: QuickJS fills up to the declared count with undefined.)
+static JSValue __n_pg(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t op = __pg_u32(ctx, JS_DupValue(ctx, argv[0]));
+  switch (op) {
+    case ISERE_PG_MESSAGE: return __pg_message(ctx, argc, argv);
+    case ISERE_PG_QUERY: return __pg_query(ctx, argv[1], argv[2]);
+    case ISERE_PG_SCRAM: return __pg_scram(ctx, argv);
+    case ISERE_PG_DATE: {
+      size_t len = 0;
+      const char *s = JS_ToCStringLen(ctx, &len, argv[1]);
+      if (s == NULL) {
+        return JS_EXCEPTION;
+      }
+      double ms = isere_pg_date(s, len);
+      JS_FreeCString(ctx, s);
+      return JS_NewFloat64(ctx, ms);
+    }
+    default: break;
+  }
+  // the rest read a buffer
+  size_t len = 0;
+  uint8_t *b = JS_GetUint8Array(ctx, &len, argv[1]);
+  if (b == NULL) {
+    return JS_EXCEPTION;
+  }
+  size_t pos = __pg_u32(ctx, JS_DupValue(ctx, argv[2]));
+  if (pos > len) {
+    return __pg_error(ctx, "pg: bad arguments");
+  }
+  isere_pg_reader_t r = { b, pos, 0, 0 };
+  if (op == ISERE_PG_NEXT) {
+    int n = isere_pg_next(b, len, pos, &r);
+    return n < 0 ? __pg_error(ctx, "bad message from the server") : JS_NewUint32(ctx, n > 0 ? (uint32_t)r.end : 0);
+  }
+  if (op == ISERE_PG_ROWS && argc >= 7) {
+    return __pg_rows(ctx, b, len, pos, argv + 3);
+  }
+  r.end = __pg_u32(ctx, JS_DupValue(ctx, argv[3]));
+  if (r.end < pos || r.end > len) {
+    return __pg_error(ctx, "pg: bad arguments");
+  }
+  return op == ISERE_PG_COLUMNS ? __pg_columns(ctx, &r) : __pg_strings(ctx, &r);
+}
+
 static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("log", 2, __n_log),
   JS_CFUNC_DEF("setTimer", 3, __n_set_timer),
@@ -832,6 +1106,7 @@ static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("alloc", 1, __n_alloc),
   JS_CFUNC_DEF("assetSize", 1, __n_asset_size),
   JS_CFUNC_DEF("assetRead", 3, __n_asset_read),
+  JS_CFUNC_DEF("pg", 4, __n_pg),
 };
 
 // ------------------------------------------------------------------ instance

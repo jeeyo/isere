@@ -52,7 +52,15 @@ The same app and the commit before it (`8a45aa3`), on this board, a run apart:
 
 ### Postgres (`lib/postgres.js`)
 
-Measured with the client's first version (`lib/pg.js`, before it took postgres.js's API). On Linux with JerryScript, the current one holds about 10 KB more JS heap (37.5 KB resident against 27.4 KB, `isere:sockets` and a one-query handler included) and takes about 7% more JS time per query; it has not been measured on the board.
+The table was measured with the client's first version (`lib/pg.js`, before it took postgres.js's API); the current one has not been measured on the board. On Linux with JerryScript and a 96 KB heap, one-query handler and `isere:sockets` included, against that version and against today's API written wholly in JS:
+
+| client | JS heap resident | JS heap in use after GC | JS time per query (median, two runs) |
+|---|---:|---:|---:|
+| first version, JS | 27.4 KB | 52.0 KB | 0.264, 0.253 ms |
+| postgres.js's API, JS | 37.5 KB | 62.2 KB | 0.282, 0.277 ms |
+| the same with the protocol, dates and SCRAM in C (`src/pg.c`) | 32.1 KB | 56.8 KB | 0.234, 0.234 ms |
+
+The C costs 560 bytes of flash net of the JS it replaced.
 
 [`tools/pg_bench.mjs`](tools/pg_bench.mjs) against `examples/postgres` built for this board with the database's CA embedded (`-DPOSTGRES_CA_FILE`), and a PostgreSQL 18.1 on the LAN (one instance; TLS 1.3 only, an ECDSA P-256 certificate, SCRAM-SHA-256 with 4,096 iterations). Each request is `POST /query` with one `select 1 as one`; the server's own `Server-Timing`, the median of 7.
 

@@ -3,6 +3,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 
 import { startServer, isRemote } from '../e2e/lib/target.mjs';
@@ -167,6 +168,91 @@ describe('lib/postgres.js', { skip }, () => {
     assert.match(r.results[0].message, /over 100 rows/);
     assert.match(r.results[1].message, /over 2000 bytes/);
     assert.deepEqual(r.results[2].rows, [{ n: 101 }]);
+  });
+
+  it('decodes numbers of every size', async () => {
+    const r = await one(`select 0::int4 as a, '-2147483648'::int4 as b, 4294967295::oid as c, -0.1::float8 as d,
+      1.7976931348623157e308::float8 as e, 5e-324::float8 as f, 1e-7::float4 as g, 'NaN'::float8 as h, '-Infinity'::float8 as i`);
+    assert.deepEqual(r.rows, [{ a: 0, b: -2147483648, c: 4294967295, d: -0.1, e: 1.7976931348623157e308, f: 5e-324, g: 1e-7, h: null, i: null }]);
+  });
+
+  it('decodes columns with the same name once, the last one winning', async () => {
+    const r = await one(`select '"x"'::json as a, '{"y":1}'::json as a, 5 as b, '{1}'::int[] as b`);
+    assert.deepEqual(r.rows, [{ a: { y: 1 }, b: [1] }]);
+  });
+
+  describe('with a server that misbehaves', () => {
+    const msg = (type, ...parts) => {
+      const body = Buffer.concat(parts.map((p) => typeof p === 'string' ? Buffer.from(p + '\0') : Buffer.from(p)));
+      const head = Buffer.alloc(5);
+      head.write(type);
+      head.writeInt32BE(body.length + 4, 1);
+      return Buffer.concat([head, body]);
+    };
+    const ready = msg('Z', [0x49]);
+    const column = msg('T', [0, 1], 'n', [0, 0, 0, 0, 0, 0, 0, 0, 0, 23, 0, 4, 255, 255, 255, 255, 0, 0]);
+    const row = (n) => msg('D', [0, 1, 0, 0, 0, 1, 48 + n]);
+    const answer = (n) => Buffer.concat([msg('1'), msg('2'), column, row(n), msg('C', 'SELECT 1'), ready]);
+
+    // login(socket) answers the startup message; onQuery(socket, connection, count) each query
+    async function fake(login, onQuery, run) {
+      const seen = { connections: 0, queries: 0 };
+      const sockets = new Set();
+      const srv = net.createServer((socket) => {
+        const connection = ++seen.connections;
+        sockets.add(socket);
+        socket.on('error', () => {});
+        let started = false;
+        socket.on('data', (data) => {
+          if (!started) { started = true; login(socket); return; }
+          if (data[0] === 0x50) onQuery(socket, connection, ++seen.queries);      // Parse
+          else if (data[0] === 0x70) socket.emit('password');
+        });
+      });
+      await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+      try {
+        await run(`postgres://u:p@127.0.0.1:${srv.address().port}/db`, seen);
+      } finally {
+        for (const s of sockets) s.destroy();
+        srv.close();
+      }
+    }
+    const trust = (socket) => socket.write(Buffer.concat([msg('R', [0, 0, 0, 0]), ready]));
+    const select = { text: 'select n' };
+
+    it('refuses a login that skips the proof of the password', async () => {
+      await fake((socket) => {
+        socket.write(msg('R', [0, 0, 0, 10], 'SCRAM-SHA-256', [0]));
+        socket.once('password', () => trust(socket));
+      }, (socket) => socket.write(answer(1)), async (url, seen) => {
+        const r = await query({ url, statements: [select] });
+        assert.equal(r.results[0].code, 'SASL_SIGNATURE_MISMATCH');
+        assert.equal(seen.queries, 0);
+      });
+    });
+
+    it('drops a connection whose answer broke off, instead of keeping it', async () => {
+      // two columns in the row where one was announced, and an answer left over behind it
+      const bad = Buffer.concat([msg('1'), msg('2'), column, msg('D', [0, 2, 0, 0, 0, 1, 57, 255, 255, 255, 255])]);
+      await fake(trust, (socket, connection) => socket.write(connection === 1 ? Buffer.concat([bad, answer(9)]) : answer(1)),
+        async (url, seen) => {
+          const r = await query({ url, statements: [select, select] });
+          assert.match(r.results[0].message, /bad DataRow/);
+          assert.deepEqual(r.results[1].rows, [{ n: 1 }]);
+          assert.deepEqual((await query({ url, statements: [select] })).results[0].rows, [{ n: 1 }]);
+          assert.equal(seen.connections, 2, 'the second connection was kept for the next request');
+        });
+    });
+
+    it('does not send a statement again once the server has begun to answer it', async () => {
+      await fake(trust, (socket, connection, count) => count === 1 ? socket.write(answer(1)) : socket.end(msg('1')),
+        async (url, seen) => {
+          assert.deepEqual((await query({ url, statements: [select] })).results[0].rows, [{ n: 1 }]);
+          const r = await query({ url, statements: [select] });          // on the parked connection
+          assert.equal(r.results[0].code, 'CONNECTION_CLOSED');
+          assert.deepEqual(seen, { connections: 1, queries: 2 });
+        });
+    });
   });
 });
 
