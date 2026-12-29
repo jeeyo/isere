@@ -12,9 +12,18 @@ Working with isère's Linux build: a Linux process on FreeRTOS's POSIX port, use
 
 ## What you need
 
-`cmake`, `make`, a C compiler and Node 22+; for the full loop also `valgrind`, `clang` (the fuzzer) and `wrk`. [`tools/linux.Dockerfile`](../../tools/linux.Dockerfile) has all of them, and CI uses the same list. Submodules: `3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls`.
+`cmake`, `make`, a C compiler and Node 22+; for the full loop also `valgrind`, `gdb` to debug, `clang` (the fuzzer) and `wrk`. [`tools/linux.Dockerfile`](../../tools/linux.Dockerfile) has all of them, and CI uses the same list. Submodules: `3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls`.
 
-On a Mac (Docker Desktop or colima):
+The repository's dev container is that image, with the submodules checked out and port 8080 forwarded. In VS Code: **Dev Containers: Reopen in Container**. Without it:
+
+```sh
+npx @devcontainers/cli up --workspace-folder .
+npx @devcontainers/cli exec --workspace-folder . bash     # doesn't forward the port: curl from inside
+```
+
+Open the main checkout, not a git worktree, whose `.git` points outside the container.
+
+Or with Docker alone, on a Mac too (Docker Desktop or colima):
 
 ```sh
 docker build -t isere-linux -f tools/linux.Dockerfile tools

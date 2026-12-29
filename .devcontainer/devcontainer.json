@@ -1,10 +1,29 @@
+// The Linux target's environment: the image tools/linux.sh and portable/linux/AGENTS.md use.
 {
-  "build": { "dockerfile": "./Dockerfile" },
+  "name": "isère (Linux)",
+  "build": { "dockerfile": "../tools/linux.Dockerfile", "context": "../tools" },
+
+  // at /app, as in the guides' docker run, so build directories work in both: CMake keeps
+  // absolute paths in them
+  "workspaceMount": "source=${localWorkspaceFolder},target=/app,type=bind",
+  "workspaceFolder": "/app",
+  "remoteUser": "ubuntu",
+
+  // gdb
+  "capAdd": ["SYS_PTRACE"],
+  "securityOpt": ["seccomp=unconfined"],
+
+  // not --recursive: that pulls SDKs the Linux build doesn't need
+  "postCreateCommand": "git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls",
+  "forwardPorts": [8080],
 
   "customizations": {
     "vscode": {
-      "extensions": ["ms-vscode.cpptools", "ms-vscode.cpptools-extension-pack", "ms-vscode.cpptools-themes", "ms-vscode.makefile-tools"]
+      "extensions": ["ms-vscode.cpptools", "ms-vscode.cmake-tools"],
+      "settings": {
+        "cmake.generator": "Unix Makefiles",
+        "cmake.configureOnOpen": false
+      }
     }
-  },
-  "forwardPorts": [8080]
+  }
 }

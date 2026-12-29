@@ -16,6 +16,7 @@ The starting point for a new app: one endpoint that greets.
 ```
 app/index.js          the handler: GET / and a 404 for everything else
 isere.json            name hello-world, env.greeting ("hello")
+jsconfig.json         types for the editor, from isere/types
 CMakeLists.txt        builds the target hello_world (Linux: build/hello_world; board: build-k64f/hello_world.elf)
 .github/workflows/    CI: runs the app on Linux with both engines and asks for the greeting, builds the FRDM-K64F firmware
 ```

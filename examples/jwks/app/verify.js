@@ -11,6 +11,7 @@ function deny(status, message) {
   })
 }
 
+/** @type {ExportedHandler<typeof import('../isere.json').env>} */
 export default {
   async fetch(request, env) {
     if (cache === null) {
