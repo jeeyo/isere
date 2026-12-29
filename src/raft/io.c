@@ -18,7 +18,7 @@
 #define HOUSEKEEPING_MS 100
 #define RETRY_MS 250              // between attempts to connect
 #define CONNECT_TIMEOUT_MS 2000
-#define SILENCE_MS 3000           // of a peer we send to, before connecting anew
+#define SILENCE_MS 3000           // without a confirmation, before connecting anew
 #define FIRST_FRAME_MS 5000       // for an incoming connection to identify itself
 #define READS_PER_EVENT 16
 
@@ -51,8 +51,7 @@ typedef struct {
   int fd;
   uv__io_t w;
   uint64_t since;         // when it entered this state
-  uint64_t heard;         // when a message from it last arrived
-  uint64_t sent;          // when one was last sent to it
+  uint64_t waiting;       // since when messages to it are unconfirmed, 0 if none are
   frame_t *head, *tail;
   unsigned n_queued;
   size_t queued_bytes;
@@ -361,7 +360,9 @@ static void __peer_flush(peer_t *p)
     }
     f->sent += (size_t)n;
     if (f->sent == f->len) {
-      p->sent = __now();
+      if (p->waiting == 0) {
+        p->waiting = __now();
+      }
       p->io->stats.sent++;
       __frame_done(p, 0);
     }
@@ -379,6 +380,7 @@ static void __peer_down(peer_t *p)
   }
   p->state = PEER_DOWN;
   p->since = __now();
+  p->waiting = 0;
   __unwatch(&p->w);
   p->fd = -1;
   while (p->head != NULL) {
@@ -403,9 +405,12 @@ static void __on_peer(uv_loop_t *loop, uv__io_t *w, unsigned int events)
     return;
   }
   if (events & (UV_POLLIN | POLLERR | POLLHUP)) {
-    // a peer never answers on this connection, so this is its end
-    char c;
-    if (isere_tcp_recv(p->fd, &c, 1) != ISERE_TCP_AGAIN) {
+    // a byte for each message that arrived
+    char confirmed[MAX_QUEUED];
+    ssize_t n = isere_tcp_recv(p->fd, confirmed, sizeof(confirmed));
+    if (n > 0) {
+      p->waiting = 0;
+    } else if (n != ISERE_TCP_AGAIN) {
       __peer_down(p);
       return;
     }
@@ -676,8 +681,12 @@ static int __on_frame(inbound_t *c)
   if (c->peer == NULL || c->peer->addr.id != c->head.from) {
     return 0;
   }
-  c->peer->heard = __now();
-  return __receive(io, c->peer, c->message + sizeof(frame_head_t), c->head.len);
+  if (!__receive(io, c->peer, c->message + sizeof(frame_head_t), c->head.len)) {
+    return 0;
+  }
+  // says only that this connection works; if it doesn't fit, others are on their way
+  isere_tcp_write(c->fd, "", 1);
+  return 1;
 }
 
 static void __on_inbound(uv_loop_t *loop, uv__io_t *w, unsigned int events)
@@ -776,8 +785,8 @@ static void __on_housekeeping(isere_timer_t *timer)
     }
     // A cut link looks like a slow one: TCP takes what we send and retries ever less often,
     // so after the link is back it could stay silent for long. A new connection doesn't.
-    uint64_t heard = p->heard > p->since ? p->heard : p->since;
-    if (p->state == PEER_UP && p->sent > heard && now - heard > SILENCE_MS) {
+    // Hearing from the peer proves nothing here: its messages come on another connection.
+    if (p->state == PEER_UP && p->waiting != 0 && now - p->waiting > SILENCE_MS) {
       __peer_down(p);
       p->since = 0;
     }

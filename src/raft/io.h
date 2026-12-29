@@ -9,7 +9,8 @@
 
 // The I/O the Raft core runs on (struct raft_io), on isère's event loop: a store for its
 // state, timers, and one TCP connection to each peer for what this node sends. What a peer
-// sends arrives on the connection that peer opened.
+// sends arrives on the connection that peer opened; each message is confirmed with a byte
+// on the same connection, which is how a dead one is noticed.
 //
 // Each message is a frame authenticated with a key all nodes share (HMAC-SHA256 over sender,
 // receiver and content). It isn't encrypted, and it can be replayed: Raft accepts duplicates

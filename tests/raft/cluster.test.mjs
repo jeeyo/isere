@@ -116,6 +116,19 @@ describe('three nodes', { concurrency: 3 }, () => {
     await c.check();
   });
 
+  for (const which of ['to', 'from']) {
+    test(`a dead connection ${which} the leader is replaced though the other direction works`, {}, async (c) => {
+      const leader = await c.leader();
+      const [id, third] = c.others(leader);
+      const link = which === 'to' ? c.link(id, leader) : c.link(leader, id);
+      link.set('lose');
+      link.set('open');
+      // now the two need each other's messages to agree on anything
+      await c.kill(third);
+      await c.check([leader, id]);
+    });
+  }
+
   test('a killed node remembers its term, vote and log', {}, async (c) => {
     // a few elections, so that there is something to remember
     for (let i = 0; i < 2; i++) {
