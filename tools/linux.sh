@@ -69,7 +69,7 @@ do_build() {
     && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) > "$RESULTS/build.log" 2>&1
 }
 
-# examples/postgres (isère's lib/pg.js) and tests/postgres against a throwaway Postgres
+# examples/postgres (isère's lib/postgres.js) and tests/postgres against a throwaway Postgres
 PG_BUILD_DIR="${BUILD_DIR}-postgres"
 do_build_postgres() {
   mkdir -p "$PG_BUILD_DIR"
@@ -132,7 +132,7 @@ step tests run_tests $TEST_ENV || fail 1 tests "tests failed, see tests.log"
 if [ $SKIP_BUILD -eq 0 ]; then
   step build-postgres do_build_postgres || fail 2 build-postgres "examples/postgres did not build, see build-postgres.log"
 fi
-step tests-postgres run_postgres_tests || fail 1 tests-postgres "lib/pg.js tests failed, see tests-postgres.log"
+step tests-postgres run_postgres_tests || fail 1 tests-postgres "lib/postgres.js tests failed, see tests-postgres.log"
 
 if [ $BENCH -eq 1 ]; then
   step start-server start_server || fail 2 start-server "isère did not start, see server.log"

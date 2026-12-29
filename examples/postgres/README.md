@@ -1,19 +1,16 @@
 # isère and Postgres
 
-An isère app that talks to Postgres with isère's [`lib/pg.js`](../../lib/pg.js): the wire
-protocol in JS over `connect()` from `isere:sockets`, SCRAM-SHA-256 logins, and values that
-always travel as parameters.
+An isère app that talks to Postgres with isère's client, which has the API of [postgres.js](https://github.com/porsager/postgres): the wire protocol in JS ([`lib/postgres.js`](../../lib/postgres.js)), SCRAM-SHA-256 logins, TLS, and values that always travel as parameters.
 
 ```js
-import { connect } from 'isere:sockets'
-import { postgres } from './pg.js'
+import postgres from 'postgres'
 
-const sql = postgres(env.DATABASE_URL, { connect })
+const sql = postgres(env.DATABASE_URL)
 const users = await sql`select id, name from users where id = ${id}`
 await sql.end()
 ```
 
-`CMakeLists.txt` lays isère's `lib/` under `app/`: `isere_add_app(... APP_DIRS ${ISERE_PATH}/lib app)`.
+Importing `'postgres'` is what puts the client in the firmware; `CMakeLists.txt` needs nothing for it.
 
 ```sh
 cmake -B build && cmake --build build -j
@@ -21,5 +18,8 @@ ISERE_CONFIG='{"DATABASE_URL":"postgres://user:password@127.0.0.1:5432/db"}' ./b
 curl http://127.0.0.1:8080/
 ```
 
-`GET /` answers the server's time and version. `POST /query` runs the statements in its JSON
-body; it is what `tests/postgres` drives.
+- `GET /` answers the server's time and version.
+- `GET /api` runs one of each of the client's features ([`app/api.js`](app/api.js)).
+- `POST /query` runs the statements in its JSON body; it is what `tests/postgres` drives.
+
+[`AGENTS.md`](../../AGENTS.md#postgres) lists what the client has and how it differs from postgres.js.

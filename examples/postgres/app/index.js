@@ -1,5 +1,5 @@
-import { connect, park, unpark } from 'isere:sockets'
-import { postgres } from './pg.js'
+import postgres from 'postgres'
+import { api } from './api.js'
 
 // JSON can't carry bytes or dates: { "$bytes": "<hex>" } and { "$date": "<iso>" } stand for them
 function revive(v) {
@@ -11,6 +11,7 @@ function revive(v) {
 function plain(v) {
   if (v instanceof Uint8Array) return { $bytes: v.toHex() }
   if (typeof v === 'bigint') return { $bigint: String(v) }
+  if (v instanceof Date) return { $date: v.toISOString() }
   return v
 }
 
@@ -18,7 +19,7 @@ function result(rows) {
   return {
     command: rows.command,
     count: rows.count,
-    columns: rows.columns,
+    columns: rows.columns.map((c) => c.name),
     rows: rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, plain(v)]))),
   }
 }
@@ -27,17 +28,18 @@ function failure(e) {
   return { error: e.name, message: e.message, code: e.code }
 }
 
-// POST /query { statements: [{ text, values }], options, transaction, fail }: each statement
+// POST /query { statements: [{ text, values }], options (postgres()'s; bigint: true for postgres.BigInt), transaction, fail }: each statement
 // in turn on one connection (inside a transaction if asked, thrown out of it if fail)
 async function query(request, env) {
   const body = await request.json()
-  // connections are parked between requests unless the body says { options: { park: null } }
-  const sql = postgres(body.url || env.DATABASE_URL, Object.assign({ connect, park, unpark }, body.options || {}))
+  const options = body.options || {}
+  if (options.bigint) options.types = { bigint: postgres.BigInt }
+  const sql = postgres(body.url || env.DATABASE_URL, options)
   const out = []
   const each = async (q) => {
     for (const s of body.statements) {
       try {
-        out.push(result(await q.query(s.text, (s.values || []).map(revive))))
+        out.push(result(await q.unsafe(s.text, (s.values || []).map(revive), { simple: false })))
       } catch (e) {
         out.push(failure(e))
         if (body.transaction) throw e
@@ -60,8 +62,16 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)
     if (pathname === '/query' && request.method === 'POST') return query(request, env)
+    if (pathname === '/api') {
+      const sql = postgres(env.DATABASE_URL)
+      try {
+        return Response.json(await api(sql))
+      } finally {
+        await sql.end()
+      }
+    }
     if (pathname === '/') {
-      const sql = postgres(env.DATABASE_URL, { connect, park, unpark })
+      const sql = postgres(env.DATABASE_URL)
       try {
         const [row] = await sql`select now() as now, version() as version`
         return Response.json(row)

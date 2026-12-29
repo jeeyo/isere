@@ -1,4 +1,4 @@
-// lib/pg.js against a real Postgres, through examples/postgres (its POST /query).
+// lib/postgres.js against a real Postgres, through examples/postgres (its POST /query).
 // Run with ISERE_BUILD_DIR set to that example's build and ISERE_BINARY=isere_postgres.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +13,7 @@ import { hasOpenssl } from '../e2e/lib/jwt.mjs';
 
 const skip = (isRemote && 'needs a Postgres the board can reach') || (!PG_BIN && 'needs Postgres (initdb, pg_ctl)');
 
-describe('lib/pg.js', { skip }, () => {
+describe('lib/postgres.js', { skip }, () => {
   let pg, server;
   before(async () => {
     pg = await startPostgres();
@@ -90,8 +90,49 @@ describe('lib/pg.js', { skip }, () => {
     assert.equal((await one('select count(*)::int as n from t_tx')).rows[0].n, 2);
   });
 
+  it('has the rest of the postgres.js API: helpers, fragments, savepoints, arrays', async () => {
+    const res = await request(server.url, '/api', { timeoutMs: 10000 });
+    assert.equal(res.status, 200, res.body);
+    assert.deepEqual(JSON.parse(res.body), {
+      inserted: 3,
+      rows: [
+        { id: 1, name: 'Ada', tags: ['a "quoted" one', 'b,c'], extra: [1, { two: 2 }], born: '1970-01-01T00:00:00.000Z' },
+        { id: 2, name: 'Bea', tags: [], extra: null, born: null },
+        { id: 3, name: 'Cid', tags: ['x', null], extra: { x: 1 }, born: '1999-12-31T00:00:00.000Z' },
+      ],
+      fragment: [{ id: 2, name: 'Bea' }],
+      any: [1, 3],
+      values: [[1, 'Ada'], [2, 'Bea']],
+      savepoint: '22012',
+      afterSavepoint: 3,
+      several: [{ a: 1 }, { b: 2 }],
+      array: [1, 2],
+      undefinedValue: 'UNDEFINED_VALUE',
+      notTagged: 'NOT_TAGGED_CALL',
+      caught: '22012',
+      never: 0,
+    });
+  });
+
+  it('decodes dates and arrays', async () => {
+    const r = await one(`select '2026-01-31 12:34:56.789012+07'::timestamptz as a, '2026-01-31 12:34:56'::timestamp as b,
+      '{{1,2},{3,null}}'::int[] as c, array[1.5, 2]::numeric[] as d, '{t,f}'::bool[] as e, 'infinity'::timestamp is null as f`);
+    assert.deepEqual(r.rows, [{
+      a: { $date: '2026-01-31T05:34:56.789Z' }, b: { $date: '2026-01-31T12:34:56.000Z' },
+      c: [[1, 2], [3, null]], d: ['1.5', '2'], e: [true, false], f: false,
+    }]);
+  });
+
+  it('refuses COPY from the client, and the connection goes on', async () => {
+    const r = await query({ statements: [
+      { text: 'create temporary table t_copy (n int)' }, { text: 'copy t_copy from stdin' }, { text: 'select 7 as seven' }] });
+    assert.equal(r.results[0].count, null);
+    assert.equal(r.results[1].code, '57014');
+    assert.deepEqual(r.results[2].rows, [{ seven: 7 }]);
+  });
+
   it('reads results larger than a socket read', async () => {
-    const r = await one("select repeat('x', 1000) as s from generate_series(1, 20)", [], { maxResultBytes: 64 * 1024 });
+    const r = await one("select repeat('x', 1000) as s from generate_series(1, 20)", [], { max_result_bytes: 64 * 1024 });
     assert.equal(r.rows.length, 20);
     assert.equal(r.rows[19].s.length, 1000);
   });
@@ -100,14 +141,14 @@ describe('lib/pg.js', { skip }, () => {
     const pid = async (options) => (await one('select pg_backend_pid() as p', [], options)).rows[0].p;
     const first = await pid();
     assert.equal(await pid(), first, 'the second request got the parked connection');
-    assert.notEqual(await pid({ park: null }), first, 'with parking off, a new connection');
+    assert.notEqual(await pid({ park: false }), first, 'with parking off, a new connection');
   });
 
   it('replaces a parked connection the server dropped', async () => {
     const pid = async () => (await one('select pg_backend_pid() as p')).rows[0].p;
     const parked = await pid();
     // from another connection: end the parked one's backend
-    await one('select pg_terminate_backend($1)', [parked], { park: null });
+    await one('select pg_terminate_backend($1)', [parked], { park: false });
     await new Promise((r) => setTimeout(r, 200));
     const next = await pid();
     assert.notEqual(next, parked);
@@ -116,7 +157,7 @@ describe('lib/pg.js', { skip }, () => {
 
   it('refuses results over the row or byte limit, and the connection goes on', async () => {
     const r = await query({
-      options: { maxRows: 100, maxResultBytes: 2000 },
+      options: { max_rows: 100, max_result_bytes: 2000 },
       statements: [
         { text: 'select * from generate_series(1, 101)' },
         { text: "select repeat('y', 3000) as s" },
@@ -129,7 +170,7 @@ describe('lib/pg.js', { skip }, () => {
   });
 });
 
-describe('lib/pg.js over TLS', { skip: skip || (!hasOpenssl() && 'needs the openssl CLI') }, () => {
+describe('lib/postgres.js over TLS', { skip: skip || (!hasOpenssl() && 'needs the openssl CLI') }, () => {
   // tls13Pg accepts only TLS 1.3, and its certificate names another host
   let certs, pg, plainPg, tls13Pg, caFile, server;
   // the certificate is for localhost; sslmode=require is what a hosted Postgres gets

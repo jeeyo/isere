@@ -106,29 +106,37 @@ Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `n
 
 ## Postgres
 
-isère ships a Postgres client, `lib/pg.js` (the wire protocol over `connect()`, SCRAM-SHA-256 logins). Lay isère's `lib/` under the app and import it like an app module ([`examples/postgres`](examples/postgres)):
-
-```cmake
-isere_add_app(<target> APP_DIRS ${ISERE_PATH}/lib app)     # in an app repository: isere/lib
-```
+isère has a Postgres client with the API of [postgres.js](https://github.com/porsager/postgres) (the npm package `postgres`, v3). Importing it is all it takes: the build embeds `lib/postgres.js` in apps that do ([`examples/postgres`](examples/postgres)).
 
 ```js
-import { connect } from 'isere:sockets'
-import { postgres } from './pg.js'
+import postgres from 'postgres'
 
-const sql = postgres(env.DATABASE_URL, { connect })        // postgres://user:password@host:port/db
+const sql = postgres(env.DATABASE_URL)                     // postgres://user:password@host:port/db
 const rows = await sql`select id, name from users where id = ${id}`
-await sql.begin(async (tx) => { await tx`update ...`; await tx`insert ...` })
+await sql`insert into users ${sql(user, 'name', 'age')}`
+await sql.begin(async (sql) => { await sql`update ...`; await sql`insert ...` })
 await sql.end()
 ```
 
-- Values in a template are always sent as parameters, never as SQL. `sql.query(text, values)` takes a string with `$1, $2...`.
-- A statement resolves to its rows, objects keyed by column, with `.command` (`SELECT`, `INSERT`...), `.count` and `.columns`. `bool`, `int2/int4`, `oid`, `float4/float8` become numbers or booleans, `json/jsonb` parsed values, `bytea` a `Uint8Array`, `NULL` `null`; `int8` and `numeric` stay strings (`{ bigint: true }` makes `int8` a `BigInt`), and everything else, dates included, is text.
-- A failed statement rejects with a `PostgresError` carrying `code` (SQLSTATE), `detail`, `hint`, `position`; the connection stays usable. `sql.begin(fn)` commits if `fn` resolves and rolls back if it throws.
-- A result over `maxRows` (default 1000) or `maxResultBytes` (default 32 KB of row data) rejects; the connection stays usable.
-- Statements on one `sql` run one at a time, on one connection opened on first use. The connection is the request's: make `sql` per request, and `sql.end()` before responding.
-- Pass `park` and `unpark` too (`import { connect, park, unpark } from 'isere:sockets'`, then `postgres(url, { connect, park, unpark })`) and `sql.end()` parks an idle connection outside a transaction, one per URL, for the next request's `sql` with that URL: no new TLS handshake or login. A parked connection the server has dropped is replaced; if the drop is only found by the first statement, that statement is sent again, once, on a new connection, unless the server had answered it. `idleMs` sets how long one may stay parked (default 5 minutes).
-- TLS through `sslmode` in the URL: `require` and `verify-full` send Postgres' `SSLRequest` and upgrade with `startTls()`, verifying the server's certificate against the CA bundle and its name (stricter than libpq's `require`, which verifies nothing); `verify-ca` verifies the chain but not the name, for a server whose certificate names other hosts (a Kubernetes Service reached by IP); `disable` stays plain. The default is `require`, except for `localhost` and `127.0.0.1`. On a board, embed the CA that signs the server's certificate (see [CA certificates](#ca-certificates)). MD5 passwords are not supported; cleartext ones only over TLS.
+**Make `sql` in the handler, and `await sql.end()` before responding** (in a `finally`). Its connection belongs to the request; `sql.end()` parks an idle one for the next request's `sql` with the same settings, which then needs no TLS handshake or login. Without it, every request logs in anew.
+
+What there is of postgres.js:
+
+- **Queries:** `` sql`...` `` is lazy: it runs when awaited (or by `.execute()`), and inside another one it is a fragment. Values always travel as parameters. `sql.unsafe(text, values, { simple })` runs a string; without values, it may hold several statements. `.values()` gives rows as arrays, `.simple()` uses the simple protocol.
+- **Helpers:** `sql('name')` and `sql(['a', 'b'])` (identifiers), `sql(object or objects, ...columns)` after `insert into t`, `update t set` and `select`, `` in ${sql(list)} ``, `sql.json(value)`, `sql.array(list, oid)`, `sql.typed(value, oid)`.
+- **Transactions:** `sql.begin([options], fn)` and, on its `sql`, `savepoint([name], fn)`. `fn` may return an array of queries. Inside, use only the `sql` that `fn` gets: the outer one waits for the transaction to end. A failed statement undoes the transaction, even when `fn` catches it (outside a savepoint).
+- **Results:** an array of rows with `.count`, `.command` and `.columns` (`{ name, type }`). `date`, `timestamp` and `timestamptz` are `Date`s, `json/jsonb` parsed, `bytea` a `Uint8Array`, arrays of the common types arrays; `int8` and `numeric` are strings (`{ types: { bigint: postgres.BigInt } }` for a `BigInt`).
+- **Errors:** `postgres.PostgresError` with `code` (SQLSTATE), `detail`, `hint`, `constraint_name`...; the client's own have codes such as `CONNECTION_CLOSED` and `UNDEFINED_VALUE` (an `undefined` parameter; `{ transform: { undefined: null } }` allows it). The connection stays usable after a failed statement.
+- **Options:** `host`, `port`, `database`, `username`, `password`, `ssl`, `connection`, `types`, `idle_timeout` (seconds parked, default 300, 0 for no limit), `transform.undefined`. Others, such as `max` and `prepare`, are ignored.
+
+What differs:
+
+- **TLS is on by default**, except for `localhost` and `127.0.0.1`, and always verified: `ssl` (or `sslmode` in the URL) `true`, `require` and `verify-full` check the certificate and its name, `verify-ca` only who signed it (a server reached by an address its certificate doesn't name), `false` or `disable` stay plain. On a board, embed the CA that signs the server's certificate (see [CA certificates](#ca-certificates)).
+- **One connection per `sql`**, so queries run one at a time.
+- **Results are limited**, to fit a board: over `max_rows` (default 1000) or `max_result_bytes` (default 16 KB of row data) a query rejects with `RESULT_TOO_LARGE`. Raise them where memory allows, or select less.
+- `park: false` closes the connection at `sql.end()` instead of parking it. A parked connection the server dropped is replaced, and the first statement sent again once if the server had not answered it.
+- A plain array parameter is a Postgres array; for one in a `json` column use `sql.json()`. A `timestamp` without a time zone is read as UTC.
+- Not there: cursors, `forEach`, `describe`, `raw`, `cancel`, COPY, `listen`/`notify` helpers, `subscribe`, `file`, `reserve`, and the `camel`/`pascal`/`kebab` transforms. MD5 logins aren't supported, and cleartext ones only over TLS.
 
 ## JavaScript: write for both engines
 
@@ -171,7 +179,7 @@ t.text(offset, length)               // the slice decoded as UTF-8
 
 ## CA certificates
 
-HTTPS `fetch`, `connect()` with TLS and `pg.js` verify the server's certificate against a CA bundle. A board has no file system, so the app embeds the bundle in flash:
+HTTPS `fetch`, `connect()` with TLS and `postgres` verify the server's certificate against a CA bundle. A board has no file system, so the app embeds the bundle in flash:
 
 ```cmake
 isere_add_app(my_app APP_DIRS app CA_FILE roots.pem)

@@ -1,6 +1,6 @@
 # Embeds isère's application into C:
 #   cmake -DAPP_DIRS="dir1|dir2" [-DMANIFEST=isere.json] [-DAPP_TARGET=name] [-DCA_FILE=roots.pem]
-#         -DPRELUDE=file -DOUTPUT=app_bundle.c -P bundle_app.cmake
+#         [-DLIB_DIR=lib] -DPRELUDE=file -DOUTPUT=app_bundle.c -P bundle_app.cmake
 #
 # The manifest, isere.json at the project's root (not in an app directory), describes the app:
 #   { "name": "my-app", "description": "...", "version": "1.0.0", "env": { ... } }
@@ -15,6 +15,9 @@
 #                        an index.html is also served at its directory (app/index.html at /,
 #                        app/docs/index.html at /docs/)
 # Names starting with "." are left out (.gitignore, .DS_Store, .claude/), except .well-known/.
+#
+# isère's own libraries (LIB_DIR/<name>.js) are modules imported by their bare name, embedded
+# only when a module of the app imports them: import postgres from 'postgres'.
 #
 # With several directories, later ones are laid over earlier ones: a file of the same name
 # replaces the earlier one. That lets a test app add endpoints to an example by replacing
@@ -150,6 +153,24 @@ endforeach()
 list(FIND module_names "index.js" index_module)
 if(index_module LESS 0)
   message(FATAL_ERROR "no app directory has an index.js, the handler for every request: ${APP_DIRS}")
+endif()
+
+# isère's libraries that the app's modules import by name; index.js's place in the list stays
+if(LIB_DIR)
+  set(app_paths ${module_paths})
+  file(GLOB libs "${LIB_DIR}/*.js")
+  list(SORT libs)
+  foreach(lib IN LISTS libs)
+    get_filename_component(lib_name "${lib}" NAME_WE)
+    foreach(path IN LISTS app_paths)
+      file(READ "${path}" source)
+      if(source MATCHES "(from|import)[ \t\r\n]*['\"]${lib_name}['\"]")
+        list(APPEND module_names "${lib_name}")
+        list(APPEND module_paths "${lib}")
+        break()
+      endif()
+    endforeach()
+  endforeach()
 endif()
 
 set(arrays "")

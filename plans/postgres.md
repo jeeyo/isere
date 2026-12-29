@@ -1,5 +1,7 @@
 # Plan: a Postgres client for isère apps
 
+> Since this plan was carried out, the client took the API of [postgres.js](https://github.com/porsager/postgres): `lib/pg.js` is now `lib/postgres.js`, imported as `import postgres from 'postgres'` with no `APP_DIRS` and no `{ connect }`. `AGENTS.md` describes it; the steps below are as they were.
+
 isère stores nothing itself. Apps that need data keep it in hosted services, and isère is the client. This is the first of those clients; Redis and S3 follow, one at a time, reusing what this one builds (sockets, HMAC, the CA bundle, parking).
 
 Goal: an app handler can do

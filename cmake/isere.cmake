@@ -288,6 +288,8 @@ function(isere_add_app tgt)
   set(app_depends ${ISERE_DIR}/src/prelude.js ${ISERE_DIR}/tools/bundle_app.cmake)
   file(GLOB prelude_parts CONFIGURE_DEPENDS ${ISERE_DIR}/src/prelude/*.js)
   list(APPEND app_depends ${prelude_parts})
+  file(GLOB libs CONFIGURE_DEPENDS ${ISERE_DIR}/lib/*.js)
+  list(APPEND app_depends ${libs})
   foreach(dir IN LISTS ARG_APP_DIRS)
     get_filename_component(dir "${dir}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
     if(NOT IS_DIRECTORY "${dir}")
@@ -331,7 +333,7 @@ function(isere_add_app tgt)
   add_custom_command(
     OUTPUT ${gen}/app_bundle.c
     COMMAND ${CMAKE_COMMAND} "-DAPP_DIRS=${app_dirs_arg}" "-DMANIFEST=${manifest}" "-DAPP_TARGET=${tgt}"
-      "-DCA_FILE=${ca_file}" -DPRELUDE=${ISERE_DIR}/src/prelude.js
+      "-DCA_FILE=${ca_file}" -DLIB_DIR=${ISERE_DIR}/lib -DPRELUDE=${ISERE_DIR}/src/prelude.js
       -DOUTPUT=${gen}/app_bundle.c -P ${ISERE_DIR}/tools/bundle_app.cmake
     DEPENDS ${app_depends}
     COMMENT "Bundling ${tgt}'s app from ${app_dirs}"

@@ -1,4 +1,4 @@
-// lib/pg.js against a Postgres that already runs somewhere the server can reach (a LAN host,
+// lib/postgres.js against a Postgres that already runs somewhere the server can reach (a LAN host,
 // a hosted one), through examples/postgres (its POST /query). Runs on a Linux build or a board:
 //
 //   ISERE_PG_URL   postgres://user:password@host:port/db, without sslmode (the tests add it)
@@ -21,7 +21,7 @@ const skip = !PG_URL && 'needs ISERE_PG_URL';
 
 const withMode = (mode) => PG_URL + (PG_URL.includes('?') ? '&' : '?') + 'sslmode=' + mode;
 
-describe('lib/pg.js against an existing Postgres', { skip }, () => {
+describe('lib/postgres.js against an existing Postgres', { skip }, () => {
   let server;
   before(async () => {
     server = await startServer();
@@ -42,18 +42,18 @@ describe('lib/pg.js against an existing Postgres', { skip }, () => {
   const sslOf = 'select ssl, version, pg_backend_pid() as pid from pg_stat_ssl where pid = pg_backend_pid()';
 
   it('logs in with SCRAM-SHA-256 over plain TCP (sslmode=disable)', async () => {
-    const r = await one(withMode('disable'), sslOf, [], { park: null });
+    const r = await one(withMode('disable'), sslOf, [], { park: false });
     assert.equal(r.rows && r.rows[0].ssl, false, JSON.stringify(r));
   });
 
   it(`logs in over TLS, verifying the certificate (sslmode=${TLS})`, async () => {
-    const r = await one(withMode(TLS), sslOf, [], { park: null });
+    const r = await one(withMode(TLS), sslOf, [], { park: false });
     assert.equal(r.rows && r.rows[0].ssl, true, JSON.stringify(r));
     assert.match(r.rows[0].version, /^TLSv1\.[23]$/);
   });
 
   it('refuses a certificate that does not name the host (sslmode=verify-full)', { skip: TLS === 'verify-full' && 'the certificate names the host' }, async () => {
-    const r = await one(withMode('verify-full'), 'select 1', [], { park: null });
+    const r = await one(withMode('verify-full'), 'select 1', [], { park: false });
     assert.equal(r.error, 'SocketError', JSON.stringify(r));
     assert.match(r.message, /certificate/);
   });
