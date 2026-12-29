@@ -4,7 +4,7 @@ A starting point for your own [isère](https://github.com/jeeyo/isere) app: HTTP
 
 ```
 CMakeLists.txt        your project: includes isère, builds the app into firmware
-isere.json            the app's name, description, version and env
+isere.json            the app's name, description and env
 jsconfig.json         types for the editor, from isère
 package.json          the isère version, from npm: the runtime, its build and its guides
 app/index.js          the handler: every request that isn't a file in app/
