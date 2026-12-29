@@ -68,7 +68,7 @@ async function measure(build, env) {
         lat.push(Number(process.hrtime.bigint() - s) / 1000);
       }
       p50 = median(lat);
-      perRequest = JSON.parse((await get('/__metrics')).body).routes.find((r) => r.path === '/').mean_phase_us;
+      perRequest = JSON.parse((await get('/__metrics')).body).routes.find((r) => r.path === '*').mean_phase_us;  // index.js
     }
     child.kill('SIGINT');
     await new Promise((r) => child.on('exit', r));

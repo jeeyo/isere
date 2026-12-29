@@ -50,7 +50,8 @@ export async function startServer({ valgrind = null, env = {} } = {}) {
     return { url, version, stop: async () => ({ remote: true }), output: () => '' };
   }
 
-  const binary = path.join(buildDir, 'isere');
+  // ISERE_BINARY: another app's binary in that build directory (tests/postgres)
+  const binary = path.join(buildDir, process.env.ISERE_BINARY || 'isere');
   if (!existsSync(binary)) {
     throw new Error(`no Linux build in ${buildDir}; run tools/linux.sh or set ISERE_BUILD_DIR`);
   }
@@ -63,7 +64,8 @@ export async function startServer({ valgrind = null, env = {} } = {}) {
     if (err.message.startsWith('something is already')) throw err;
   }
 
-  const [cmd, args] = valgrind ? ['valgrind', [...valgrind, './isere']] : ['./isere', []];
+  const exe = './' + path.basename(binary);
+  const [cmd, args] = valgrind ? ['valgrind', [...valgrind, exe]] : [exe, []];
   const child = spawn(cmd, args, {
     cwd: buildDir,
     env: { ...process.env, ...DEFAULT_ENV, ...env },

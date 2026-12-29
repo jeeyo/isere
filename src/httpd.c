@@ -10,6 +10,8 @@
 #include "app.h"
 #include "crypto.h"
 #include "engine.h"
+#include "outbound.h"
+#include "socket.h"
 #include "fetch.h"
 #include "http_parser.h"
 #include "loop.h"
@@ -1389,7 +1391,7 @@ static void __on_connection(uv_loop_t *loop, uv__io_t *w, unsigned int events)
       return;
     }
 
-    int self = ip[0] == '1' && strcmp(ip, "127.0.0.1") == 0 && isere_fetch_is_own_port(port);
+    int self = ip[0] == '1' && strcmp(ip, "127.0.0.1") == 0 && isere_outbound_is_own_port(port);
     int room = self ? __s.active_self < ISERE_HTTPD_SELF_RESERVE
       : (__s.active < __s.max_conns || __evict_idle());
     if (!room) {
@@ -1467,6 +1469,7 @@ static void __httpd_task(void *param)
 
   isere_loop_init();
   isere_fetch_init();
+  isere_socket_init();
 
   if (isere_engine_init() < 0) {
     httpd->logger->error(ISERE_HTTPD_LOG_TAG, "unable to start the JS engine");
@@ -1513,6 +1516,8 @@ exit:
     isere_tcp_close(__s.serverfd);
   }
   isere_timer_stop(&__s.tick);
+  // sockets before fetch: fetch's deinit frees the TLS configuration both use
+  isere_socket_deinit();
   isere_fetch_deinit();
   isere_loop_deinit();
   isere_metrics_deinit();

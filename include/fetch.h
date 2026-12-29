@@ -50,9 +50,6 @@ int isere_fetch_start(js_vm_t *vm, const isere_fetch_request_t *request, js_ref_
 void isere_fetch_cancel_request(uint32_t request_id);
 void isere_fetch_cancel_vm(js_vm_t *vm);
 
-// local TCP port of an outbound connection, so httpd can recognise connections
-// this server opened to itself
-int isere_fetch_is_own_port(uint16_t port);
 
 // called by fetch when a request finishes (src/engine.c)
 void isere_engine_fetch_done(js_vm_t *vm, uint32_t request_id, js_ref_t fn, const isere_fetch_result_t *result);

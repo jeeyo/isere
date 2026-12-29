@@ -1,5 +1,6 @@
 # Embeds isère's application into C:
-#   cmake -DAPP_DIRS="dir1|dir2" [-DMANIFEST=isere.json] [-DAPP_TARGET=name] -DPRELUDE=file -DOUTPUT=app_bundle.c -P bundle_app.cmake
+#   cmake -DAPP_DIRS="dir1|dir2" [-DMANIFEST=isere.json] [-DAPP_TARGET=name] [-DCA_FILE=roots.pem]
+#         -DPRELUDE=file -DOUTPUT=app_bundle.c -P bundle_app.cmake
 #
 # The manifest, isere.json at the project's root (not in an app directory), describes the app:
 #   { "name": "my-app", "description": "...", "version": "1.0.0", "env": { ... } }
@@ -220,6 +221,20 @@ if(part_index EQUAL 0)
   set(part_entries "  { NULL, NULL, 0 },\n")
 endif()
 
+# CA certificates for TLS, in flash in place of a file (boards have no file system)
+if(CA_FILE)
+  file(READ "${CA_FILE}" ca_text)
+  string(FIND "${ca_text}" "-----BEGIN CERTIFICATE-----" ca_begin)
+  if(ca_begin LESS 0)
+    message(FATAL_ERROR "CA_FILE ${CA_FILE} has no PEM certificate (-----BEGIN CERTIFICATE-----)")
+  endif()
+  c_bytes("${CA_FILE}" ca_bytes)
+  string(APPEND arrays "static const char __ca_pem[] = { ${ca_bytes} };\n")
+  set(ca_entry "__ca_pem, ${ca_bytes_LEN}")
+else()
+  set(ca_entry "NULL, 0")
+endif()
+
 c_string("${app_name}" app_name_c)
 c_string("${app_description}" app_description_c)
 c_string("${app_version}" app_version_c)
@@ -252,6 +267,7 @@ const isere_app_t isere_app = {
   __prelude_parts, ${part_index},
   __assets, ${num_files},
   ${app_name_c}, ${app_description_c}, ${app_version_c},
+  ${ca_entry},
 };
 ")
 # only touch the output when it changes, so unrelated edits don't rebuild it

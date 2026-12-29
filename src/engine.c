@@ -8,6 +8,7 @@
 #include "mem.h"
 #include "platform.h"
 #include "fetch.h"
+#include "socket.h"
 #include "ws.h"
 
 // Every stretch of JS work for a request goes through __run(): it sets the
@@ -281,6 +282,7 @@ static void __finalize(js_request_t *st)
   // what a request leaves running is cancelled when it completes
   __clear_timers(NULL, req->id);
   isere_fetch_cancel_request(req->id);
+  isere_socket_cancel_request(req->id);
 
   req->engine = NULL;
   isere_free(st);
@@ -338,6 +340,7 @@ static int __after_run(js_vm_t *vm)
   }
   __clear_timers(vm, 0);
   isere_fetch_cancel_vm(vm);
+  isere_socket_cancel_vm(vm);
 
   struct uv__queue *q = uv__queue_head(&__e.inflight);
   while (q != &__e.inflight) {
@@ -421,6 +424,38 @@ static int __deliver_fetch(js_vm_t *vm, void *arg)
   __fetch_arg_t *a = (__fetch_arg_t *)arg;
   js_vm_fetch_done(vm, a->fn, a->result);
   return 0;
+}
+
+typedef struct {
+  js_ref_t fn;
+  const char *error;
+  const uint8_t *data;
+  size_t len;
+  int kind;
+} __callback_arg_t;
+
+static int __deliver_callback(js_vm_t *vm, void *arg)
+{
+  __callback_arg_t *a = (__callback_arg_t *)arg;
+  js_vm_callback(vm, a->fn, a->error, a->data, a->len, a->kind);
+  return 0;
+}
+
+void isere_engine_callback(js_vm_t *vm, uint32_t request_id, js_ref_t fn, const char *error,
+  const uint8_t *data, size_t len, int kind)
+{
+  isere_request_t *req = request_id ? isere_js_find_request(request_id) : NULL;
+  __callback_arg_t arg = { fn, error, data, len, kind };
+  __run(vm, req, __deliver_callback, &arg);
+  js_vm_release(vm, fn);
+  if (__after_run(vm)) {
+    return;
+  }
+
+  js_request_t *st = __state(req);
+  if (st != NULL && req->responded) {
+    __finalize(st);
+  }
 }
 
 void isere_engine_fetch_done(js_vm_t *vm, uint32_t request_id, js_ref_t fn, const isere_fetch_result_t *result)
@@ -571,6 +606,7 @@ void isere_engine_deinit(void)
   if (__e.warm != NULL) {
     __clear_timers(__e.warm, 0);
     isere_fetch_cancel_vm(__e.warm);
+    isere_socket_cancel_vm(__e.warm);
     uint32_t leftovers = js_vm_free(__e.warm);
     isere_metrics_js_leftover_objects(leftovers);
     isere_metrics_js_instance(0);
@@ -591,6 +627,144 @@ const isere_app_module_t *isere_app_asset(const char *name, size_t name_len)
     if (strlen(a->name) == name_len && memcmp(a->name, name, name_len) == 0) {
       return a;
     }
+  }
+  return NULL;
+}
+
+// ------------------------------------------------------------- for the bindings
+
+static inline char __lower(char c)
+{
+  return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+}
+
+static int __same_name(const char *buf, const http_header_t *a, const http_header_t *b)
+{
+  if (a->name.len != b->name.len) {
+    return 0;
+  }
+  for (uint32_t i = 0; i < a->name.len; i++) {
+    if (__lower(buf[a->name.off + i]) != __lower(buf[b->name.off + i])) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+isere_js_header_t *isere_js_request_headers(const isere_request_t *req, size_t *count)
+{
+  const char *buf = req->buf;
+  const http_header_t *h = req->headers;
+  size_t n = req->head->num_headers;
+  *count = 0;
+  if (n == 0) {
+    return NULL;
+  }
+
+  size_t text = 0;
+  for (size_t i = 0; i < n; i++) {
+    text += h[i].name.len + h[i].value.len + 2;
+  }
+  isere_js_header_t *out = isere_malloc(n * sizeof(isere_js_header_t) + text);
+  if (out == NULL) {
+    *count = 1;
+    return NULL;
+  }
+  char *t = (char *)(out + n);
+
+  // a few dozen headers at most (the head is 8 KB), so comparing pairs is cheap
+  size_t m = 0;
+  for (size_t i = 0; i < n; i++) {
+    int seen = 0;
+    for (size_t k = 0; k < i && !seen; k++) {
+      seen = __same_name(buf, &h[k], &h[i]);
+    }
+    if (seen) {
+      continue;
+    }
+    out[m].name = t;
+    out[m].name_len = h[i].name.len;
+    for (uint32_t c = 0; c < h[i].name.len; c++) {
+      *t++ = __lower(buf[h[i].name.off + c]);
+    }
+    out[m].value = t;
+    memcpy(t, buf + h[i].value.off, h[i].value.len);
+    t += h[i].value.len;
+    for (size_t j = i + 1; j < n; j++) {
+      if (__same_name(buf, &h[i], &h[j])) {
+        *t++ = ',';
+        *t++ = ' ';
+        memcpy(t, buf + h[j].value.off, h[j].value.len);
+        t += h[j].value.len;
+      }
+    }
+    out[m].value_len = (size_t)(t - out[m].value);
+    m++;
+  }
+  *count = m;
+  return out;
+}
+
+static int __is_alpha(char c)
+{
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+int isere_js_url_split(const char *s, size_t len, http_span_t parts[5])
+{
+  // as /^([a-zA-Z][a-zA-Z0-9+.-]*:)\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/
+  size_t i = 0;
+  if (len == 0 || !__is_alpha(s[0])) {
+    return -1;
+  }
+  while (i < len && (__is_alpha(s[i]) || (s[i] >= '0' && s[i] <= '9') || s[i] == '+' || s[i] == '.' || s[i] == '-')) {
+    i++;
+  }
+  if (i >= len || s[i] != ':' || i + 2 >= len || s[i + 1] != '/' || s[i + 2] != '/') {
+    return -1;
+  }
+  parts[0].off = 0;
+  parts[0].len = (uint32_t)(i + 1);
+  i += 3;
+
+  size_t start = i;
+  while (i < len && s[i] != '/' && s[i] != '?' && s[i] != '#') i++;
+  parts[1].off = (uint32_t)start;
+  parts[1].len = (uint32_t)(i - start);
+
+  start = i;
+  while (i < len && s[i] != '?' && s[i] != '#') i++;
+  parts[2].off = (uint32_t)start;
+  parts[2].len = (uint32_t)(i - start);
+
+  start = i;
+  if (i < len && s[i] == '?') {
+    while (i < len && s[i] != '#') i++;
+  }
+  parts[3].off = (uint32_t)start;
+  parts[3].len = (uint32_t)(i - start);
+
+  start = i;
+  for (; i < len; i++) {
+    // '.' in the regex doesn't match line terminators
+    if (s[i] == '\n' || s[i] == '\r') {
+      return -1;
+    }
+  }
+  parts[4].off = (uint32_t)start;
+  parts[4].len = (uint32_t)(len - start);
+  return 0;
+}
+
+const char *isere_js_builtin_module(const char *name, size_t len, size_t *source_len)
+{
+  // connect(), shaped like Workers' but under isère's own name; the prelude builds it the
+  // first time it is imported
+  static const char sockets[] =
+    "const s = isere._sockets();\nexport const connect = s.connect;\nexport const park = s.park;\nexport const unpark = s.unpark;\n";
+  if (len == 13 && memcmp(name, "isere:sockets", 13) == 0) {
+    *source_len = sizeof(sockets) - 1;
+    return sockets;
   }
   return NULL;
 }

@@ -59,7 +59,7 @@ There is no routing table. What a file does follows from where it is:
 - **Other `*.js` files at the top** are modules, imported by file name (`./jwt.js`). They are not served. `.js` files in subdirectories are static files (for a browser).
 - **Every other file** is served as it is at its path (`app/logo.svg` at `/logo.svg`, `app/.well-known/jwks.json` at `/.well-known/jwks.json`) from flash, without touching JS, with a content type from its extension (text as UTF-8). An `index.html` is served at its directory too: `app/index.html` at `/`, `app/docs/index.html` at `/docs/`, and then `index.js` never sees those paths. Only `GET` and `HEAD`; other methods answer 405. Paths match exactly, without the query. The same file can be read from JS with `isere.asset()`; see [Data in flash](#data-in-flash-assets).
 - **Names starting with `.`** are left out (`.gitignore`, `.DS_Store`), except `.well-known/`.
-- isère's own endpoints are always there: `GET /__version` (name and version from `isere.json`, build ID and engine) and `GET /__metrics` (see [Measuring](#measuring)). Don't use these paths.
+- isère's own endpoints are always there: `GET /__version` (name and version from `isere.json`, build ID and engine) and `GET /__metrics`. Don't use these paths.
 
 ## Handlers
 
@@ -80,7 +80,7 @@ export default {
 - Redirects are ordinary responses: `new Response(null, { status: 302, headers: { location: target } })`.
 - A thrown error or a rejected promise answers **500**; a handler that hasn't answered after **5 s** gets **504**, and a busy loop is interrupted at that deadline.
 - Modules import each other with relative names: `import { verify } from './jwt.js'`. Module-level state (caches, counters) persists across requests; it is lost if the engine instance is replaced after an out-of-memory error.
-- **Work ends with the response.** When a handler responds, isère cancels that request's pending timers and `fetch`es. `ctx.waitUntil(promise)` exists for compatibility but does not extend the request, so finish everything before responding.
+- **Work ends with the response.** When a handler responds, isère cancels that request's pending timers and `fetch`es and closes its sockets. `ctx.waitUntil(promise)` exists for compatibility but does not extend the request, so finish everything before responding.
 
 ## What exists in JS
 
@@ -89,18 +89,46 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 | Global | Notes |
 |---|---|
 | `Request`, `Response`, `Headers` | As above. Header names are lower-cased. |
-| `fetch(url, init)` | HTTP and HTTPS, 10 s timeout, responses up to 128 KB, `Connection: close`. Rejects with `TypeError('fetch failed: ...')`. A fetch to `127.0.0.1` reaches the app's own server. HTTPS verifies certificates against a CA bundle read from a file (`ISERE_CA_FILE` on Linux); boards have no CA bundle yet, so **HTTPS fetches fail on a board** and only plain HTTP works there. |
+| `fetch(url, init)` | HTTP and HTTPS, 10 s timeout, responses up to 128 KB, `Connection: close`. Rejects with `TypeError('fetch failed: ...')`. A fetch to `127.0.0.1` reaches the app's own server. HTTPS verifies certificates against the CA bundle (see [CA certificates](#ca-certificates)); a board has none unless the app embeds one, and without it **HTTPS fails on a board**. |
+| `connect(address, options)`, imported from `'isere:sockets'` | Outbound TCP, shaped like Workers' `connect()` from `'cloudflare:sockets'` (which isère doesn't provide under that name): `address` is `"host:port"` or `{ hostname, port }`; `options.secureTransport` `"off"` (default), `"on"` (TLS from the start, verified like HTTPS `fetch`) or `"starttls"` (plain until `socket.startTls()`). The socket has `opened`, `closed`, `close()`, `readable.getReader()` (`read()`, `cancel()`, `releaseLock()`) and `writable.getWriter()` (`write()` of bytes or a string, `close()`, `releaseLock()`); reads and writes may start before `opened` resolves. Only while handling a request; closed when that request has responded. A peer's close ends reading and closes the socket (no half-open sockets), and `writer.close()` closes the whole socket. At most 8 at once (2 on the FRDM-K64F); reads hand over up to 4 KB (1 KB). `socket.startTls({ expectedServerHostname })` (only with `"starttls"`, on an open socket with no read or write in progress) returns a new socket doing TLS over the same connection, its `opened` resolving once the server's certificate is verified for that name (default: the hostname connected to; `checkHostname: false` verifies only that the CA bundle signed it); the old socket and its reader and writer can no longer be used. `park(socket, key, { idleMs })` and `unpark(key)`, from the same module, keep an idle open socket for a later request (a connection pool): parked, it belongs to no request and is closed if the peer sends anything or closes, after `idleMs` (default 5 minutes), or when another is parked under the same key; `unpark(key)` returns it as a socket of the running request, or `null`. Parked sockets count against the limit. |
 | `URL`, `URLSearchParams` | A small implementation: `protocol host hostname port pathname search hash origin href searchParams`. `URL.canParse`. No user:password, no IPv6 literals. |
-| `crypto.subtle.importKey` (JWK: RSASSA-PKCS1-v1_5, ECDSA P-256), `verify`, `digest` (SHA-256/384/512); `crypto.getRandomValues` | No signing, encryption or key generation. |
+| `crypto.subtle.importKey` (JWK: RSASSA-PKCS1-v1_5, ECDSA P-256; raw: HMAC, PBKDF2), `sign` and `verify` (HMAC), `verify` (RSA, ECDSA), `digest`, `deriveBits` (PBKDF2), all with SHA-256/384/512; `crypto.getRandomValues` | Signing only with HMAC; no encryption, key generation, `exportKey` or `deriveKey`. PBKDF2 runs in C, where the handler deadline can't interrupt it, so it is capped at 10,000 iterations. |
 | `TextEncoder`, `TextDecoder` | UTF-8 only. |
 | `atob`, `btoa` | |
+| `Uint8Array.fromBase64`, `Uint8Array.fromHex`, and `toBase64()`, `toHex()` on a `Uint8Array` | As in ES2026, with `alphabet` (`base64`, `base64url`), `lastChunkHandling` and `omitPadding`; not `setFromBase64`/`setFromHex`. |
 | `WebSocketPair`, `WebSocket`, `MessageEvent`, `CloseEvent` | Server-side sockets the Workers way: `const [client, server] = Object.values(new WebSocketPair())`, `server.accept()`, `server.addEventListener('message', ...)`, then `return new Response(null, { status: 101, webSocket: client })`. A non-upgrade request answered this way gets 426. `send()` takes strings and bytes; binary messages arrive as `ArrayBuffer`. Messages up to 16 KB (`ISERE_WS_MAX_MESSAGE`), 64 KB queued per socket before it is closed with 1008, a ping every 30 s. Each event gets the handler deadline: a runaway listener closes its socket with 1011, a throwing one is logged. One connection is always kept for plain HTTP, so a board with 4 connections holds 3 sockets. No outgoing sockets (`new WebSocket(url)` throws), no subprotocol negotiation or compression. |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`, `performance.now()` | Timers belong to the request that set them and are cancelled when it responds. |
 | `console.log/info/warn/error` | Lines go to stderr on Linux and to the UART on a board. |
 | `isere.asset(name)` | A file of the app by its path (`"table.bin"`), read from flash in slices; see below. |
 | `isere.spin(ms)`, `isere.alloc(bytes)` | Calibration helpers; not for apps. |
 
-Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `window`, `document`, `localStorage`), outgoing WebSockets, `ReadableStream` bodies, `FormData`, `Blob`, `caches`, KV or any storage. Data an app needs must be in its source, config or assets, or be fetched.
+Not available: Node.js or browser APIs (`require`, `process`, `Buffer`, `fs`, `net`, `window`, `document`, `localStorage`), outgoing WebSockets, `ReadableStream` bodies, `FormData`, `Blob`, `caches`, KV or any storage. Data an app needs must be in its source, config or assets, or be fetched.
+
+## Postgres
+
+isère ships a Postgres client, `lib/pg.js` (the wire protocol over `connect()`, SCRAM-SHA-256 logins). Lay isère's `lib/` under the app and import it like an app module ([`examples/postgres`](examples/postgres)):
+
+```cmake
+isere_add_app(<target> APP_DIRS ${ISERE_PATH}/lib app)     # in an app repository: isere/lib
+```
+
+```js
+import { connect } from 'isere:sockets'
+import { postgres } from './pg.js'
+
+const sql = postgres(env.DATABASE_URL, { connect })        // postgres://user:password@host:port/db
+const rows = await sql`select id, name from users where id = ${id}`
+await sql.begin(async (tx) => { await tx`update ...`; await tx`insert ...` })
+await sql.end()
+```
+
+- Values in a template are always sent as parameters, never as SQL. `sql.query(text, values)` takes a string with `$1, $2...`.
+- A statement resolves to its rows, objects keyed by column, with `.command` (`SELECT`, `INSERT`...), `.count` and `.columns`. `bool`, `int2/int4`, `oid`, `float4/float8` become numbers or booleans, `json/jsonb` parsed values, `bytea` a `Uint8Array`, `NULL` `null`; `int8` and `numeric` stay strings (`{ bigint: true }` makes `int8` a `BigInt`), and everything else, dates included, is text.
+- A failed statement rejects with a `PostgresError` carrying `code` (SQLSTATE), `detail`, `hint`, `position`; the connection stays usable. `sql.begin(fn)` commits if `fn` resolves and rolls back if it throws.
+- A result over `maxRows` (default 1000) or `maxResultBytes` (default 32 KB of row data) rejects; the connection stays usable.
+- Statements on one `sql` run one at a time, on one connection opened on first use. The connection is the request's: make `sql` per request, and `sql.end()` before responding.
+- Pass `park` and `unpark` too (`import { connect, park, unpark } from 'isere:sockets'`, then `postgres(url, { connect, park, unpark })`) and `sql.end()` parks an idle connection outside a transaction, one per URL, for the next request's `sql` with that URL: no new TLS handshake or login. A parked connection the server has dropped is replaced; if the drop is only found by the first statement, that statement is sent again, once, on a new connection, unless the server had answered it. `idleMs` sets how long one may stay parked (default 5 minutes).
+- TLS through `sslmode` in the URL: `require` and `verify-full` send Postgres' `SSLRequest` and upgrade with `startTls()`, verifying the server's certificate against the CA bundle and its name (stricter than libpq's `require`, which verifies nothing); `verify-ca` verifies the chain but not the name, for a server whose certificate names other hosts (a Kubernetes Service reached by IP); `disable` stays plain. The default is `require`, except for `localhost` and `127.0.0.1`. On a board, embed the CA that signs the server's certificate (see [CA certificates](#ca-certificates)). MD5 passwords are not supported; cleartext ones only over TLS.
 
 ## JavaScript: write for both engines
 
@@ -123,10 +151,8 @@ On the FRDM-K64F (Cortex-M4F at 120 MHz, 256 KB of SRAM):
 | Flash for code + embedded app | 1 MB, about 600 KB used by isère with JerryScript |
 
 - **Source text is cheap, objects are not.** The app's source sits in flash, but compiling it puts bytecode and every string literal into the JS heap, and every object, array element and property costs heap. Large tables written as object or array literals are the usual way to run out: a 3,600-entry dictionary of short strings took about 600 KB. Keep big data out of JS objects: put it in an asset and read only the slice a request needs, compute it, or fetch it.
-- `index.js` and everything it imports is loaded once, at boot, and stays resident. `/__metrics` reports its resident size (the route with path `*`).
-- Garbage collection runs whenever the JS heap grows by 1/32 of its size (3 KB on the board), so its cost spreads evenly over requests rather than pausing occasionally.
+- `index.js` and everything it imports is loaded once, at boot, and stays resident.
 - When JerryScript runs out of heap, the request gets a 500 and isère replaces the engine instance (module state is lost). Out-of-C-memory answers 503.
-- CPU: a minimal JS handler costs about 3 ms per request on the board; an RS256 signature verification about 90 ms.
 
 ## Data in flash (assets)
 
@@ -142,6 +168,19 @@ t.text(offset, length)               // the slice decoded as UTF-8
 - Only the slice you read lands in the JS heap, so design the file for small reads: fixed-size records, an index at the start, sorted keys for binary search.
 - Out-of-range reads throw a `RangeError`. Every such file is also served over HTTP at its path; there is no way to embed one without serving it.
 - Generate binary assets with a script in the app repository and commit the output, or generate them in `CMakeLists.txt` before `isere_add_app` runs.
+
+## CA certificates
+
+HTTPS `fetch`, `connect()` with TLS and `pg.js` verify the server's certificate against a CA bundle. A board has no file system, so the app embeds the bundle in flash:
+
+```cmake
+isere_add_app(my_app APP_DIRS app CA_FILE roots.pem)
+```
+
+- `roots.pem` holds PEM certificates (`-----BEGIN CERTIFICATE-----`), committed to the app repository. It is not served and JS can't read it.
+- Embed only the roots the app's hosts chain to: each is parsed into C heap the first time TLS is used and stays there. `openssl s_client -connect host:443 -showcerts` shows a host's chain; the last certificate's issuer is the root to embed. A self-hosted server's own CA works the same way.
+- On Linux, `ISERE_CA_FILE` (a file) wins over the embedded bundle, and without either the system's bundle (`/etc/ssl/certs/ca-certificates.crt`) is used.
+- A board doesn't check certificate dates, so an expired certificate is accepted there. A CA that is rotated (a self-hosted one, say) has to be embedded again.
 
 ## Building and running
 
@@ -182,16 +221,6 @@ A new port adds its `AGENTS.md` and a row here ([`PORTING.md`](PORTING.md) is ho
 - Test on both engines on Linux, then on the board: a test suite that takes the base URL from an environment variable runs unchanged against `http://<board ip>:8080`.
 - CI (`.github/workflows/build.yml`) builds and runs the app on Linux with both engines and builds the FRDM-K64F firmware. Building is isère's `isere/.github/actions/build-app` (submodules, toolchain, build, the firmware as an artifact; its inputs are in its `action.yml`), after `git submodule update --init isere`. Add your tests after it.
 
-## Measuring
-
-Every response has a `Server-Timing` header: `wall`, `cpu` (ms), `alloc`, `peak`, `net` (bytes) and `conn` (bytes the connection held). `GET /__metrics` (add `?gc=1` to collect garbage first) reports:
-
-- `device`: `heap_size`, `heap_free`, `heap_min_free`, `heap_in_use`, `cpu_utilisation`, `httpd_stack_used`;
-- `js`: `heap_used` (the JS heap) and `restarts` (engine instances replaced after running out of memory);
-- `routes[]`: `count`, `errors`, `p50_us`, `p99_us`, `mean_cpu_us`, `mean_alloc` and `resident` (JS heap) for `index.js` (path `*`) and for each static file; 404s and 405s that never reached JS are under `(unrouted)`.
-
-Check `js.heap_used` and `index.js`'s `resident` after exercising every path, and `heap_min_free` after a load test: on the board the JS heap must stay well under 96 KB.
-
 ## Updating isère
 
 Dependabot opens a pull request when isère's `main` moves (`.github/dependabot.yml`), and the app's CI checks it. By hand:
@@ -201,4 +230,4 @@ git -C isere fetch && git -C isere checkout <commit-or-tag>
 git -C isere submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls 3rdparty/lwip
 ```
 
-isère's `README.md`, `PORTING.md` and `BENCHMARK.md` (next to this file) have the details behind it. When isère changes what apps see (an API, a limit, a build step), this file changes with it, and so does the template, [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world).
+isère's `README.md` and `PORTING.md` (next to this file) have the details behind it. When isère changes what apps see (an API, a limit, a build step), this file changes with it, and so does the template, [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world).

@@ -12,6 +12,7 @@
 #include "app.h"
 #include "crypto.h"
 #include "fetch.h"
+#include "socket.h"
 #include "mem.h"
 #include "platform.h"
 #include "ws.h"
@@ -119,12 +120,16 @@ static JSValue __compile_module(JSContext *ctx, int index)
 static JSModuleDef *__load_module(JSContext *ctx, const char *name, void *opaque)
 {
   int index = __find_module(name);
-  if (index < 0) {
+  size_t builtin_len = 0;
+  const char *builtin = index < 0 ? isere_js_builtin_module(name, strlen(name), &builtin_len) : NULL;
+  if (index < 0 && builtin == NULL) {
     JS_ThrowReferenceError(ctx, "module '%s' is not in the app", name);
     return NULL;
   }
 
-  JSValue fn = __compile_module(ctx, index);
+  JSValue fn = builtin != NULL
+    ? JS_Eval(ctx, builtin, builtin_len, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY)
+    : __compile_module(ctx, index);
   if (JS_IsException(fn)) {
     return NULL;
   }
@@ -420,6 +425,241 @@ static JSValue __n_digest(JSContext *ctx, JSValueConst this_val, int argc, JSVal
   return JS_NewUint8ArrayCopy(ctx, out, (size_t)n);
 }
 
+// a Uint8Array's bytes; an empty one may have no buffer, which is not an error
+static uint8_t *__u8(JSContext *ctx, size_t *len, JSValueConst v)
+{
+  uint8_t *p = JS_GetUint8Array(ctx, len, v);
+  if (p == NULL && !JS_HasException(ctx)) {
+    *len = 0;
+    return (uint8_t *)"";
+  }
+  return p;
+}
+
+static JSValue __n_hmac(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  const char *hash = JS_ToCString(ctx, argv[0]);
+  size_t key_len = 0, len = 0;
+  uint8_t *key = hash != NULL ? __u8(ctx, &key_len, argv[1]) : NULL;
+  uint8_t *data = key != NULL ? __u8(ctx, &len, argv[2]) : NULL;
+  if (data == NULL) {
+    if (hash != NULL) JS_FreeCString(ctx, hash);
+    return JS_EXCEPTION;
+  }
+  uint8_t out[64];
+  int n = isere_crypto_hmac(atoi(hash + 4), key, key_len, data, len, out);
+  JS_FreeCString(ctx, hash);
+  if (n < 0) {
+    return JS_ThrowTypeError(ctx, "hmac failed");
+  }
+  return JS_NewUint8ArrayCopy(ctx, out, (size_t)n);
+}
+
+static JSValue __n_pbkdf2(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t iterations = 0, bytes = 0;
+  if (JS_ToUint32(ctx, &iterations, argv[3]) < 0 || JS_ToUint32(ctx, &bytes, argv[4]) < 0) {
+    return JS_EXCEPTION;
+  }
+  const char *hash = JS_ToCString(ctx, argv[0]);
+  size_t password_len = 0, salt_len = 0;
+  uint8_t *password = hash != NULL ? __u8(ctx, &password_len, argv[1]) : NULL;
+  uint8_t *salt = password != NULL ? __u8(ctx, &salt_len, argv[2]) : NULL;
+  if (salt == NULL) {
+    if (hash != NULL) JS_FreeCString(ctx, hash);
+    return JS_EXCEPTION;
+  }
+  uint8_t *out = bytes > 0 ? js_malloc(ctx, bytes) : NULL;
+  if (out == NULL) {
+    JS_FreeCString(ctx, hash);
+    return bytes > 0 ? JS_EXCEPTION : JS_ThrowRangeError(ctx, "pbkdf2: no bytes asked for");
+  }
+  int r = isere_crypto_pbkdf2(atoi(hash + 4), password, password_len, salt, salt_len, iterations, out, bytes);
+  JS_FreeCString(ctx, hash);
+  JSValue result = r < 0 ? JS_ThrowTypeError(ctx, "pbkdf2 failed") : JS_NewUint8ArrayCopy(ctx, out, bytes);
+  js_free(ctx, out);
+  return result;
+}
+
+// a request's body, read from the receive buffer (valid until its response is sent):
+// kind 0 as text, 1 as bytes
+static JSValue __n_request_body(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0, kind = 0;
+  if (JS_ToUint32(ctx, &id, argv[0]) < 0 || JS_ToUint32(ctx, &kind, argv[1]) < 0) {
+    return JS_EXCEPTION;
+  }
+  isere_request_t *req = isere_js_find_request(id);
+  if (req == NULL || req->responded) {
+    return JS_ThrowTypeError(ctx, "the request's body is gone: its response was sent");
+  }
+  const char *body = req->buf + req->body.off;
+  return kind == 0 ? JS_NewStringLen(ctx, body, req->body.len)
+    : JS_NewUint8ArrayCopy(ctx, (const uint8_t *)body, req->body.len);
+}
+
+// sockets (src/socket.c), for src/prelude/sockets.js
+static JSValue __n_socket_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t port = 0;
+  if (JS_ToUint32(ctx, &port, argv[1]) < 0) {
+    return JS_EXCEPTION;
+  }
+  if (port < 1 || port > 65535 || !JS_IsFunction(ctx, argv[3])) {
+    return JS_ThrowTypeError(ctx, "connect: bad arguments");
+  }
+  const char *host = JS_ToCString(ctx, argv[0]);
+  if (host == NULL) {
+    return JS_EXCEPTION;
+  }
+  js_ref_t fn = __ref(argv[3], ctx);
+  if (fn == NULL) {
+    JS_FreeCString(ctx, host);
+    return JS_ThrowOutOfMemory(ctx);
+  }
+  const char *error = NULL;
+  uint32_t id = isere_socket_open(__vm(ctx), host, (uint16_t)port, JS_ToBool(ctx, argv[2]), fn, &error);
+  JS_FreeCString(ctx, host);
+  return id == 0 ? JS_ThrowTypeError(ctx, "%s", error) : JS_NewUint32(ctx, id);
+}
+
+static JSValue __n_socket_write(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0;
+  if (JS_ToUint32(ctx, &id, argv[0]) < 0) {
+    return JS_EXCEPTION;
+  }
+  size_t len = 0;
+  uint8_t *data = __u8(ctx, &len, argv[1]);
+  if (data == NULL) {
+    return JS_EXCEPTION;
+  }
+  if (!JS_IsFunction(ctx, argv[2])) {
+    return JS_ThrowTypeError(ctx, "write: bad arguments");
+  }
+  js_ref_t fn = __ref(argv[2], ctx);
+  if (fn == NULL) {
+    return JS_ThrowOutOfMemory(ctx);
+  }
+  const char *error = NULL;
+  int r = isere_socket_write(__vm(ctx), id, data, len, fn, &error);
+  return r < 0 ? JS_ThrowTypeError(ctx, "%s", error) : JS_NewBool(ctx, r == 1);
+}
+
+static JSValue __n_socket_read(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0;
+  if (JS_ToUint32(ctx, &id, argv[0]) < 0) {
+    return JS_EXCEPTION;
+  }
+  if (!JS_IsFunction(ctx, argv[1])) {
+    return JS_ThrowTypeError(ctx, "read: bad arguments");
+  }
+  js_ref_t fn = __ref(argv[1], ctx);
+  if (fn == NULL) {
+    return JS_ThrowOutOfMemory(ctx);
+  }
+  const uint8_t *data = NULL;
+  const char *error = NULL;
+  int n = isere_socket_read(__vm(ctx), id, fn, &data, &error);
+  if (n == ISERE_SOCKET_PENDING) return JS_UNDEFINED;
+  if (n < 0) return JS_ThrowTypeError(ctx, "%s", error);
+  return n == 0 ? JS_NULL : JS_NewUint8ArrayCopy(ctx, data, (size_t)n);
+}
+
+static JSValue __n_socket_start_tls(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0;
+  if (JS_ToUint32(ctx, &id, argv[0]) < 0) {
+    return JS_EXCEPTION;
+  }
+  if (!JS_IsFunction(ctx, argv[2])) {
+    return JS_ThrowTypeError(ctx, "startTls: bad arguments");
+  }
+  const char *host = JS_ToCString(ctx, argv[1]);
+  if (host == NULL) {
+    return JS_EXCEPTION;
+  }
+  js_ref_t fn = __ref(argv[2], ctx);
+  if (fn == NULL) {
+    JS_FreeCString(ctx, host);
+    return JS_ThrowOutOfMemory(ctx);
+  }
+  // the 4th argument: true to skip checking that the certificate names host
+  int any_name = argc > 3 && JS_ToBool(ctx, argv[3]) > 0;
+  const char *error = NULL;
+  int r = isere_socket_start_tls(__vm(ctx), id, host, any_name, fn, &error);
+  JS_FreeCString(ctx, host);
+  return r < 0 ? JS_ThrowTypeError(ctx, "%s", error) : JS_UNDEFINED;
+}
+
+static JSValue __n_socket_park(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0, idle_ms = 0;
+  if (JS_ToUint32(ctx, &id, argv[0]) < 0 || JS_ToUint32(ctx, &idle_ms, argv[2]) < 0) {
+    return JS_EXCEPTION;
+  }
+  size_t len = 0;
+  const char *key = JS_ToCStringLen(ctx, &len, argv[1]);
+  if (key == NULL) {
+    return JS_EXCEPTION;
+  }
+  const char *error = NULL;
+  int r = isere_socket_park(__vm(ctx), id, key, len, idle_ms, &error);
+  JS_FreeCString(ctx, key);
+  return r < 0 ? JS_ThrowTypeError(ctx, "%s", error) : JS_UNDEFINED;
+}
+
+static JSValue __n_socket_unpark(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  size_t len = 0;
+  const char *key = JS_ToCStringLen(ctx, &len, argv[0]);
+  if (key == NULL) {
+    return JS_EXCEPTION;
+  }
+  uint32_t id = isere_socket_unpark(__vm(ctx), key, len);
+  JS_FreeCString(ctx, key);
+  return JS_NewUint32(ctx, id);
+}
+
+static JSValue __n_socket_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0;
+  if (JS_ToUint32(ctx, &id, argv[0]) < 0) {
+    return JS_EXCEPTION;
+  }
+  isere_socket_close(id);
+  return JS_UNDEFINED;
+}
+
+static JSValue __n_url_split(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  size_t len = 0;
+  const char *s = JS_ToCStringLen(ctx, &len, argv[0]);
+  if (s == NULL) {
+    return JS_EXCEPTION;
+  }
+  http_span_t parts[5];
+  JSValue result;
+  if (isere_js_url_split(s, len, parts) < 0) {
+    result = JS_NULL;
+  } else {
+    char scheme[64];
+    size_t n = parts[0].len < sizeof(scheme) ? parts[0].len : sizeof(scheme);
+    for (size_t i = 0; i < n; i++) {
+      scheme[i] = (s[i] >= 'A' && s[i] <= 'Z') ? (char)(s[i] - 'A' + 'a') : s[i];
+    }
+    result = JS_NewArray(ctx);
+    JS_SetPropertyUint32(ctx, result, 0, parts[0].len <= sizeof(scheme)
+      ? JS_NewStringLen(ctx, scheme, n) : JS_NewStringLen(ctx, s, parts[0].len));
+    for (uint32_t i = 1; i < 5; i++) {
+      JS_SetPropertyUint32(ctx, result, i, JS_NewStringLen(ctx, s + parts[i].off, parts[i].len));
+    }
+  }
+  JS_FreeCString(ctx, s);
+  return result;
+}
+
 static JSValue __n_random_fill(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {
   size_t len = 0;
@@ -575,6 +815,17 @@ static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("wsClose", 3, __n_ws_close),
   JS_CFUNC_DEF("verify", 6, __n_verify),
   JS_CFUNC_DEF("digest", 2, __n_digest),
+  JS_CFUNC_DEF("hmac", 3, __n_hmac),
+  JS_CFUNC_DEF("pbkdf2", 5, __n_pbkdf2),
+  JS_CFUNC_DEF("requestBody", 2, __n_request_body),
+  JS_CFUNC_DEF("urlSplit", 1, __n_url_split),
+  JS_CFUNC_DEF("socketOpen", 4, __n_socket_open),
+  JS_CFUNC_DEF("socketWrite", 3, __n_socket_write),
+  JS_CFUNC_DEF("socketRead", 2, __n_socket_read),
+  JS_CFUNC_DEF("socketClose", 1, __n_socket_close),
+  JS_CFUNC_DEF("socketStartTls", 4, __n_socket_start_tls),
+  JS_CFUNC_DEF("socketPark", 3, __n_socket_park),
+  JS_CFUNC_DEF("socketUnpark", 1, __n_socket_unpark),
   JS_CFUNC_DEF("randomFill", 1, __n_random_fill),
   JS_CFUNC_DEF("fetch", 5, __n_fetch),
   JS_CFUNC_DEF("spin", 1, __n_spin),
@@ -811,26 +1062,35 @@ int js_vm_dispatch(js_vm_t *vm, isere_request_t *req)
   const char *buf = req->buf;
   const http_request_head_t *head = req->head;
 
-  // the one copy from the receive buffer into the engine, length-aware
-  JSValue headers = JS_NewArray(ctx);
-  for (size_t i = 0; i < head->num_headers; i++) {
-    const http_header_t *h = &req->headers[i];
-    JS_SetPropertyUint32(ctx, headers, (uint32_t)(2 * i), JS_NewStringLen(ctx, buf + h->name.off, h->name.len));
-    JS_SetPropertyUint32(ctx, headers, (uint32_t)(2 * i + 1), JS_NewStringLen(ctx, buf + h->value.off, h->value.len));
+  // names lower-cased and repeats merged here, so the prelude adopts the arrays as its
+  // Headers instead of appending one header at a time
+  size_t count = 0;
+  isere_js_header_t *hs = isere_js_request_headers(req, &count);
+  if (hs == NULL && count > 0) {
+    return -1;
   }
+  JSValue names = JS_NewArray(ctx);
+  JSValue values = JS_NewArray(ctx);
+  for (size_t i = 0; i < count; i++) {
+    JS_SetPropertyUint32(ctx, names, (uint32_t)i, JS_NewStringLen(ctx, hs[i].name, hs[i].name_len));
+    JS_SetPropertyUint32(ctx, values, (uint32_t)i, JS_NewStringLen(ctx, hs[i].value, hs[i].value_len));
+  }
+  isere_free(hs);
 
-  JSValue args[7] = {
+  JSValue args[8] = {
     JS_NewInt32(ctx, req->route),
     JS_NewUint32(ctx, req->id),
     JS_NewStringLen(ctx, buf + head->method.off, head->method.len),
     JS_NewStringLen(ctx, buf + head->path.off, head->path.len),
     JS_NewStringLen(ctx, buf + head->query.off, head->query.len),
-    headers,
-    JS_NewStringLen(ctx, buf + req->body.off, req->body.len),
+    names,
+    values,
+    // the body stays in the receive buffer until the handler reads it (requestBody)
+    JS_NewUint32(ctx, (uint32_t)req->body.len),
   };
 
-  JSValue r = JS_Call(ctx, vm->dispatch, JS_UNDEFINED, 7, args);
-  for (int i = 0; i < 7; i++) {
+  JSValue r = JS_Call(ctx, vm->dispatch, JS_UNDEFINED, 8, args);
+  for (int i = 0; i < 8; i++) {
     JS_FreeValue(ctx, args[i]);
   }
   if (JS_IsException(r)) {
@@ -921,6 +1181,29 @@ void js_vm_fetch_done(js_vm_t *vm, js_ref_t fn, const isere_fetch_result_t *resu
   }
   if (JS_IsException(r)) {
     __dump_exception(ctx, "fetch callback");
+  }
+  JS_FreeValue(ctx, r);
+}
+
+void js_vm_callback(js_vm_t *vm, js_ref_t fn, const char *error, const uint8_t *data, size_t len, int kind)
+{
+  JSContext *ctx = vm->ctx;
+  JSValue args[2];
+  int argc = 0;
+  if (error != NULL) {
+    args[argc++] = JS_NewString(ctx, error);
+  } else if (kind != JS_CB_NONE) {
+    args[argc++] = JS_UNDEFINED;
+    args[argc++] = kind == JS_CB_BYTES ? JS_NewUint8ArrayCopy(ctx, data, len) : JS_NULL;
+  }
+  JSValue f = JS_DupValue(ctx, ((qjs_ref_t *)fn)->value);
+  JSValue r = JS_Call(ctx, f, JS_UNDEFINED, argc, args);
+  JS_FreeValue(ctx, f);
+  for (int i = 0; i < argc; i++) {
+    JS_FreeValue(ctx, args[i]);
+  }
+  if (JS_IsException(r)) {
+    __dump_exception(ctx, "callback");
   }
   JS_FreeValue(ctx, r);
 }

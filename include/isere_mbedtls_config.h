@@ -1,8 +1,9 @@
 #ifndef ISERE_MBEDTLS_CONFIG_H_
 #define ISERE_MBEDTLS_CONFIG_H_
 
-// mbedTLS for isère: JWT signature verification (crypto.subtle) and a TLS 1.2
-// client for fetch(). Everything else is left out to keep the image small.
+// mbedTLS for isère: crypto.subtle (JWT signature verification, HMAC, PBKDF2)
+// and a TLS 1.2 and 1.3 client for fetch() and connect(). Everything else is left out to
+// keep the image small.
 
 // allocations go through isère's accounting allocator (mbedtls_platform_set_calloc_free)
 #define MBEDTLS_PLATFORM_C
@@ -25,6 +26,7 @@
 #define MBEDTLS_SHA256_C
 #define MBEDTLS_SHA384_C
 #define MBEDTLS_SHA512_C
+#define MBEDTLS_PKCS5_C       /* PBKDF2, for crypto.subtle.deriveBits (Postgres SCRAM logins) */
 
 // RS256 and ES256
 #define MBEDTLS_RSA_C
@@ -70,6 +72,20 @@
 #define MBEDTLS_KEY_EXCHANGE_ECDHE_RSA_ENABLED
 #define MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED
 #define MBEDTLS_SSL_SERVER_NAME_INDICATION
+
+// TLS 1.3 too (some servers accept nothing older):
+// ephemeral (EC)DHE only, no PSK or early data. mbedTLS does TLS 1.3 through PSA crypto,
+// which takes its randomness from isère's CTR_DRBG (mbedtls_psa_external_get_random)
+// rather than keeping a second generator, and a few key slots are plenty for one handshake
+// at a time per connection.
+#define MBEDTLS_SSL_PROTO_TLS1_3
+#define MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED
+#define MBEDTLS_SSL_TLS1_3_COMPATIBILITY_MODE
+#define MBEDTLS_SSL_KEEP_PEER_CERTIFICATE   /* TLS 1.3 needs it */
+#define MBEDTLS_HKDF_C
+#define MBEDTLS_PSA_CRYPTO_C
+#define MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG
+#define MBEDTLS_PSA_KEY_SLOT_COUNT 16
 #define MBEDTLS_SSL_EXTENDED_MASTER_SECRET
 #define MBEDTLS_SSL_ENCRYPT_THEN_MAC
 

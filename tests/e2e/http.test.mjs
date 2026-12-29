@@ -77,8 +77,10 @@ describe('HTTP parsing', () => {
 
   it('accepts a body right at the budget', async () => {
     const body = 'y'.repeat(BODY_BUDGET);
-    const got = echo(await request(server.url, '/__test/echo', { method: 'POST', body }));
-    assert.equal(got.body.length, BODY_BUDGET);
+    // read as text in JS, but only its length comes back: echoing it would need three copies
+    // of it in a board's 96 KB JS heap, which tests the app's footprint rather than the budget
+    const got = echo(await request(server.url, '/__test/echo?as=length', { method: 'POST', body }));
+    assert.equal(got.length, BODY_BUDGET);
   });
 
   it('rejects Content-Length together with Transfer-Encoding (400)', async () => {

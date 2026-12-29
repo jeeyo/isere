@@ -68,9 +68,13 @@
 
   // ------------------------------------------------------------------ bytes
 
+  // an incoming request's body, left in the receive buffer until a handler reads it
+  function PendingBody(id) { this.id = id; }
+
   function toBytes(data) {
     if (data === undefined || data === null) return new Uint8Array(0);
     if (data instanceof Uint8Array) return data;
+    if (data instanceof PendingBody) return native.requestBody(data.id, 1);
     if (data instanceof ArrayBuffer) return new Uint8Array(data);
     if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     return native.utf8Encode(String(data));
@@ -161,10 +165,12 @@
   function bodyText(body) {
     if (body === null || body === undefined) return '';
     if (typeof body === 'string') return body;
+    if (body instanceof PendingBody) return native.requestBody(body.id, 0);
     return native.utf8Decode(toBytes(body));
   }
 
   function bodyBytes(body) {
+    if (body instanceof PendingBody) return native.requestBody(body.id, 1).buffer;
     var bytes = toBytes(body);
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   }
@@ -289,6 +295,16 @@
     },
   };
 
+  // connect() for 'isere:sockets' (src/engine.c, isere_js_builtin_module), built the
+  // first time an app imports it (src/prelude/sockets.js)
+  var socketsPart = null;
+  Object.defineProperty(g.isere, '_sockets', {
+    value: function () {
+      if (socketsPart === null) socketsPart = native.part('sockets')(g, native, shared);
+      return socketsPart;
+    },
+  });
+
   // --------------------------------------------------------------- dispatch
 
   var modules = [];
@@ -341,18 +357,24 @@
     modules[index] = ns;
   };
 
-  g.__isere_dispatch = function (index, id, method, path, query, flat, body) {
+  // names and values come lower-cased and merged from C (isere_js_request_headers), so
+  // they become the Headers as they are; the body stays in C until it is read. Building
+  // the request this way, rather than through append() and new Request(), saves ~7 ms
+  // a request on a board.
+  g.__isere_dispatch = function (index, id, method, path, query, names, values, bodyLength) {
     var ns = modules[index];
     var result;
     try {
-      var headers = new Headers();
-      for (var i = 0; i + 1 < flat.length; i += 2) headers.append(flat[i], flat[i + 1]);
+      var headers = Object.create(Headers.prototype);
+      headers._names = names;
+      headers._values = values;
       var host = headers.get('host') || 'localhost';
-      var request = new Request('http://' + host + path + (query ? '?' + query : ''), {
-        method: method,
-        headers: headers,
-        body: method === 'GET' || method === 'HEAD' ? null : body,
-      });
+      var request = Object.create(Request.prototype);
+      request.url = 'http://' + host + path + (query ? '?' + query : '');
+      request.method = method = method.toUpperCase();
+      request.headers = headers;
+      request._body = method === 'GET' || method === 'HEAD' || bodyLength === 0 ? null : new PendingBody(id);
+      request.bodyUsed = false;
       if (!ns || !ns['default'] || typeof ns['default'].fetch !== 'function') {
         throw new Error('index.js does not export default { fetch(request, env, ctx) }');
       }

@@ -28,6 +28,15 @@ int isere_crypto_verify(isere_key_kind_t kind, int hash,
 // SHA-2 digest into out (64 bytes room); returns the digest length or <0
 int isere_crypto_digest(int hash, const uint8_t *data, size_t len, uint8_t *out);
 
+// HMAC with SHA-2 (hash 256, 384 or 512) into out (64 bytes room); returns the MAC length or <0
+int isere_crypto_hmac(int hash, const uint8_t *key, size_t key_len,
+  const uint8_t *data, size_t len, uint8_t *out);
+
+// PBKDF2 with HMAC-SHA-2: out_len bytes into out; returns 0 or <0.
+// Runs on the caller's thread: 4096 iterations of SHA-256 take ~650 ms on the FRDM-K64F.
+int isere_crypto_pbkdf2(int hash, const uint8_t *password, size_t password_len,
+  const uint8_t *salt, size_t salt_len, uint32_t iterations, uint8_t *out, size_t out_len);
+
 int isere_crypto_random(uint8_t *buf, size_t len);
 
 // the DRBG, for TLS (an mbedtls_ctr_drbg_context *)
@@ -43,6 +52,24 @@ int isere_atob_utf8(const char *in, size_t in_len, char *out, size_t out_cap);
 // btoa: the UTF-8 form of a binary string -> base64 text; returns its length, or <0
 // if a code point is above 255
 int isere_btoa_utf8(const char *in, size_t in_len, char *out, size_t out_cap);
+
+// Uint8Array.fromBase64 / toBase64 / fromHex / toHex, for engines without them.
+// The options by name: alphabet "base64" (0) or "base64url" (1); lastChunkHandling
+// "loose" (0), "strict" (1) or "stop-before-partial" (2); NULL is the default, and
+// anything else -1 (a TypeError).
+int isere_base64_alphabet(const char *name);
+int isere_base64_last_chunk(const char *name);
+//
+// alphabet: 0 base64, 1 base64url. last: lastChunkHandling, 0 'loose', 1 'strict',
+// 2 'stop-before-partial'. ASCII whitespace is skipped. Decoding returns the length
+// written to out (room for len * 3 / 4 + 3) or -1 on a SyntaxError.
+int isere_base64_decode(const char *in, size_t len, int alphabet, int last, uint8_t *out);
+// writes (len + 2) / 3 * 4 characters at most; returns how many
+size_t isere_base64_encode(const uint8_t *in, size_t len, int alphabet, int pad, char *out);
+// len must be even; returns len / 2, or -1 on a bad digit
+int isere_hex_decode(const char *in, size_t len, uint8_t *out);
+// writes 2 * len lower-case digits
+void isere_hex_encode(const uint8_t *in, size_t len, char *out);
 
 // Sec-WebSocket-Accept for a Sec-WebSocket-Key: 28 characters and a NUL into out
 int isere_ws_accept_key(const char *key, size_t key_len, char out[29]);

@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake git xxd curl ca-certificates valgrind wrk clang libclang-rt-18-dev openssl
+            build-essential cmake git xxd curl ca-certificates valgrind wrk clang libclang-rt-18-dev openssl postgresql
 
       - uses: actions/setup-node@v4
         with:

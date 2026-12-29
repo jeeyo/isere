@@ -1,5 +1,5 @@
 // JWT verification against a JWKS cached in memory, using only the Workers-style
-// APIs isère provides (fetch, crypto.subtle, TextEncoder, atob).
+// APIs isère provides (fetch, crypto.subtle, TextDecoder, Uint8Array.fromBase64).
 //
 // The cache lives as long as the module instance: with a warm engine (the
 // default) that is the life of the process, so the JWKS is fetched once per TTL.
@@ -17,17 +17,13 @@ export class JwtError extends Error {
 }
 
 function base64urlBytes(s) {
+  // JWTs have no padding or whitespace, which fromBase64 would otherwise accept
   if (!/^[A-Za-z0-9_-]*$/.test(s)) throw new JwtError(401, 'malformed token')
-  const b64 = s.replace(/-/g, '+').replace(/_/g, '/')
-  let bin
   try {
-    bin = atob(b64 + '==='.slice((b64.length + 3) % 4))
+    return Uint8Array.fromBase64(s, { alphabet: 'base64url' })
   } catch (e) {
     throw new JwtError(401, 'malformed token')
   }
-  const bytes = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-  return bytes
 }
 
 function base64urlJson(s) {

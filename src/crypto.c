@@ -8,10 +8,12 @@
 
 #include "mbedtls/platform.h"
 #include "mbedtls/md.h"
+#include "mbedtls/pkcs5.h"
 #include "mbedtls/rsa.h"
 #include "mbedtls/ecdsa.h"
 #include "mbedtls/ecp.h"
 #include "mbedtls/entropy.h"
+#include "psa/crypto.h"
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/sha1.h"
 #include "mbedtls/base64.h"
@@ -39,14 +41,36 @@ int isere_crypto_init(void)
     return -1;
   }
   __initialized = 1;
+#if defined(MBEDTLS_PSA_CRYPTO_C)
+  // TLS 1.3 runs on PSA crypto, whose randomness is __drbg (below)
+  if (psa_crypto_init() != PSA_SUCCESS) {
+    return -1;
+  }
+#endif
   return 0;
 }
+
+#if defined(MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG)
+psa_status_t mbedtls_psa_external_get_random(mbedtls_psa_external_random_context_t *context,
+  uint8_t *output, size_t output_size, size_t *output_length)
+{
+  (void)context;
+  if (!__initialized || mbedtls_ctr_drbg_random(&__drbg, output, output_size) != 0) {
+    return PSA_ERROR_INSUFFICIENT_ENTROPY;
+  }
+  *output_length = output_size;
+  return PSA_SUCCESS;
+}
+#endif
 
 void isere_crypto_deinit(void)
 {
   if (!__initialized) {
     return;
   }
+#if defined(MBEDTLS_PSA_CRYPTO_C)
+  mbedtls_psa_crypto_free();
+#endif
   mbedtls_ctr_drbg_free(&__drbg);
   mbedtls_entropy_free(&__entropy);
   __initialized = 0;
@@ -204,6 +228,164 @@ int isere_crypto_digest(int hash, const uint8_t *data, size_t len, uint8_t *out)
     return -1;
   }
   return (int)mbedtls_md_get_size(info);
+}
+
+int isere_crypto_hmac(int hash, const uint8_t *key, size_t key_len,
+  const uint8_t *data, size_t len, uint8_t *out)
+{
+  const mbedtls_md_info_t *info = mbedtls_md_info_from_type(__md_type(hash));
+  if (info == NULL || mbedtls_md_hmac(info, key, key_len, data, len, out) != 0) {
+    return -1;
+  }
+  return (int)mbedtls_md_get_size(info);
+}
+
+int isere_crypto_pbkdf2(int hash, const uint8_t *password, size_t password_len,
+  const uint8_t *salt, size_t salt_len, uint32_t iterations, uint8_t *out, size_t out_len)
+{
+  mbedtls_md_type_t type = __md_type(hash);
+  if (type == MBEDTLS_MD_NONE || iterations == 0 || out_len == 0 || out_len > UINT32_MAX) {
+    return -1;
+  }
+  return mbedtls_pkcs5_pbkdf2_hmac_ext(type, password, password_len, salt, salt_len,
+    iterations, (uint32_t)out_len, out) == 0 ? 0 : -1;
+}
+
+static int __is_space(char c)
+{
+  return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r';
+}
+
+static int __b64_digit(char c, int alphabet)
+{
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (alphabet == 0 && c == '+') return 62;
+  if (alphabet == 0 && c == '/') return 63;
+  if (alphabet == 1 && c == '-') return 62;
+  if (alphabet == 1 && c == '_') return 63;
+  return -1;
+}
+
+int isere_base64_alphabet(const char *name)
+{
+  if (name == NULL || strcmp(name, "base64") == 0) return 0;
+  if (strcmp(name, "base64url") == 0) return 1;
+  return -1;
+}
+
+int isere_base64_last_chunk(const char *name)
+{
+  if (name == NULL || strcmp(name, "loose") == 0) return 0;
+  if (strcmp(name, "strict") == 0) return 1;
+  if (strcmp(name, "stop-before-partial") == 0) return 2;
+  return -1;
+}
+
+int isere_base64_decode(const char *in, size_t len, int alphabet, int last, uint8_t *out)
+{
+  // the proposal's DecodeBase64Chunk / FromBase64, one chunk of up to 4 digits at a time
+  size_t n = 0, i = 0;
+  uint32_t chunk = 0;
+  int digits = 0;
+  for (;;) {
+    while (i < len && __is_space(in[i])) i++;
+    if (i == len) {
+      if (digits == 0) return (int)n;
+      if (last == 2) return (int)n;                     // stop-before-partial: drop it
+      if (digits == 1 || last == 1) return -1;          // strict needs the padding
+      break;
+    }
+    char c = in[i++];
+    if (c == '=') {
+      if (digits < 2) return -1;
+      if (digits == 2) {
+        while (i < len && __is_space(in[i])) i++;
+        if (i == len) return last == 2 ? (int)n : -1;
+        if (in[i++] != '=') return -1;
+      }
+      while (i < len && __is_space(in[i])) i++;
+      if (i != len) return -1;                          // nothing but whitespace after padding
+      break;
+    }
+    int v = __b64_digit(c, alphabet);
+    if (v < 0) return -1;
+    chunk = (chunk << 6) | (uint32_t)v;
+    if (++digits == 4) {
+      out[n++] = (uint8_t)(chunk >> 16);
+      out[n++] = (uint8_t)(chunk >> 8);
+      out[n++] = (uint8_t)chunk;
+      chunk = 0;
+      digits = 0;
+    }
+  }
+  // a final chunk of 2 or 3 digits
+  if (digits == 2) {
+    if (last == 1 && (chunk & 0x0f) != 0) return -1;
+    out[n++] = (uint8_t)(chunk >> 4);
+  } else {
+    if (last == 1 && (chunk & 0x03) != 0) return -1;
+    out[n++] = (uint8_t)(chunk >> 10);
+    out[n++] = (uint8_t)(chunk >> 2);
+  }
+  return (int)n;
+}
+
+size_t isere_base64_encode(const uint8_t *in, size_t len, int alphabet, int pad, char *out)
+{
+  const char *digits = alphabet == 1
+    ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  size_t n = 0, i = 0;
+  for (; i + 3 <= len; i += 3) {
+    uint32_t v = ((uint32_t)in[i] << 16) | ((uint32_t)in[i + 1] << 8) | in[i + 2];
+    out[n++] = digits[v >> 18];
+    out[n++] = digits[(v >> 12) & 63];
+    out[n++] = digits[(v >> 6) & 63];
+    out[n++] = digits[v & 63];
+  }
+  if (len - i == 1) {
+    uint32_t v = (uint32_t)in[i] << 16;
+    out[n++] = digits[v >> 18];
+    out[n++] = digits[(v >> 12) & 63];
+    if (pad) { out[n++] = '='; out[n++] = '='; }
+  } else if (len - i == 2) {
+    uint32_t v = ((uint32_t)in[i] << 16) | ((uint32_t)in[i + 1] << 8);
+    out[n++] = digits[v >> 18];
+    out[n++] = digits[(v >> 12) & 63];
+    out[n++] = digits[(v >> 6) & 63];
+    if (pad) out[n++] = '=';
+  }
+  return n;
+}
+
+static int __hex_digit(char c)
+{
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+int isere_hex_decode(const char *in, size_t len, uint8_t *out)
+{
+  if (len % 2 != 0) return -1;
+  for (size_t i = 0; i < len; i += 2) {
+    int hi = __hex_digit(in[i]), lo = __hex_digit(in[i + 1]);
+    if (hi < 0 || lo < 0) return -1;
+    out[i / 2] = (uint8_t)((hi << 4) | lo);
+  }
+  return (int)(len / 2);
+}
+
+void isere_hex_encode(const uint8_t *in, size_t len, char *out)
+{
+  static const char digits[] = "0123456789abcdef";
+  for (size_t i = 0; i < len; i++) {
+    out[2 * i] = digits[in[i] >> 4];
+    out[2 * i + 1] = digits[in[i] & 15];
+  }
 }
 
 int isere_ws_accept_key(const char *key, size_t key_len, char out[29])

@@ -56,6 +56,10 @@ typedef struct {
   const char *name;
   const char *description;
   const char *version;
+  // CA certificates for TLS (PEM, NUL-terminated; ca_pem_len excludes the NUL), from
+  // isere_add_app(... CA_FILE <pem>); NULL without one
+  const char *ca_pem;
+  uint32_t ca_pem_len;
 } isere_app_t;
 
 extern const isere_app_t isere_app;

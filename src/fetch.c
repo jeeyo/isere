@@ -7,13 +7,7 @@
 #include "crypto.h"
 #include "loop.h"
 #include "mem.h"
-#include "tcp.h"
-
-#include "mbedtls/ssl.h"
-#include "mbedtls/x509_crt.h"
-#include "mbedtls/ctr_drbg.h"
-#include "mbedtls/error.h"
-#include "mbedtls/net_sockets.h"
+#include "outbound.h"
 
 #ifndef ISERE_FETCH_TIMEOUT_MS
 #define ISERE_FETCH_TIMEOUT_MS 10000
@@ -22,16 +16,6 @@
 #ifndef ISERE_FETCH_MAX_RESPONSE
 #define ISERE_FETCH_MAX_RESPONSE (128 * 1024)
 #endif
-#ifndef ISERE_FETCH_CA_FILE
-#define ISERE_FETCH_CA_FILE "/etc/ssl/certs/ca-certificates.crt"
-#endif
-
-typedef enum {
-  FETCH_CONNECTING = 0,
-  FETCH_HANDSHAKE,
-  FETCH_SENDING,
-  FETCH_RECEIVING,
-} fetch_state_t;
 
 typedef struct {
   struct uv__queue node;
@@ -39,20 +23,13 @@ typedef struct {
   uint32_t request_id;
   js_ref_t fn;
 
-  int fd;
-  uint16_t local_port;
-  uv__io_t w;
+  isere_outbound_t conn;      // connecting, TLS, sending and receiving (src/outbound.c)
   isere_timer_t timer;
-  fetch_state_t state;
   int is_head;
   const char *early_error;    // failed before connecting; reported from a timer, never re-entrantly
 
-  mbedtls_ssl_context *ssl;   // NULL for plain HTTP
-  char host[256];
-
-  char *out;
+  char *out;                  // the request, until it has been sent
   size_t out_len;
-  size_t out_sent;
 
   char *in;
   size_t in_len;
@@ -63,9 +40,6 @@ typedef struct {
 
 static struct {
   struct uv__queue fetches;
-  int tls_ready;
-  mbedtls_ssl_config conf;
-  mbedtls_x509_crt ca;
 } __f;
 
 void isere_fetch_init(void)
@@ -76,19 +50,9 @@ void isere_fetch_init(void)
 
 static void __free(fetch_t *f)
 {
-  if (f->w.fd >= 0) {
-    uv__io_stop(isere_loop(), &f->w, UV_POLLIN | UV_POLLOUT);
-  }
-  if (f->fd >= 0) {
-    uv__platform_invalidate_fd(isere_loop(), f->fd);
-    isere_tcp_close(f->fd);
-  }
+  isere_outbound_close(&f->conn);
   isere_timer_stop(&f->timer);
   uv__queue_remove(&f->node);
-  if (f->ssl != NULL) {
-    mbedtls_ssl_free(f->ssl);
-    isere_free(f->ssl);
-  }
   isere_free(f->out);
   isere_free(f->in);
   isere_free(f->headers);
@@ -102,24 +66,8 @@ void isere_fetch_deinit(void)
     js_vm_release(f->vm, f->fn);
     __free(f);
   }
-  if (__f.tls_ready) {
-    mbedtls_ssl_config_free(&__f.conf);
-    mbedtls_x509_crt_free(&__f.ca);
-    __f.tls_ready = 0;
-  }
+  isere_outbound_deinit();
   isere_crypto_deinit();
-}
-
-int isere_fetch_is_own_port(uint16_t port)
-{
-  struct uv__queue *q;
-  uv__queue_foreach(q, &__f.fetches) {
-    fetch_t *f = uv__queue_data(q, fetch_t, node);
-    if (f->local_port == port) {
-      return 1;
-    }
-  }
-  return 0;
 }
 
 static void __cancel_where(js_vm_t *vm, uint32_t request_id)
@@ -186,9 +134,7 @@ static void __finish(fetch_t *f, const char *error)
   // the callback may start or cancel fetches, so take this one off the list first
   uv__queue_remove(&f->node);
   uv__queue_init(&f->node);
-  if (f->w.fd >= 0) {
-    uv__io_stop(isere_loop(), &f->w, UV_POLLIN | UV_POLLOUT);
-  }
+  isere_outbound_close(&f->conn);
   isere_timer_stop(&f->timer);
 
   isere_engine_fetch_done(f->vm, f->request_id, f->fn, &result);
@@ -252,38 +198,6 @@ static int __response_complete(fetch_t *f, int eof)
   return -1;
 }
 
-static int __bio_send(void *ctx, const unsigned char *buf, size_t len)
-{
-  fetch_t *f = (fetch_t *)ctx;
-  ssize_t n = isere_tcp_write(f->fd, (const char *)buf, len);
-  if (n == ISERE_TCP_AGAIN) return MBEDTLS_ERR_SSL_WANT_WRITE;
-  if (n < 0) return MBEDTLS_ERR_NET_SEND_FAILED;
-  return (int)n;
-}
-
-static int __bio_recv(void *ctx, unsigned char *buf, size_t len)
-{
-  fetch_t *f = (fetch_t *)ctx;
-  ssize_t n = isere_tcp_recv(f->fd, (char *)buf, len);
-  if (n == ISERE_TCP_AGAIN) return MBEDTLS_ERR_SSL_WANT_READ;
-  if (n < 0) return MBEDTLS_ERR_NET_RECV_FAILED;
-  return (int)n;
-}
-
-// waits for whichever direction mbedTLS (or the socket) needs next
-static void __want(fetch_t *f, int events)
-{
-  uv__io_stop(isere_loop(), &f->w, (UV_POLLIN | UV_POLLOUT) & ~events);
-  uv__io_start(isere_loop(), &f->w, events);
-}
-
-static void __step(fetch_t *f);
-
-static void __on_io(uv_loop_t *loop, uv__io_t *w, unsigned int events)
-{
-  __step((fetch_t *)w->opaque);
-}
-
 static void __on_timeout(isere_timer_t *timer)
 {
   fetch_t *f = (fetch_t *)timer->opaque;
@@ -298,138 +212,82 @@ static int __fail_later(fetch_t *f, const char *error)
   return 0;
 }
 
-static void __step(fetch_t *f)
+// reads what has arrived; 1 when the fetch finished (and is freed), 0 to wait for more
+static int __receive(fetch_t *f)
 {
-  if (f->state == FETCH_CONNECTING) {
-    int err = isere_tcp_socket_last_error(f->fd);
-    if (err != 0) {
-      __finish(f, "connection refused");
-      return;
-    }
-    f->state = f->ssl != NULL ? FETCH_HANDSHAKE : FETCH_SENDING;
-  }
-
-  if (f->state == FETCH_HANDSHAKE) {
-    int r = mbedtls_ssl_handshake(f->ssl);
-    if (r == MBEDTLS_ERR_SSL_WANT_READ) { __want(f, UV_POLLIN); return; }
-    if (r == MBEDTLS_ERR_SSL_WANT_WRITE) { __want(f, UV_POLLOUT); return; }
-    if (r != 0) {
-      __finish(f, r == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED ? "certificate verification failed" : "TLS handshake failed");
-      return;
-    }
-    f->state = FETCH_SENDING;
-  }
-
-  if (f->state == FETCH_SENDING) {
-    while (f->out_sent < f->out_len) {
-      int n;
-      if (f->ssl != NULL) {
-        n = mbedtls_ssl_write(f->ssl, (const unsigned char *)f->out + f->out_sent, f->out_len - f->out_sent);
-        if (n == MBEDTLS_ERR_SSL_WANT_WRITE) { __want(f, UV_POLLOUT); return; }
-        if (n == MBEDTLS_ERR_SSL_WANT_READ) { __want(f, UV_POLLIN); return; }
-      } else {
-        n = (int)isere_tcp_write(f->fd, f->out + f->out_sent, f->out_len - f->out_sent);
-        if (n == ISERE_TCP_AGAIN) { __want(f, UV_POLLOUT); return; }
-      }
-      if (n <= 0) {
-        __finish(f, "send failed");
-        return;
-      }
-      f->out_sent += (size_t)n;
-    }
-    isere_free(f->out);
-    f->out = NULL;
-    f->state = FETCH_RECEIVING;
-  }
-
-  // FETCH_RECEIVING
   for (;;) {
     if (f->in_len == f->in_cap) {
       if (f->in_cap >= ISERE_FETCH_MAX_RESPONSE) {
         __finish(f, "response too large");
-        return;
+        return 1;
       }
       size_t cap = f->in_cap * 2;
       if (cap > ISERE_FETCH_MAX_RESPONSE) cap = ISERE_FETCH_MAX_RESPONSE;
       char *in = isere_realloc(f->in, cap);
       if (in == NULL) {
         __finish(f, "out of memory");
-        return;
+        return 1;
       }
       f->in = in;
       f->in_cap = cap;
     }
 
-    int n;
-    int eof = 0;
-    if (f->ssl != NULL) {
-      n = mbedtls_ssl_read(f->ssl, (unsigned char *)f->in + f->in_len, f->in_cap - f->in_len);
-      if (n == MBEDTLS_ERR_SSL_WANT_READ) { __want(f, UV_POLLIN); return; }
-      if (n == MBEDTLS_ERR_SSL_WANT_WRITE) { __want(f, UV_POLLOUT); return; }
-      if (n == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY || n == 0) eof = 1;
-      else if (n < 0) {
-        __finish(f, "receive failed");
-        return;
-      }
-    } else {
-      n = (int)isere_tcp_recv(f->fd, f->in + f->in_len, f->in_cap - f->in_len);
-      if (n == ISERE_TCP_AGAIN) { __want(f, UV_POLLIN); return; }
-      if (n == 0) eof = 1;
-      else if (n < 0) {
-        __finish(f, "receive failed");
-        return;
-      }
+    int n = isere_outbound_read(&f->conn, f->in + f->in_len, f->in_cap - f->in_len);
+    if (n == ISERE_OUTBOUND_AGAIN) {
+      return 0;
     }
-    if (n > 0) {
-      f->in_len += (size_t)n;
+    if (n < 0) {
+      __finish(f, "receive failed");
+      return 1;
     }
+    int eof = n == 0;
+    f->in_len += (size_t)n;
 
     int done = __response_complete(f, eof);
     if (done < 0) {
       __finish(f, "malformed response");
-      return;
+      return 1;
     }
     if (done > 0) {
       __finish(f, NULL);
-      return;
+      return 1;
     }
     if (eof) {
       __finish(f, "connection closed early");
-      return;
+      return 1;
     }
   }
 }
 
-static int __tls_init(void)
+// the request is out: free it and read the response
+static int __sent(fetch_t *f)
 {
-  if (__f.tls_ready) {
-    return 0;
-  }
-  if (isere_crypto_init() < 0) {
-    return -1;
-  }
-  mbedtls_ssl_config_init(&__f.conf);
-  mbedtls_x509_crt_init(&__f.ca);
+  isere_free(f->out);
+  f->out = NULL;
+  return __receive(f);
+}
 
-  const char *ca_file = getenv("ISERE_CA_FILE");
-  if (ca_file == NULL) {
-    ca_file = ISERE_FETCH_CA_FILE;
+static int __on_conn(isere_outbound_t *c, isere_outbound_event_t event, const char *error)
+{
+  fetch_t *f = (fetch_t *)c->opaque;
+  switch (event) {
+    case ISERE_OUTBOUND_OPEN: {
+      int r = isere_outbound_write(c, f->out, f->out_len);
+      if (r < 0) {
+        __finish(f, "send failed");
+        return 1;
+      }
+      return r == 1 ? __sent(f) : 0;
+    }
+    case ISERE_OUTBOUND_SENT:
+      return __sent(f);
+    case ISERE_OUTBOUND_READABLE:
+      return __receive(f);
+    case ISERE_OUTBOUND_ERROR:
+    default:
+      __finish(f, error != NULL ? error : "connection failed");
+      return 1;
   }
-#if defined(MBEDTLS_FS_IO)
-  if (mbedtls_x509_crt_parse_file(&__f.ca, ca_file) < 0) {
-    fprintf(stderr, "[fetch] could not load CA certificates from %s\n", ca_file);
-  }
-#endif
-
-  if (mbedtls_ssl_config_defaults(&__f.conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM,
-      MBEDTLS_SSL_PRESET_DEFAULT) != 0) {
-    return -1;
-  }
-  mbedtls_ssl_conf_authmode(&__f.conf, MBEDTLS_SSL_VERIFY_REQUIRED);
-  mbedtls_ssl_conf_ca_chain(&__f.conf, &__f.ca, NULL);
-  mbedtls_ssl_conf_rng(&__f.conf, mbedtls_ctr_drbg_random, isere_crypto_drbg());
-  __f.tls_ready = 1;
-  return 0;
 }
 
 static int __is_token(const char *s, size_t len)
@@ -514,17 +372,14 @@ int isere_fetch_start(js_vm_t *vm, const isere_fetch_request_t *request, js_ref_
     js_vm_release(vm, fn);
     return -1;
   }
-  f->fd = -1;
-  // not watched until connect() is under way: a fetch can fail before that (an unknown
-  // host, a refused connect) and must then not touch the loop's watcher table
-  f->w.fd = -1;
-  uv__queue_init(&f->w.watcher_queue);
+  isere_outbound_init(&f->conn);
   f->vm = vm;
   f->fn = fn;
   isere_request_t *req = isere_js_current_request();
   f->request_id = req != NULL ? req->id : 0;
-  memcpy(f->host, url + host_start, host_len);
-  f->host[host_len] = '\0';
+  char host[256];
+  memcpy(host, url + host_start, host_len);
+  host[host_len] = '\0';
   f->is_head = request->method_len == 4 && memcmp(request->method, "HEAD", 4) == 0;
   uv__queue_insert_tail(&__f.fetches, &f->node);
   isere_timer_init(&f->timer, __on_timeout, f);
@@ -546,7 +401,7 @@ int isere_fetch_start(js_vm_t *vm, const isere_fetch_request_t *request, js_ref_
     (path_end > path_start && url[path_start] == '/' ? 0 : APPEND_LITERAL(f, &cap, "/")) == 0 &&
     __append(f, &cap, url + path_start, path_end - path_start) == 0 &&
     APPEND_LITERAL(f, &cap, " HTTP/1.1\r\nHost: ") == 0 &&
-    __append(f, &cap, f->host, host_len) == 0;
+    __append(f, &cap, host, host_len) == 0;
   if (ok && port != (tls ? 443u : 80u)) {
     int n = snprintf(num, sizeof(num), ":%u", (unsigned)port);
     ok = __append(f, &cap, num, (size_t)n) == 0;
@@ -582,47 +437,12 @@ int isere_fetch_start(js_vm_t *vm, const isere_fetch_request_t *request, js_ref_
     goto fail;
   }
 
-  char ip[46];
-  if (strcmp(f->host, "localhost") == 0) {
-    memcpy(ip, "127.0.0.1", 10);
-  } else if (isere_tcp_resolve(f->host, ip, sizeof(ip)) < 0) {
-    // reported through the callback, like any network failure
-    return __fail_later(f, "could not resolve host");
+  // a network failure (an unknown host, a refused connect) reaches the callback like
+  // any other, on the next loop turn
+  const char *error = NULL;
+  if (isere_outbound_open(&f->conn, host, (uint16_t)port, tls, __on_conn, f, &error) < 0) {
+    return __fail_later(f, error);
   }
-
-  if (tls) {
-    if (__tls_init() < 0) {
-      goto fail;
-    }
-    f->ssl = isere_malloc(sizeof(mbedtls_ssl_context));
-    if (f->ssl == NULL) {
-      goto fail;
-    }
-    mbedtls_ssl_init(f->ssl);
-    if (mbedtls_ssl_setup(f->ssl, &__f.conf) != 0 || mbedtls_ssl_set_hostname(f->ssl, f->host) != 0) {
-      goto fail;
-    }
-    mbedtls_ssl_set_bio(f->ssl, f, __bio_send, __bio_recv, NULL);
-  }
-
-  f->fd = isere_tcp_socket_new();
-  if (f->fd < 0) {
-    goto fail;
-  }
-  int r = isere_tcp_connect(f->fd, ip, (uint16_t)port);
-  // record the local port right away: httpd may accept our connection to it before we hear back
-  int lp = isere_tcp_local_port(f->fd);
-  f->local_port = lp > 0 ? (uint16_t)lp : 0;
-  if (r < 0 && r != ISERE_TCP_AGAIN) {
-    return __fail_later(f, "connection refused");
-  }
-
-  f->w.fd = f->fd;
-  f->w.cb = __on_io;
-  f->w.opaque = f;
-  uv__queue_init(&f->w.watcher_queue);
-  f->state = FETCH_CONNECTING;
-  uv__io_start(isere_loop(), &f->w, UV_POLLOUT);
   isere_timer_start(&f->timer, ISERE_FETCH_TIMEOUT_MS);
   return 0;
 
