@@ -236,7 +236,7 @@ A 32-bit board needs less, but likely not half as much. The FRDM-K64F has a 20 K
 | Clock and interrupt priority settings | Only the Cortex-M4F port has them. |
 | Recursive mutexes, counting semaphores, `vTaskSuspend`, scheduler state | Used by lwIP, which only the FRDM-K64F links. |
 | Run-time stats | Linux reads the process CPU clock instead. |
-| `configMINIMAL_STACK_SIZE`, `configSTACK_DEPTH_TYPE` | In the POSIX port the pthread stack is what counts. glibc's minimum is 128 KB on aarch64, so the value only sizes the idle task. |
+| `configMINIMAL_STACK_SIZE`, `configSTACK_DEPTH_TYPE` | In the POSIX port the pthread stack is what counts. `platform_init()` sets it to `ISERE_HTTPD_TASK_STACK_SIZE` for every task. |
 
 ## Validating a port
 

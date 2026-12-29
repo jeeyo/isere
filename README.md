@@ -63,7 +63,7 @@ A board is listed as supported once it passes the same test suite and benchmark 
 
 ## Acknowledgment
 
-- [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel) (through [Raspberry Pi's fork](https://github.com/raspberrypi/FreeRTOS-Kernel)), the kernel every port runs on
+- [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel), the kernel every port runs on
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs) and [JerryScript](https://github.com/jerryscript-project/jerryscript), the two JavaScript engines
 - [lwIP](https://github.com/lwip-tcpip/lwip), the TCP/IP stack on the boards
 - [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), for HTTPS `fetch` and `crypto.subtle`
