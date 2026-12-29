@@ -33,7 +33,8 @@ cmake --build build -j
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
 | `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F) | empty |
-| `ISERE_WITH_RAFT` | compiles in dqlite's Raft core, and littlefs to store its state (in development; nothing uses them yet). Needs the submodules `3rdparty/dqlite` and `3rdparty/littlefs` | `OFF` |
+| `ISERE_WITH_RAFT` | compiles in dqlite's Raft core with isère's I/O for it (`src/raft`), and littlefs to store its state on a board (in development; only the tests use them yet). Needs the submodules `3rdparty/dqlite` and `3rdparty/littlefs` | `OFF` |
+| `ISERE_RAFT_TEST` | with `ISERE_WITH_RAFT`: runs a Raft node with test routes at `/__raft`, for `raft.sh cluster`. Not for anything else: the routes are open to everyone | `OFF` |
 | `ISERE_WITH_OTEL` | OpenTelemetry exporter (Linux only; formerly `WITH_OTEL`) | `OFF` |
 | `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | its collector (formerly `OTEL_HOST`, `OTEL_PORT`) | `127.0.0.1`, `4318` |
 | `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
@@ -102,7 +103,7 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 |---|---|
 | [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit, cache miss and a mix, plus what metrics cost. It writes `BENCHMARK.md` tables. |
 | [`startup.mjs`](startup.mjs) | Boot time and per-request phase timings for each engine and mode (criterion 10). |
-| [`raft.sh`](raft.sh) | The upstream tests of what `ISERE_WITH_RAFT` builds in: dqlite's Raft core on its simulated cluster (with ASan/UBSan), and littlefs losing power at every write, with the FRDM-K64F's flash geometry. About ten seconds, on Linux or macOS; needs Python's `toml` package (`python3-toml`) or Python 3.15+, and `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. |
+| [`raft.sh`](raft.sh) | The upstream tests of what `ISERE_WITH_RAFT` builds in: dqlite's Raft core on its simulated cluster (with ASan/UBSan), and littlefs losing power at every write, with the FRDM-K64F's flash geometry; also isère's own storage for Raft (`src/raft/store.c`) on a simulated disk that loses power. About ten seconds, on Linux or macOS; needs Python's `toml` package (`python3-toml`) or Python 3.15+, and `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. **`raft.sh cluster`** (Linux) runs three isère processes that agree on a log through `src/raft`, kills, pauses and cuts them off from each other, and checks that nothing acknowledged is lost ([`tests/raft/cluster.test.mjs`](../tests/raft/cluster.test.mjs)); it needs Node.js and takes about a minute after the build. |
 | [`package.sh`](package.sh) | Builds the npm package that apps install, into `build-package/`. CI publishes it: [Releasing to npm](#releasing-to-npm). |
 | [`types.sh`](types.sh) | Checks the type declarations in `types/` with TypeScript: `tests/types`, and the example apps with their `jsconfig.json`. Needs only Node. |
 | [`fuzz.sh`](fuzz.sh) | libFuzzer with ASan/UBSan on the HTTP, WebSocket and Postgres protocol parsers. |

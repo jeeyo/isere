@@ -45,3 +45,9 @@ raft_test(raft-integration integration apply assign barrier bootstrap digest ele
   fixture heap init membership recover replication snapshot start strerror tick transfer
   voter_contacts)
 raft_test(raft-fuzzy fuzzy election liveness membership replication)
+
+# isère's own storage for Raft, on a disk that loses power (test_store.c)
+add_executable(raft-store test_store.c ${ISERE_DIR}/src/raft/store.c)
+target_include_directories(raft-store PRIVATE ${ISERE_DIR}/src/raft)
+target_compile_options(raft-store PRIVATE -Wall -Wno-unused-parameter)
+target_link_libraries(raft-store PRIVATE raft_test_support)

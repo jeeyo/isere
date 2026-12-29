@@ -84,6 +84,16 @@ jobs:
         with:
           raft: "true"
 
+      - name: Three nodes that are killed, paused and cut off (tools/raft.sh cluster)
+        run: tools/raft.sh cluster
+
+      - name: Upload the nodes' logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raft-cluster-logs
+          path: build-raft/logs/
+
       - name: Build for the FRDM-K64F with ISERE_WITH_RAFT
         uses: ./.github/actions/build-app
         with:

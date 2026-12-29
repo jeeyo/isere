@@ -22,6 +22,9 @@
 #include "tcp.h"
 #include "ws.h"
 #include "isere_config.h"
+#ifdef ISERE_RAFT_TEST
+#include "../tests/raft/node.h"
+#endif
 
 // Connection lifecycle:
 //
@@ -533,6 +536,15 @@ static void __handle(httpd_conn_t *conn)
     isere_request_complete(&conn->req);
     return;
   }
+
+#ifdef ISERE_RAFT_TEST
+  if (http_span_is(buf, path, "/__raft")) {
+    __begin_request(conn, ISERE_METRICS_ROUTE_NONE);
+    raft_test_node_handle(&conn->req, buf + conn->head.query.off, conn->head.query.len);
+    isere_request_complete(&conn->req);
+    return;
+  }
+#endif
 
   // a static file at exactly this path, else index.js (the last route, path "*")
   int route = -1;
@@ -1458,6 +1470,11 @@ static size_t __env_size(const char *name, size_t fallback)
 static void __httpd_task(void *param)
 {
   isere_httpd_t *httpd = __s.httpd;
+  uint16_t port = ISERE_HTTPD_PORT;
+#ifdef ISERE_RAFT_TEST
+  // several nodes on one computer
+  port = (uint16_t)__env_size("ISERE_HTTP_PORT", port);
+#endif
   int failed = 1;
 
   // measures how much of its stack this task uses (reported at /__metrics)
@@ -1478,8 +1495,8 @@ static void __httpd_task(void *param)
 
   if ((__s.serverfd = isere_tcp_socket_new()) < 0 ||
       isere_tcp_socket_set_reuse(__s.serverfd) < 0 ||
-      isere_tcp_listen(__s.serverfd, ISERE_HTTPD_PORT) < 0) {
-    httpd->logger->error(ISERE_HTTPD_LOG_TAG, "unable to listen on port %d", ISERE_HTTPD_PORT);
+      isere_tcp_listen(__s.serverfd, port) < 0) {
+    httpd->logger->error(ISERE_HTTPD_LOG_TAG, "unable to listen on port %d", port);
     goto exit;
   }
 
@@ -1493,7 +1510,13 @@ static void __httpd_task(void *param)
   isere_timer_start(&__s.tick, 1000);
 
   httpd->logger->info(ISERE_HTTPD_LOG_TAG, "%s %s listening on port %d (%s)", isere_app.name,
-    isere_app.version, ISERE_HTTPD_PORT, ISERE_RUNTIME_NAME);
+    isere_app.version, port, ISERE_RUNTIME_NAME);
+
+#ifdef ISERE_RAFT_TEST
+  if (raft_test_node_start(httpd->logger) != 0) {
+    goto exit;
+  }
+#endif
 
   while (!httpd->should_exit) {
     // bounded so a shutdown request is noticed promptly
@@ -1504,6 +1527,9 @@ static void __httpd_task(void *param)
   failed = 0;
 
 exit:
+#ifdef ISERE_RAFT_TEST
+  raft_test_node_stop();
+#endif
   isere_engine_deinit();
 
   while (!uv__queue_empty(&__s.conns)) {
