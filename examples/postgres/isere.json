@@ -1,5 +1,6 @@
 {
   "name": "isere-postgres",
   "description": "Postgres from an isère app, with isere:postgres",
+  "version": "0.1.0",
   "env": { "DATABASE_URL": "postgres://postgres@127.0.0.1:5432/postgres" }
 }

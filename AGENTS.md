@@ -8,7 +8,7 @@ Change the app, not isère: an isère change belongs in isère's own repository,
 
 ```
 CMakeLists.txt        include(node_modules/isere/cmake/isere_import.cmake) → project() → isere_init() → isere_add_app(<target> APP_DIRS app)
-isere.json            the app's name, description and env
+isere.json            the app's name, description, version and env
 jsconfig.json         types for the editor, from isère
 package.json          the isère version; package-lock.json pins it
 app/index.js          the handler: every request that isn't a file in app/
@@ -30,12 +30,13 @@ At the repository root, next to `CMakeLists.txt` (not in `app/`, where every fil
 {
   "name": "hello-world",
   "description": "A starting point for an isère app",
+  "version": "0.1.0",
   "env": { "greeting": "hello" }
 }
 ```
 
 - **`env`** reaches the handler as its `env` argument. On the Linux build, the `ISERE_CONFIG` environment variable (JSON) is merged over it.
-- **`name`** (default: the CMake target) is reported at `GET /__version` and in the boot log. So is **`version`**, which an app rarely needs: nothing installs an app, and the build ID there already has its commit and isère's version. They may only use letters, digits and `. _ - @ /` (name) or `. + _ -` (version).
+- **`name`** (default: the CMake target) and **`version`** (the app's own, in any scheme) are reported at `GET /__version` and in the boot log. They may only use letters, digits and `. _ - @ /` (name) or `. + _ -` (version).
 - **`description`** is embedded, for whoever reads the firmware.
 - Any other key fails the build, so a typo doesn't go unnoticed.
 
@@ -258,9 +259,9 @@ Dependabot opens a pull request when isère has a new version (`.github/dependab
 
 isère's `README.md` and `PORTING.md` (next to this file) have the details behind it. When isère changes what apps see (an API, a limit, a build step), this file changes with it, and so does the template, [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world).
 
-## Version numbers
+## isère's version numbers
 
-This is for isère (`package.json`), which apps install; an app needs no version. isère uses [semantic versioning](https://semver.org). **With every change to isère, tell the user whether it is a patch, a feature or a breaking change, and why, and suggest the next version number.** The user decides; don't change the version, tag or publish without their answer.
+This is about isère itself (`package.json`), not apps: an app may set a `version` in `isere.json` and number it as it likes, or leave it out. isère uses [semantic versioning](https://semver.org). **With every change to isère, tell the user whether it is a patch, a feature or a breaking change, and why, and suggest the next version number.** The user decides; don't change the version, tag or publish without their answer.
 
 | Change | Version | At 0.x |
 |---|---|---|
