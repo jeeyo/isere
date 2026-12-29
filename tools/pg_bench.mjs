@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What lib/pg.js costs on a server running examples/postgres (a board or a Linux build),
+// What lib/postgres.js costs on a server running examples/postgres (a board or a Linux build),
 // against a Postgres it can reach:
 //
 //   ISERE_URL=http://<board>:8080 ISERE_PG_URL=postgres://user:pw@host/db node tools/pg_bench.mjs [--tls verify-ca] [--load-s 30]
@@ -10,7 +10,7 @@
 //   - a parked TLS connection: the one-row query alone
 // so TLS ≈ new TLS − new plain, and login ≈ new plain − parked. Then a load test of
 // sequential one-row queries on the parked connection, and /__metrics: the JS heap,
-// index.js's resident size (pg.js and the example) and heap_min_free.
+// index.js's resident size (the client and the example) and heap_min_free.
 // The database password is never printed.
 
 const BASE = (process.env.ISERE_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
@@ -32,7 +32,7 @@ async function query(mode, park) {
   const res = await fetch(BASE + '/query', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ url: url(mode), statements: [{ text: 'select 1 as one' }], options: park ? {} : { park: null } }),
+    body: JSON.stringify({ url: url(mode), statements: [{ text: 'select 1 as one' }], options: park ? {} : { park: false } }),
   });
   const body = await res.json();
   const r = body.results && body.results[0];

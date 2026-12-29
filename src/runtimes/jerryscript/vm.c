@@ -17,6 +17,7 @@
 #include "app.h"
 #include "crypto.h"
 #include "fetch.h"
+#include "pg.h"
 #include "socket.h"
 #include "mem.h"
 #include "platform.h"
@@ -1050,6 +1051,266 @@ static js_vm_t *__vm(void)
   return __current_vm;
 }
 
+// ------------------------------------------------------------------ Postgres (include/pg.h)
+
+static jerry_value_t __pg_error(const char *error)
+{
+  return jerry_throw_sz(JERRY_ERROR_TYPE, error);
+}
+
+// what was written, as a Uint8Array
+static jerry_value_t __pg_written(isere_pg_writer_t *w)
+{
+  jerry_value_t out = w->error != NULL ? __pg_error(w->error) : __uint8array(w->b, w->len);
+  isere_free(w->b);
+  return out;
+}
+
+static void __pg_put_string(isere_pg_writer_t *w, jerry_value_t v)
+{
+  size_t len = 0;
+  char *s = __cstring(v, &len);
+  if (s == NULL) {
+    w->error = "out of memory";
+    return;
+  }
+  isere_pg_string(w, s, len);
+  isere_free(s);
+}
+
+static jerry_value_t __pg_message(const jerry_value_t args[], jerry_length_t argc)
+{
+  isere_pg_writer_t w = { 0 };
+  isere_pg_begin(&w, (char)__arg_u32(args, argc, 1));
+  for (jerry_length_t i = 2; i < argc; i++) {
+    size_t len = 0;
+    if (jerry_value_is_number(args[i])) {
+      isere_pg_int32(&w, (uint32_t)(int32_t)jerry_value_as_number(args[i]));
+    } else if (jerry_value_is_typedarray(args[i])) {
+      uint8_t *p = __bytes(args[i], &len);
+      isere_pg_bytes(&w, p, len);
+    } else {
+      __pg_put_string(&w, args[i]);
+    }
+  }
+  isere_pg_end(&w);
+  return __pg_written(&w);
+}
+
+static jerry_value_t __pg_query(jerry_value_t text, jerry_value_t params)
+{
+  isere_pg_writer_t w = { 0 };
+  uint32_t n = jerry_array_length(params) / 2;
+  if (n > 65535) {
+    return __pg_error("a query takes 65535 parameters at most");
+  }
+  isere_pg_begin(&w, 'P');
+  isere_pg_string(&w, "", 0);
+  __pg_put_string(&w, text);
+  isere_pg_int16(&w, n);
+  for (uint32_t i = 0; i < n; i++) {
+    jerry_value_t type = jerry_object_get_index(params, i * 2 + 1);
+    isere_pg_int32(&w, (uint32_t)jerry_value_as_number(type));
+    jerry_value_free(type);
+  }
+  isere_pg_end(&w);
+  isere_pg_begin(&w, 'B');
+  isere_pg_bytes(&w, "\0\0\0\0", 4);               // no names, every value as text
+  isere_pg_int16(&w, n);
+  for (uint32_t i = 0; i < n; i++) {
+    jerry_value_t v = jerry_object_get_index(params, i * 2);
+    size_t len = 0;
+    char *s = jerry_value_is_null(v) ? NULL : __cstring(v, &len);
+    if (s == NULL && !jerry_value_is_null(v)) {
+      w.error = "out of memory";
+    }
+    isere_pg_int32(&w, s != NULL ? (uint32_t)len : UINT32_MAX);
+    isere_pg_bytes(&w, s, len);
+    isere_free(s);
+    jerry_value_free(v);
+  }
+  isere_pg_int16(&w, 0);
+  isere_pg_end(&w);
+  isere_pg_bytes(&w, "D\0\0\0\6P\0E\0\0\0\11\0\0\0\0\0S\0\0\0\4", 22);   // Describe, Execute, Sync
+  return __pg_written(&w);
+}
+
+static jerry_value_t __pg_value(uint32_t type, const uint8_t *p, size_t len)
+{
+  switch (isere_pg_kind(type)) {
+    case ISERE_PG_AS_BOOL: return jerry_boolean(len == 1 && p[0] == 't');
+    case ISERE_PG_AS_NUMBER: {
+      int32_t n;
+      if (isere_pg_integer(p, len, &n)) {
+        return jerry_number(n);
+      }
+      jerry_value_t s = __string((const char *)p, len), v = jerry_value_to_number(s);
+      jerry_value_free(s);
+      return v;
+    }
+    case ISERE_PG_AS_BYTES: {
+      if (len < 2 || p[0] != '\\' || p[1] != 'x') break;
+      jerry_value_t out = jerry_typedarray(JERRY_TYPEDARRAY_UINT8, (jerry_length_t)(len / 2 - 1));
+      size_t n = 0;
+      uint8_t *to = jerry_value_is_exception(out) ? NULL : __bytes(out, &n);
+      if (to != NULL && isere_pg_bytea(p, len, to) < 0) {
+        jerry_value_free(out);
+        return __pg_error("bad bytea from the server");
+      }
+      return out;
+    }
+    default: break;
+  }
+  return __string((const char *)p, len);
+}
+
+// (buffer, pos, names, types, rows, arrays)
+static jerry_value_t __pg_rows(const uint8_t *b, size_t len, size_t pos, const jerry_value_t *a)
+{
+  isere_pg_reader_t r;
+  uint32_t columns = jerry_array_length(a[0]);
+  uint32_t count = jerry_array_length(a[2]);
+  int arrays = jerry_value_to_boolean(a[3]);
+  while (pos < len && b[pos] == 'D' && isere_pg_next(b, len, pos, &r) == 1) {
+    uint32_t n = isere_pg_get16(&r);
+    jerry_value_t row = arrays ? jerry_array(0) : jerry_object();
+    for (uint32_t i = 0; i < n && i < columns; i++) {
+      size_t size = 0;
+      const uint8_t *p = isere_pg_value(&r, &size);
+      jerry_value_t v;
+      if (p == NULL) {
+        v = jerry_null();
+      } else {
+        jerry_value_t type = jerry_object_get_index(a[1], i);
+        v = __pg_value((uint32_t)jerry_value_as_number(type), p, size);
+        jerry_value_free(type);
+      }
+      if (jerry_value_is_exception(v)) {
+        jerry_value_free(row);
+        return v;
+      }
+      if (arrays) {
+        jerry_value_free(jerry_object_set_index(row, i, v));
+      } else {
+        jerry_value_t name = jerry_object_get_index(a[0], i);
+        jerry_value_free(jerry_object_set(row, name, v));
+        jerry_value_free(name);
+      }
+      jerry_value_free(v);
+    }
+    if (r.bad || n != columns) {
+      jerry_value_free(row);
+      return __pg_error("bad DataRow from the server");
+    }
+    jerry_value_free(jerry_object_set_index(a[2], count++, row));
+    jerry_value_free(row);
+    pos = r.end;
+  }
+  return jerry_number((double)pos);
+}
+
+static jerry_value_t __pg_columns(isere_pg_reader_t *r)
+{
+  uint32_t n = isere_pg_get16(r);
+  jerry_value_t out = jerry_array(0);
+  for (uint32_t i = 0; i < n && !r->bad; i++) {
+    size_t len = 0;
+    const char *name = isere_pg_get_string(r, &len);
+    isere_pg_take(r, 6);                             // the table's OID, the column's number
+    uint32_t type = (uint32_t)isere_pg_get32(r);
+    isere_pg_take(r, 8);                             // size, modifier, format
+    jerry_value_t column = jerry_object(), s = __string(name, len), t = jerry_number(type);
+    jerry_value_free(jerry_object_set_sz(column, "name", s));
+    jerry_value_free(jerry_object_set_sz(column, "type", t));
+    jerry_value_free(jerry_object_set_index(out, i, column));
+    jerry_value_free(s);
+    jerry_value_free(t);
+    jerry_value_free(column);
+  }
+  if (r->bad) {
+    jerry_value_free(out);
+    return __pg_error("bad RowDescription from the server");
+  }
+  return out;
+}
+
+static jerry_value_t __pg_strings(isere_pg_reader_t *r)
+{
+  jerry_value_t out = jerry_array(0);
+  for (uint32_t i = 0; r->pos < r->end; i++) {
+    size_t len = 0;
+    const char *s = isere_pg_get_string(r, &len);
+    if (r->bad) {
+      break;
+    }
+    jerry_value_t v = __string(s, len);
+    jerry_value_free(jerry_object_set_index(out, i, v));
+    jerry_value_free(v);
+  }
+  return out;
+}
+
+static jerry_value_t __pg_scram(const jerry_value_t args[], jerry_length_t argc)
+{
+  size_t password_len = 0, nonce_len = 0, first_len = 0;
+  char *password = __cstring(__arg(args, argc, 1), &password_len);
+  char *nonce = __cstring(__arg(args, argc, 2), &nonce_len);
+  char *first = __cstring(__arg(args, argc, 3), &first_len);
+  char final[ISERE_PG_SCRAM_FINAL], verifier[ISERE_PG_SCRAM_VERIFIER];
+  const char *error = password == NULL || nonce == NULL || first == NULL ? "out of memory"
+    : isere_pg_scram(password, password_len, nonce, nonce_len, first, first_len, final, verifier);
+  isere_free(password);
+  isere_free(nonce);
+  isere_free(first);
+  if (error != NULL) {
+    return __pg_error(error);
+  }
+  jerry_value_t out = jerry_array(0), a = jerry_string_sz(final), b = jerry_string_sz(verifier);
+  jerry_value_free(jerry_object_set_index(out, 0, a));
+  jerry_value_free(jerry_object_set_index(out, 1, b));
+  jerry_value_free(a);
+  jerry_value_free(b);
+  return out;
+}
+
+NATIVE(__n_pg)
+{
+  uint32_t op = __arg_u32(args, argc, 0);
+  switch (op) {
+    case ISERE_PG_MESSAGE: return __pg_message(args, argc);
+    case ISERE_PG_QUERY: return __pg_query(__arg(args, argc, 1), __arg(args, argc, 2));
+    case ISERE_PG_SCRAM: return __pg_scram(args, argc);
+    case ISERE_PG_DATE: {
+      size_t len = 0;
+      char *s = __cstring(__arg(args, argc, 1), &len);
+      double ms = s != NULL ? isere_pg_date(s, len) : 0.0 / 0.0;
+      isere_free(s);
+      return jerry_number(ms);
+    }
+    default: break;
+  }
+  // the rest read a buffer
+  size_t len = 0;
+  uint8_t *b = __bytes(__arg(args, argc, 1), &len);
+  size_t pos = __arg_u32(args, argc, 2);
+  if (b == NULL || pos > len) {
+    return __pg_error("pg: bad arguments");
+  }
+  isere_pg_reader_t r = { b, pos, 0, 0 };
+  if (op == ISERE_PG_NEXT) {
+    int n = isere_pg_next(b, len, pos, &r);
+    return n < 0 ? __pg_error("bad message from the server") : jerry_number(n > 0 ? (double)r.end : 0);
+  }
+  if (op == ISERE_PG_ROWS && argc >= 7) {
+    return __pg_rows(b, len, pos, args + 3);
+  }
+  r.end = __arg_u32(args, argc, 3);
+  if (r.end < pos || r.end > len) {
+    return __pg_error("pg: bad arguments");
+  }
+  return op == ISERE_PG_COLUMNS ? __pg_columns(&r) : __pg_strings(&r);
+}
+
 static int __find_module(const char *name, size_t len)
 {
   while (len >= 2 && name[0] == '.' && name[1] == '/') {
@@ -1264,6 +1525,7 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   __set_native(natives, "alloc", __n_alloc);
   __set_native(natives, "assetSize", __n_asset_size);
   __set_native(natives, "assetRead", __n_asset_read);
+  __set_native(natives, "pg", __n_pg);
 
   size_t config_len = 0, overrides_len = 0;
   const char *config = isere_js_config(&config_len);

@@ -50,7 +50,17 @@ The same app and the commit before it (`8a45aa3`), on this board, a run apart:
 - `Uint8Array.fromBase64` and its siblings are C functions on JerryScript, which lacks them, so the JWT example decodes a 256-byte signature in C instead of a JS loop over `atob`'s output.
 - They cost 736 bytes more of JerryScript's heap at boot (measured on Linux with the board's 96 KB arena and the old app).
 
-### Postgres (`lib/pg.js`)
+### Postgres (`lib/postgres.js`)
+
+The table was measured with the client's first version (`lib/pg.js`, before it took postgres.js's API); the current one has not been measured on the board. On Linux with JerryScript and a 96 KB heap, one-query handler and `isere:sockets` included, against that version and against today's API written wholly in JS:
+
+| client | JS heap resident | JS heap in use after GC | JS time per query (median, two runs) |
+|---|---:|---:|---:|
+| first version, JS | 27.4 KB | 52.0 KB | 0.264, 0.253 ms |
+| postgres.js's API, JS | 37.5 KB | 62.2 KB | 0.282, 0.277 ms |
+| the same with the protocol, dates and SCRAM in C (`src/pg.c`) | 32.1 KB | 56.8 KB | 0.234, 0.234 ms |
+
+The C costs 560 bytes of flash net of the JS it replaced.
 
 [`tools/pg_bench.mjs`](tools/pg_bench.mjs) against `examples/postgres` built for this board with the database's CA embedded (`-DPOSTGRES_CA_FILE`), and a PostgreSQL 18.1 on the LAN (one instance; TLS 1.3 only, an ECDSA P-256 certificate, SCRAM-SHA-256 with 4,096 iterations). Each request is `POST /query` with one `select 1 as one`; the server's own `Server-Timing`, the median of 7.
 
@@ -64,7 +74,7 @@ The same app and the commit before it (`8a45aa3`), on this board, a run apart:
 - **The TLS 1.3 handshake takes about 800 ms**, ECDHE and the ECDSA certificate check on P-256 in software, and runs in C outside the JS deadline (so CPU excludes it). At its peak, a TLS connection holds about 29 KB more C heap than a plain one, most of it mbedTLS' 16 KB input buffer.
 - **Parking is what makes it usable:** 49 ms a query instead of 1.6 s. In 30 s of sequential queries on the parked connection: 492 queries, p50 49.2 ms, max 49.6 ms, no errors.
 - **A statement costs about 28 ms of JS** (5 in one request: 153 ms; none, only unparking and parking: 12.5 ms). Before writing each request's messages into one buffer with plain byte arithmetic, and reading replies by offset, it was 45 ms: on JerryScript, a typed array or `DataView` per 2- or 4-byte field was most of the cost.
-- **Memory:** after the load test, JerryScript's heap held 53,120 B and `index.js` (`pg.js` with `isere:sockets` and the example) 28,520 B resident; the C heap's lowest free mark was 45,212 B of 210,928, set by the first TLS handshake and not moved by the load.
+- **Memory:** after the load test, JerryScript's heap held 53,120 B and `index.js` (the client with `isere:sockets` and the example) 28,520 B resident; the C heap's lowest free mark was 45,212 B of 210,928, set by the first TLS handshake and not moved by the load.
 - **TLS 1.3** (mbedTLS through PSA crypto) made the firmware 28.9 KB larger and its static RAM 664 B larger. mbedTLS' max fragment length can't shrink the input buffer here: its TLS 1.3 client offers only `record_size_limit` (RFC 8449), which OpenSSL, and so PostgreSQL, doesn't implement.
 
 ## Linux

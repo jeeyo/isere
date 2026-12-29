@@ -1,4 +1,5 @@
-# An isère app that talks to Postgres: isère's lib/pg.js laid under app/.
+# An isère app that talks to Postgres. isère's client, lib/postgres.js, comes with importing
+# 'postgres' in app/; it needs nothing here.
 #
 #   cmake -B build                                   # Linux, QuickJS
 #   ISERE_CONFIG='{"DATABASE_URL":"postgres://user:pw@host/db"}' ./build/isere_postgres
@@ -18,5 +19,4 @@ set(ca)
 if(POSTGRES_CA_FILE)
   set(ca CA_FILE ${POSTGRES_CA_FILE})
 endif()
-# isère's lib/ first, so the app's own files win: './pg.js' comes from there
-isere_add_app(isere_postgres APP_DIRS ${ISERE_PATH}/lib app ${ca})
+isere_add_app(isere_postgres APP_DIRS app ${ca})

@@ -305,6 +305,9 @@
     },
   });
 
+  // the C part of isère's Postgres client (include/pg.h), for lib/postgres.js
+  Object.defineProperty(g.isere, '_pg', { value: native.pg });
+
   // --------------------------------------------------------------- dispatch
 
   var modules = [];

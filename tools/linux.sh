@@ -2,14 +2,14 @@
 #
 # Fast validation loop on the Linux build. Run this until it's green, then tools/hil.sh.
 #
-#   build -> fuzz the HTTP and WebSocket parsers -> node:test suite (incl. valgrind)
+#   build -> fuzz the HTTP, WebSocket and Postgres parsers -> node:test suite (incl. valgrind)
 #   -> examples/postgres and tests/postgres (skipped without Postgres installed) -> benchmark
 #
 # Usage: tools/linux.sh [options]
 #   --runtime NAME        quickjs (default) or jerryscript
 #   --skip-build          test the existing build in build-linux-<runtime>/
 #   --no-valgrind         skip the valgrind memory tests
-#   --fuzz SEC            seconds of libFuzzer per parser, HTTP and WebSocket (default 30, 0 = skip; needs clang)
+#   --fuzz SEC            seconds of libFuzzer per parser (default 30, 0 = skip; needs clang)
 #   --bench-duration SEC  wrk duration per concurrency level (default 10)
 #   --bench-conns "N..."  concurrency levels (default "1 2 4")
 #   --no-bench            skip the benchmark
@@ -69,7 +69,7 @@ do_build() {
     && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) > "$RESULTS/build.log" 2>&1
 }
 
-# examples/postgres (isère's lib/pg.js) and tests/postgres against a throwaway Postgres
+# examples/postgres (isère's lib/postgres.js) and tests/postgres against a throwaway Postgres
 PG_BUILD_DIR="${BUILD_DIR}-postgres"
 do_build_postgres() {
   mkdir -p "$PG_BUILD_DIR"
@@ -121,7 +121,7 @@ run_fuzz() {
 }
 
 if [ "$FUZZ" -gt 0 ]; then
-  step fuzz run_fuzz || fail 1 fuzz "a parser fuzzer (HTTP or WebSocket) found a problem, see fuzz.log"
+  step fuzz run_fuzz || fail 1 fuzz "a parser fuzzer found a problem, see fuzz.log"
 fi
 
 TEST_ENV="ISERE_BUILD_DIR=$BUILD_DIR ISERE_PORT=$PORT"
@@ -132,7 +132,7 @@ step tests run_tests $TEST_ENV || fail 1 tests "tests failed, see tests.log"
 if [ $SKIP_BUILD -eq 0 ]; then
   step build-postgres do_build_postgres || fail 2 build-postgres "examples/postgres did not build, see build-postgres.log"
 fi
-step tests-postgres run_postgres_tests || fail 1 tests-postgres "lib/pg.js tests failed, see tests-postgres.log"
+step tests-postgres run_postgres_tests || fail 1 tests-postgres "lib/postgres.js tests failed, see tests-postgres.log"
 
 if [ $BENCH -eq 1 ]; then
   step start-server start_server || fail 2 start-server "isère did not start, see server.log"
