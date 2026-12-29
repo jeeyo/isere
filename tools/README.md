@@ -38,7 +38,7 @@ cmake --build build -j
 | `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
 | `CMAKE_BUILD_TYPE` | | `RelWithDebInfo` |
 
-The same options apply to an app project that includes isère (see [`examples/hello-world`](../examples/hello-world)), which also takes `ISERE_PATH` and `ISERE_FETCH_FROM_GIT_TAG` to find isère.
+The same options apply to an app project that includes isère (see [`examples/hello-world`](../examples/hello-world)), which also takes `ISERE_PATH` to build against another isère checkout.
 
 | Environment (Linux) | Meaning |
 |---|---|

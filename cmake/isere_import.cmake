@@ -1,18 +1,20 @@
-# isère import file: copy it into your app project and include() it before project().
+# Brings isère into an app project; include() it before project(). With isère as the isere/
+# submodule:
 #
 #   cmake_minimum_required(VERSION 3.19)
-#   include(isere_import.cmake)
+#   include(isere/cmake/isere_import.cmake)
 #   project(my_app C CXX ASM)
 #   isere_init()
 #   isere_add_app(my_app APP_DIRS app)
 #
 # isère is found at, in order:
 #   - ISERE_PATH, as a CMake variable (-DISERE_PATH=...) or an environment variable
-#   - an isere/ or lib/isere/ folder in the app (for example a git submodule)
-#   - otherwise it is fetched from GitHub at ISERE_FETCH_FROM_GIT_TAG (default main),
-#     with only the submodules the chosen board needs
+#   - an isere/ or lib/isere/ folder in the app
+#   - otherwise (only for a copy of this file in an app without the submodule) it is fetched
+#     from GitHub at ISERE_FETCH_FROM_GIT_TAG (default main), with only the submodules the
+#     chosen board needs
 #
-# The canonical copy is cmake/isere_import.cmake in isère; keep yours identical to it.
+# Don't copy this file into an app that has the submodule: the copy goes stale.
 
 if(DEFINED PROJECT_NAME)
   message(FATAL_ERROR "include isere_import.cmake before project(): it chooses the board's toolchain")

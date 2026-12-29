@@ -1,0 +1,87 @@
+# Builds an isère app in GitHub Actions: the submodules the board needs, its toolchain, the
+# build, and for a board the firmware as an artifact. An app runs it from its isere/ submodule,
+# so it always matches the isère the app is pinned to:
+#
+#   - uses: actions/checkout@v4
+#   - run: git submodule update --init isere
+#   - uses: ./isere/.github/actions/build-app
+#     with: { board: frdm-k64f, runtime: jerryscript }
+#
+# isère's own CI builds its firmware and the examples with it too.
+name: Build an isère app
+description: Checks out what the board needs, installs its toolchain, and builds the app
+inputs:
+  board:
+    description: linux or frdm-k64f
+    default: linux
+  runtime:
+    description: quickjs or jerryscript
+    default: quickjs
+  source:
+    description: The app's directory, where its CMakeLists.txt is
+    default: .
+  build-dir:
+    description: Where to build
+    default: build
+
+runs:
+  using: composite
+  steps:
+    - name: Check out the submodules ${{ inputs.board }} needs
+      shell: bash
+      env:
+        BOARD: ${{ inputs.board }}
+      run: |
+        modules="3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls"
+        case "$BOARD" in
+          linux) ;;
+          frdm-k64f) modules="$modules 3rdparty/lwip" ;;
+          *) echo "::error::build-app doesn't know the board '$BOARD'"; exit 1 ;;
+        esac
+        isere="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
+        git -C "$isere" submodule update --init $modules
+
+    - name: Install Arm GNU Toolchain 14.2.Rel1 (checksum-pinned)
+      if: inputs.board == 'frdm-k64f'
+      shell: bash
+      env:
+        ARM_GCC: arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi
+        ARM_GCC_SHA256: 62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/gcc.tar.xz" \
+          "https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/14.2.rel1/binrel/$ARM_GCC.tar.xz"
+        echo "$ARM_GCC_SHA256  $RUNNER_TEMP/gcc.tar.xz" | sha256sum -c -
+        tar -xf "$RUNNER_TEMP/gcc.tar.xz" -C "$RUNNER_TEMP"
+        echo "ARM_TOOLCHAIN_PATH=$RUNNER_TEMP/$ARM_GCC/bin" >> "$GITHUB_ENV"
+
+    - name: Build
+      shell: bash
+      env:
+        BOARD: ${{ inputs.board }}
+        RUNTIME: ${{ inputs.runtime }}
+        SOURCE: ${{ inputs.source }}
+        BUILD: ${{ inputs.build-dir }}
+      run: |
+        cmake -S "$SOURCE" -B "$BUILD" -DISERE_BOARD="$BOARD" -DJS_RUNTIME="$RUNTIME" \
+          ${ARM_TOOLCHAIN_PATH:+-DARM_TOOLCHAIN_PATH="$ARM_TOOLCHAIN_PATH"}
+        cmake --build "$BUILD" -j"$(nproc)"
+
+    - name: The firmware
+      id: firmware
+      if: inputs.board != 'linux'
+      shell: bash
+      env:
+        BUILD: ${{ inputs.build-dir }}
+      run: |
+        elf="$(ls "$BUILD"/*.elf)"
+        test -f "$elf" && test -f "${elf%.elf}.bin"
+        "$ARM_TOOLCHAIN_PATH/arm-none-eabi-size" "$elf"
+        echo "name=$(basename "$elf" .elf)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/upload-artifact@v4
+      if: inputs.board != 'linux'
+      with:
+        name: ${{ steps.firmware.outputs.name }}-${{ inputs.board }}-${{ inputs.runtime }}
+        path: |
+          ${{ inputs.build-dir }}/${{ steps.firmware.outputs.name }}.elf
+          ${{ inputs.build-dir }}/${{ steps.firmware.outputs.name }}.bin

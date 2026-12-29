@@ -13,3 +13,5 @@ build-*/
 hil-results/
 build-fuzz/
 tools/.run-tests.sh
+!/.github/actions/build-app/
+!/examples/*/isere

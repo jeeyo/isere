@@ -1,0 +1,7 @@
+# proposes isère updates as pull requests; the Build workflow checks each one
+version: 2
+updates:
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: weekly
