@@ -42,7 +42,9 @@ Configuring ends with a summary of what the build will have: the engine, the bui
 |---|---|---|
 | `ISERE_WITH_OTEL` | OpenTelemetry metrics (Linux only) | `OFF` |
 | `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | where its collector is | `127.0.0.1`, `4318` |
-| `ISERE_WITH_RAFT` | dqlite's Raft core, and littlefs to store its state (in development; nothing uses them yet). Needs the submodules `3rdparty/dqlite` and `3rdparty/littlefs` | `OFF` |
+| `ISERE_WITH_RAFT` | dqlite's Raft core, for consensus between nodes, in development: nothing uses it yet. Turns on `ISERE_WITH_STORAGE`, and needs `3rdparty/dqlite` | `OFF` |
+| `ISERE_WITH_STORAGE` | persistent storage for isère itself, in development ([PORTING.md](../PORTING.md#persistent-storage)); on its own it does nothing for an app. On a board it needs `3rdparty/littlefs` | `OFF` |
+| `ISERE_STORAGE_KB` | what a board sets aside for it. Don't change it once a board has used it | 64, or the board's own default |
 
 **For isère's own development, tests and unusual setups:**
 
@@ -120,8 +122,9 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 |---|---|
 | [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit, cache miss and a mix, plus what metrics cost. It writes `BENCHMARK.md` tables. |
 | [`startup.mjs`](startup.mjs) | Boot time and per-request phase timings for each engine and mode (criterion 10). |
-| [`raft.sh`](raft.sh) | The upstream tests of what `ISERE_WITH_RAFT` builds in: dqlite's Raft core on its simulated cluster (with ASan/UBSan), and littlefs losing power at every write, with the FRDM-K64F's flash geometry. About ten seconds, on Linux or macOS; needs Python's `toml` package (`python3-toml`) or Python 3.15+, and `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. |
+| [`raft.sh`](raft.sh) | The upstream tests of dqlite's Raft core (`ISERE_WITH_RAFT`), on its simulated cluster, with ASan/UBSan. On Linux or macOS; needs `git submodule update --init 3rdparty/dqlite`. |
 | [`package.sh`](package.sh) | Builds the npm package that apps install, into `build-package/`. CI publishes it: [Releasing to npm](#releasing-to-npm). |
+| [`storage.sh`](storage.sh) | Persistent storage (`ISERE_WITH_STORAGE`): `include/storage.h` on files and on simulated flash, cards and drives that lose power ([`tests/storage`](../tests/storage)), and littlefs's own tests with the FRDM-K64F's flash geometry. On Linux or macOS; needs Python's `toml` package (`python3-toml`) or Python 3.15+, and `git submodule update --init 3rdparty/littlefs`. |
 | [`types.sh`](types.sh) | Checks the type declarations in `types/` with TypeScript: `tests/types`, and the example apps with their `jsconfig.json`. Needs only Node. |
 | [`fuzz.sh`](fuzz.sh) | libFuzzer with ASan/UBSan on the HTTP, WebSocket and Postgres protocol parsers. |
 | [`freertos_measure.sh`](freertos_measure.sh) | The FreeRTOS tick and preemption measurements in `PORTING.md (FreeRTOS configuration)`. |

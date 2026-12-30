@@ -19,7 +19,7 @@ Everything here is permissively licensed except dqlite, which is [LGPL-3.0 with 
 | [opentelemetry-proto](#opentelemetry-export) | `ISERE_WITH_OTEL` | Apache-2.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [librdkafka](#opentelemetry-export) | `ISERE_WITH_OTEL` | BSD-2-Clause | [librdkafka-BSD-2-Clause](licenses/librdkafka-BSD-2-Clause.txt) |
 | [dqlite](#dqlite) (its Raft core) | `ISERE_WITH_RAFT` | LGPL-3.0 with a static-linking exception | [dqlite-LGPL-3.0](licenses/dqlite-LGPL-3.0.txt), [GPL-3.0](licenses/GPL-3.0.txt) |
-| [littlefs](#littlefs) | `ISERE_WITH_RAFT` | BSD-3-Clause | [littlefs-BSD-3-Clause](licenses/littlefs-BSD-3-Clause.txt) |
+| [littlefs](#littlefs) | boards, with `ISERE_WITH_STORAGE` | BSD-3-Clause | [littlefs-BSD-3-Clause](licenses/littlefs-BSD-3-Clause.txt) |
 
 Versions are those of the submodules in `3rdparty/`. A Linux binary also uses the system's C library, which isère doesn't include.
 

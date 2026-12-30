@@ -29,7 +29,10 @@ inputs:
     description: Where to build
     default: build
   raft:
-    description: "true builds with ISERE_WITH_RAFT (in development)"
+    description: "true builds with ISERE_WITH_RAFT and what it needs (in development)"
+    default: "false"
+  storage:
+    description: "true builds with ISERE_WITH_STORAGE (in development)"
     default: "false"
 
 runs:
@@ -40,6 +43,7 @@ runs:
       env:
         BOARD: ${{ inputs.board }}
         RAFT: ${{ inputs.raft }}
+        STORAGE: ${{ inputs.storage }}
       run: |
         modules="3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls"
         case "$BOARD" in
@@ -47,7 +51,10 @@ runs:
           frdm-k64f) modules="$modules 3rdparty/lwip" ;;
           *) echo "::error::build-app doesn't know the board '$BOARD'"; exit 1 ;;
         esac
-        if [ "$RAFT" = true ]; then modules="$modules 3rdparty/dqlite 3rdparty/littlefs"; fi
+        if [ "$RAFT" = true ]; then modules="$modules 3rdparty/dqlite"; fi
+        if [ "$STORAGE" = true ] || { [ "$RAFT" = true ] && [ "$BOARD" != linux ]; }; then
+          modules="$modules 3rdparty/littlefs"
+        fi
         isere="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
         # the npm package has the libraries in it, and git there would act on the app's repository
         [ -e "$isere/.git" ] || exit 0
@@ -74,10 +81,14 @@ runs:
         SOURCE: ${{ inputs.source }}
         BUILD: ${{ inputs.build-dir }}
         RAFT: ${{ inputs.raft }}
+        STORAGE: ${{ inputs.storage }}
       run: |
         raft=OFF
         if [ "$RAFT" = true ]; then raft=ON; fi
-        cmake -S "$SOURCE" -B "$BUILD" -DISERE_BOARD="$BOARD" -DISERE_WITH_RAFT="$raft" \
+        storage=OFF
+        if [ "$STORAGE" = true ]; then storage=ON; fi
+        cmake -S "$SOURCE" -B "$BUILD" -DISERE_BOARD="$BOARD" \
+          -DISERE_WITH_RAFT="$raft" -DISERE_WITH_STORAGE="$storage" \
           ${ENGINE:+-DISERE_JS_ENGINE="$ENGINE"} \
           ${ARM_TOOLCHAIN_PATH:+-DARM_TOOLCHAIN_PATH="$ARM_TOOLCHAIN_PATH"}
         cmake --build "$BUILD" -j"$(nproc)"

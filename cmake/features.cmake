@@ -13,7 +13,7 @@
 
 include_guard(GLOBAL)
 
-set(ISERE_FEATURES OTEL RAFT)
+set(ISERE_FEATURES OTEL RAFT STORAGE)
 
 set(ISERE_FEATURE_OTEL_NAME "OpenTelemetry metrics")
 set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)"
@@ -25,7 +25,11 @@ endif()
 
 set(ISERE_FEATURE_RAFT_NAME "Raft")
 set(ISERE_FEATURE_RAFT_INTERNAL ON)
-set(ISERE_FEATURE_RAFT_NOTICES "dqlite (LGPL-3.0 with a static-linking exception)" "littlefs (BSD-3-Clause)")
+set(ISERE_FEATURE_RAFT_NEEDS STORAGE)
+set(ISERE_FEATURE_RAFT_NOTICES "dqlite (LGPL-3.0 with a static-linking exception)")
+
+set(ISERE_FEATURE_STORAGE_NAME "persistent storage")
+set(ISERE_FEATURE_STORAGE_INTERNAL ON)
 
 # Turns on what the chosen features need, and stops if the board can't have it. Sets
 # ISERE_FEATURE_<ID>_FOR to the feature that asked. A macro: it sets the caller's variables.
