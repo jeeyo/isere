@@ -1,6 +1,13 @@
 set(K64F_DIR ${ISERE_DIR}/portable/frdm-k64f)
 set(K64F_SDK ${K64F_DIR}/sdk)
 
+# the network stack: this port's tcp.c and ethernetif.c are written for it
+set(LWIP_DIR ${ISERE_DIR}/3rdparty/lwip)
+if(NOT EXISTS "${LWIP_DIR}/src/Filelists.cmake")
+  message(FATAL_ERROR "the FRDM-K64F needs one more submodule; run:\n"
+    "  git -C ${ISERE_DIR} submodule update --init 3rdparty/lwip")
+endif()
+
 list(APPEND ISERE_CORE_SOURCES
   ${K64F_DIR}/src/board.c
   ${K64F_DIR}/src/ethernetif.c
@@ -31,10 +38,11 @@ set(K64F_INCLUDE_DIRS
   ${K64F_SDK}/board
   ${FREERTOS_DIR}/include
   ${FREERTOS_DIR}/portable/GCC/ARM_CM4F
+  ${LWIP_DIR}/src/include
   ${LWIP_DIR}/contrib/ports/freertos/include
 )
 set(K64F_DEFINITIONS CPU_MK64FN1M0VLL12 __STARTUP_CLEAR_BSS)
 
-# lwIP's libraries are built from its own Filelists.cmake with these
-set(LWIP_COMPILER_FLAGS )
+# lwIP's libraries are built from its own Filelists.cmake (platform_extras.cmake) with these
+set(LWIP_INCLUDE_DIRS ${K64F_INCLUDE_DIRS})
 set(LWIP_DEFINITIONS ${K64F_DEFINITIONS})

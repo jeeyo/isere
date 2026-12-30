@@ -3,14 +3,11 @@ target_include_directories(isere_core PUBLIC ${K64F_INCLUDE_DIRS})
 target_compile_definitions(isere_core PUBLIC ${K64F_DEFINITIONS})
 # only platform.c reads it
 target_compile_definitions(isere_core PRIVATE "ISERE_BOARD_ENV=\"${ISERE_BOARD_ENV}\"")
-target_link_libraries(isere_core PUBLIC m)
 
-foreach(lib lwipcore lwipallapps)
-  if(TARGET ${lib})
-    target_include_directories(${lib} PRIVATE ${K64F_INCLUDE_DIRS})
-    target_compile_definitions(${lib} PRIVATE ${K64F_DEFINITIONS})
-  endif()
-endforeach()
+# lwIP: the targets lwipcore and lwipallapps
+include(${LWIP_DIR}/src/Filelists.cmake)
+target_link_libraries(isere_core PUBLIC lwipallapps lwipcore m)
+
 target_include_directories(isere_mbedtls PRIVATE ${K64F_INCLUDE_DIRS})
 
 if(ISERE_JS_ENGINE STREQUAL quickjs)

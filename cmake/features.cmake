@@ -16,7 +16,8 @@ include_guard(GLOBAL)
 set(ISERE_FEATURES OTEL STORAGE)
 
 set(ISERE_FEATURE_OTEL_NAME "OpenTelemetry metrics")
-set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)")
+set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)"
+  "librdkafka (BSD-2-Clause)")
 # isère's npm package leaves out what only this needs, so there it isn't suggested
 if(NOT IS_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../3rdparty/nanopb")
   set(ISERE_FEATURE_OTEL_UNAVAILABLE ON)
