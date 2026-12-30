@@ -45,3 +45,28 @@ raft_test(raft-integration integration apply assign barrier bootstrap digest ele
   fixture heap init membership recover replication snapshot start strerror tick transfer
   voter_contacts)
 raft_test(raft-fuzzy fuzzy election liveness membership replication)
+
+# isère's store for Raft's state, on storage that loses power (test_store.c): the worst that
+# include/storage.h allows, and littlefs on simulated devices
+include("${ISERE_DIR}/cmake/storage.cmake")
+isere_add_littlefs()
+# it reports each write that a power cut stops
+target_compile_definitions(isere_littlefs PRIVATE LFS_NO_WARN LFS_NO_ERROR)
+
+function(store_test name)
+  add_executable(${name} test_store.c ${ISERE_DIR}/src/raft/store.c ${ARGN})
+  target_include_directories(${name} PRIVATE ${ISERE_DIR}/src/raft ${ISERE_DIR}/include)
+  target_compile_options(${name} PRIVATE -Wall -Wno-unused-parameter)
+  target_link_libraries(${name} PRIVATE raft_test_support)
+endfunction()
+
+store_test(raft-store)
+
+set(DEVICE ${ISERE_DIR}/tests/storage/device_sim)
+foreach(cache 256 512)
+  store_test(raft-store-device-${cache} ${DEVICE}.c ${ISERE_DIR}/src/littlefs.c)
+  target_compile_definitions(raft-store-device-${cache} PRIVATE
+    DEVICE_SIM ISERE_STORAGE_CACHE_SIZE=${cache} ISERE_STORAGE_SIZE=sim_size)
+  target_compile_options(raft-store-device-${cache} PRIVATE "SHELL:-include ${DEVICE}.h")
+  target_link_libraries(raft-store-device-${cache} PRIVATE isere_littlefs)
+endforeach()

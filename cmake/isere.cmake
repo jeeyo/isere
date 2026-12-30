@@ -144,6 +144,13 @@ function(_isere_build_core)
     list(APPEND ISERE_CORE_SOURCES ${storage_sources})
   endif()
 
+  if(ISERE_WITH_RAFT)
+    list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/src/raft/io.c ${ISERE_DIR}/src/raft/store.c)
+    if(ISERE_RAFT_TEST)
+      list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/tests/raft/node.c)
+    endif()
+  endif()
+
   # the board's FreeRTOS port, heap, drivers: appended to ISERE_CORE_SOURCES
   include(${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_sources.cmake OPTIONAL)
 
@@ -231,6 +238,9 @@ function(_isere_build_core)
     include(${ISERE_DIR}/cmake/raft.cmake)
     isere_add_raft()
     list(APPEND libs isere_raft)
+    if(ISERE_RAFT_TEST)
+      target_compile_definitions(isere_core PUBLIC ISERE_RAFT_TEST)
+    endif()
   endif()
 
   if(ISERE_WITH_STORAGE)

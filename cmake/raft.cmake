@@ -24,6 +24,8 @@ foreach(_name byte callbacks client configuration convert election entry err fla
   list(APPEND ISERE_RAFT_SOURCES "${ISERE_DQLITE_DIR}/src/raft/${_name}.c")
 endforeach()
 list(APPEND ISERE_RAFT_SOURCES "${ISERE_DQLITE_DIR}/src/lib/sm.c")
+# the encoding of its messages, which needs nothing of libuv's but a struct
+list(APPEND ISERE_RAFT_SOURCES "${ISERE_DQLITE_DIR}/src/raft/uv_encoding.c")
 
 set(ISERE_RAFT_INCLUDE_DIRS
   "${ISERE_DIR}/src/raft/compat"

@@ -64,6 +64,10 @@ set(ISERE_OTEL_HOST "127.0.0.1" CACHE STRING "OpenTelemetry Collector OTLP/HTTP 
 set(ISERE_OTEL_PORT 4318 CACHE STRING "OpenTelemetry Collector OTLP/HTTP port")
 option(ISERE_WITH_RAFT "dqlite's Raft core, for consensus between nodes (in development)" OFF)
 option(ISERE_WITH_STORAGE "Persistent storage for isère itself (include/storage.h; in development)" OFF)
+option(ISERE_RAFT_TEST "Run a Raft node with test routes at /__raft (tests/raft/cluster.test.mjs)" OFF)
+if(ISERE_RAFT_TEST AND NOT ISERE_WITH_RAFT)
+  message(FATAL_ERROR "ISERE_RAFT_TEST needs ISERE_WITH_RAFT")
+endif()
 # empty: computed per app from the app's and isère's git commits (isere_add_app)
 set(ISERE_BUILD_ID "" CACHE STRING "Build identifier served at /__version")
 
