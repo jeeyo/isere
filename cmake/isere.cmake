@@ -129,7 +129,7 @@ function(_isere_build_core)
     ${FREERTOS_DIR}/tasks.c
     ${FREERTOS_DIR}/timers.c
   )
-  if(JS_RUNTIME STREQUAL quickjs)
+  if(ISERE_JS_ENGINE STREQUAL quickjs)
     list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/src/runtimes/quickjs/vm.c)
   else()
     list(APPEND ISERE_CORE_SOURCES
@@ -165,10 +165,12 @@ function(_isere_build_core)
   add_library(isere_mbedtls STATIC ${mbedtls_sources})
   target_include_directories(isere_mbedtls PUBLIC ${MBEDTLS_DIR}/include ${ISERE_DIR}/include)
   target_compile_definitions(isere_mbedtls PUBLIC MBEDTLS_CONFIG_FILE="isere_mbedtls_config.h")
+  # its assembly for Arm needs more registers than unoptimised code leaves
+  target_compile_options(isere_mbedtls PRIVATE $<$<CONFIG:Debug>:-O1>)
   list(APPEND libs isere_mbedtls)
 
   set(object_libs)
-  if(JS_RUNTIME STREQUAL quickjs)
+  if(ISERE_JS_ENGINE STREQUAL quickjs)
     set(quickjs_sources
       ${QUICKJS_DIR}/quickjs.c
       ${QUICKJS_DIR}/dtoa.c
@@ -181,7 +183,6 @@ function(_isere_build_core)
     target_compile_definitions(isere_quickjs PRIVATE _GNU_SOURCE __STDC_FORMAT_MACROS=1 ${ISERE_QUICKJS_DEFINITIONS})
     target_compile_options(isere_quickjs PRIVATE ${ISERE_QUICKJS_OPTIONS})
     list(APPEND object_libs isere_quickjs)
-    target_compile_definitions(isere_core PUBLIC ISERE_RUNTIME_QUICKJS)
   else()
     # one context per engine instance, switched by the binding
     set(JERRY_EXTERNAL_CONTEXT ON CACHE BOOL "" FORCE)
@@ -213,7 +214,6 @@ function(_isere_build_core)
     target_include_directories(isere_jerry_internal PRIVATE $<TARGET_PROPERTY:jerry-core,INCLUDE_DIRECTORIES>)
     list(APPEND object_libs isere_jerry_internal)
 
-    target_compile_definitions(isere_core PUBLIC ISERE_RUNTIME_JERRYSCRIPT)
     target_include_directories(isere_core PUBLIC
       ${JERRYSCRIPT_DIR}/jerry-core/include
       ${JERRYSCRIPT_DIR}/jerry-ext/include)
@@ -240,13 +240,11 @@ function(_isere_build_core)
     list(APPEND libs isere_raft isere_littlefs)
   endif()
 
-  _isere_identity(isere_sha)
   target_compile_definitions(isere_core PUBLIC
-    ISERE_RUNTIME_NAME="${JS_RUNTIME}"
+    ISERE_ENGINE_NAME="${ISERE_JS_ENGINE}"
     ISERE_JS_STACK_SIZE=\(${ISERE_JS_STACK_KB}*1024\)
     __STDC_FORMAT_MACROS=1
-    _GNU_SOURCE
-    CONFIG_VERSION="${isere_sha}")
+    _GNU_SOURCE)
   target_include_directories(isere_core PUBLIC
     ${ISERE_DIR}/include
     ${ISERE_DIR}/portable/include
@@ -366,4 +364,22 @@ function(isere_add_app tgt)
   if(COMMAND isere_platform_target)
     isere_platform_target(${tgt})
   endif()
+
+  set(app "${tgt}")
+  if(manifest)
+    file(READ "${manifest}" json)
+    foreach(key name version)
+      string(JSON ${key} ERROR_VARIABLE missing GET "${json}" ${key})
+      if(missing)
+        set(${key} "")
+      endif()
+    endforeach()
+    if(name)
+      set(app "${name}")
+    endif()
+    string(STRIP "${app} ${version}" app)
+  endif()
+  set(ISERE_FEATURE_OTEL_DETAIL "sent to ${ISERE_OTEL_HOST}:${ISERE_OTEL_PORT}")
+  isere_build_summary("${app}" summary)
+  message(STATUS "${summary}")
 endfunction()

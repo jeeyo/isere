@@ -7,8 +7,8 @@ Everything here is permissively licensed except dqlite, which is [LGPL-3.0 with 
 | Component | In builds | Licence | Text |
 |---|---|---|---|
 | [FreeRTOS](#freertos) | all | MIT | [FreeRTOS-MIT](licenses/FreeRTOS-MIT.txt) |
-| [QuickJS-ng](#quickjs-ng) | `JS_RUNTIME=quickjs` | MIT, Unicode-3.0 | [quickjs-MIT](licenses/quickjs-MIT.txt), [quickjs-Unicode-3.0](licenses/quickjs-Unicode-3.0.txt) |
-| [JerryScript](#jerryscript) | `JS_RUNTIME=jerryscript` | Apache-2.0, MIT | [Apache-2.0](licenses/Apache-2.0.txt), [jerryscript-errol-MIT](licenses/jerryscript-errol-MIT.txt) |
+| [QuickJS-ng](#quickjs-ng) | `ISERE_JS_ENGINE=quickjs` | MIT, Unicode-3.0 | [quickjs-MIT](licenses/quickjs-MIT.txt), [quickjs-Unicode-3.0](licenses/quickjs-Unicode-3.0.txt) |
+| [JerryScript](#jerryscript) | `ISERE_JS_ENGINE=jerryscript` | Apache-2.0, MIT | [Apache-2.0](licenses/Apache-2.0.txt), [jerryscript-errol-MIT](licenses/jerryscript-errol-MIT.txt) |
 | [Mbed TLS](#mbed-tls) | all | Apache-2.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [libuv](#libuv) | all | MIT, ISC | [libuv-MIT](licenses/libuv-MIT.txt), [libuv-queue-ISC](licenses/libuv-queue-ISC.txt) |
 | [lwIP](#lwip) | boards | BSD-3-Clause | [lwip-BSD-3-Clause](licenses/lwip-BSD-3-Clause.txt) |

@@ -2,7 +2,7 @@
 # firmware for a board (or into a Linux binary).
 #
 #   cmake -B build                                   # Linux, QuickJS
-#   cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript
+#   cmake -B build-k64f -DISERE_BOARD=frdm-k64f      # the board, JerryScript
 #   cmake --build build-k64f
 cmake_minimum_required(VERSION 3.19)
 

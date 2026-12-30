@@ -6,7 +6,7 @@
 #   - uses: actions/setup-node@v4
 #   - run: npm ci
 #   - uses: ./node_modules/@jeeyo/isere/.github/actions/build-app
-#     with: { board: frdm-k64f, runtime: jerryscript }
+#     with: { board: frdm-k64f, engine: jerryscript }
 #
 # isère's own CI builds its firmware and the examples with it too.
 name: Build an isère app
@@ -15,9 +15,13 @@ inputs:
   board:
     description: linux or frdm-k64f
     default: linux
+  engine:
+    description: "quickjs or jerryscript (default: the board's)"
+    default: ""
   runtime:
-    description: quickjs or jerryscript
-    default: quickjs
+    description: "engine's old name"
+    deprecationMessage: "use engine"
+    default: ""
   source:
     description: The app's directory, where its CMakeLists.txt is
     default: .
@@ -66,14 +70,15 @@ runs:
       shell: bash
       env:
         BOARD: ${{ inputs.board }}
-        RUNTIME: ${{ inputs.runtime }}
+        ENGINE: ${{ inputs.engine || inputs.runtime }}
         SOURCE: ${{ inputs.source }}
         BUILD: ${{ inputs.build-dir }}
         RAFT: ${{ inputs.raft }}
       run: |
         raft=OFF
         if [ "$RAFT" = true ]; then raft=ON; fi
-        cmake -S "$SOURCE" -B "$BUILD" -DISERE_BOARD="$BOARD" -DJS_RUNTIME="$RUNTIME" -DISERE_WITH_RAFT="$raft" \
+        cmake -S "$SOURCE" -B "$BUILD" -DISERE_BOARD="$BOARD" -DISERE_WITH_RAFT="$raft" \
+          ${ENGINE:+-DISERE_JS_ENGINE="$ENGINE"} \
           ${ARM_TOOLCHAIN_PATH:+-DARM_TOOLCHAIN_PATH="$ARM_TOOLCHAIN_PATH"}
         cmake --build "$BUILD" -j"$(nproc)"
 
@@ -92,7 +97,7 @@ runs:
     - uses: actions/upload-artifact@v4
       if: inputs.board != 'linux'
       with:
-        name: ${{ steps.firmware.outputs.name }}-${{ inputs.board }}-${{ inputs.runtime }}${{ inputs.raft == 'true' && '-raft' || '' }}
+        name: ${{ steps.firmware.outputs.name }}-${{ inputs.board }}-${{ inputs.engine || inputs.runtime || 'default' }}${{ inputs.raft == 'true' && '-raft' || '' }}
         path: |
           ${{ inputs.build-dir }}/${{ steps.firmware.outputs.name }}.elf
           ${{ inputs.build-dir }}/${{ steps.firmware.outputs.name }}.bin

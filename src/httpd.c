@@ -484,10 +484,10 @@ static void __builtin_version(isere_request_t *req)
 {
   // name and version are restricted to plain characters at build time (tools/bundle_app.cmake)
   char body[320];
-  int n = snprintf(body, sizeof(body), "{\"name\":\"%s\",\"version\":\"%s\",\"build\":\"%s\",\"runtime\":\"%s\"}\n",
-    isere_app.name, isere_app.version, isere_build_id, ISERE_RUNTIME_NAME);
+  int n = snprintf(body, sizeof(body), "{\"name\":\"%s\",\"version\":\"%s\",\"build\":\"%s\",\"engine\":\"%s\"}\n",
+    isere_app.name, isere_app.version, isere_build_id, ISERE_ENGINE_NAME);
   if (n < 0 || (size_t)n >= sizeof(body)) {
-    n = snprintf(body, sizeof(body), "{\"build\":\"%s\",\"runtime\":\"%s\"}\n", isere_build_id, ISERE_RUNTIME_NAME);
+    n = snprintf(body, sizeof(body), "{\"build\":\"%s\",\"engine\":\"%s\"}\n", isere_build_id, ISERE_ENGINE_NAME);
   }
   isere_response_simple(req, 200, "application/json", body, n > 0 ? (size_t)n : 0);
 }
@@ -1493,7 +1493,7 @@ static void __httpd_task(void *param)
   isere_timer_start(&__s.tick, 1000);
 
   httpd->logger->info(ISERE_HTTPD_LOG_TAG, "%s %s listening on port %d (%s)", isere_app.name,
-    isere_app.version, ISERE_HTTPD_PORT, ISERE_RUNTIME_NAME);
+    isere_app.version, ISERE_HTTPD_PORT, ISERE_ENGINE_NAME);
 
   while (!httpd->should_exit) {
     // bounded so a shutdown request is noticed promptly

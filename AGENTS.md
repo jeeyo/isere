@@ -61,7 +61,7 @@ There is no routing table. What a file does follows from where it is:
 - **Other `*.js` files at the top** are modules, imported by file name (`./jwt.js`). They are not served. `.js` files in subdirectories are static files (for a browser).
 - **Every other file** is served as it is at its path (`app/logo.svg` at `/logo.svg`, `app/.well-known/jwks.json` at `/.well-known/jwks.json`) from flash, without touching JS, with a content type from its extension (text as UTF-8). An `index.html` is served at its directory too: `app/index.html` at `/`, `app/docs/index.html` at `/docs/`, and then `index.js` never sees those paths. Only `GET` and `HEAD`; other methods answer 405. Paths match exactly, without the query. The same file can be read from JS with `isere.asset()`; see [Data in flash](#data-in-flash-assets).
 - **Names starting with `.`** are left out (`.gitignore`, `.DS_Store`), except `.well-known/`.
-- isère's own endpoints are always there: `GET /__version` (name and version from `isere.json`, build ID and engine) and `GET /__metrics`. Don't use these paths.
+- isère's own endpoints are always there: `GET /__version` (`name` and `version` from `isere.json`, the `build` ID and the `engine`) and `GET /__metrics`. Don't use these paths.
 
 ## Handlers
 
@@ -165,11 +165,11 @@ What differs:
 
 ## JavaScript: write for both engines
 
-An app runs on QuickJS (quickjs-ng, near ES2023) or JerryScript (ES2020-ish), chosen at build time with `-DJS_RUNTIME=`. The FRDM-K64F board only fits **JerryScript**, so write for it:
+An app runs on QuickJS (quickjs-ng, near ES2023) or JerryScript (ES2020-ish), chosen at build time with `-DISERE_JS_ENGINE=` (default: QuickJS on Linux, JerryScript on the FRDM-K64F). The FRDM-K64F board only fits **JerryScript**, so write for it:
 
 - **No optional chaining (`?.`) or nullish coalescing (`??`)**: they are syntax errors in JerryScript. Use `x && x.y` and `x !== undefined && x !== null ? x : d`.
 - Available in both: `let`/`const`, classes, arrow functions, `async`/`await`, Promises, template literals, destructuring, spread, ES modules, `Map`/`Set`, typed arrays, **`BigInt`**, `Array.prototype.at`, `flatMap`, `padStart`, `Object.fromEntries`, `encodeURI`/`decodeURI`.
-- Check a construct on JerryScript before relying on it: build and run the app with `-DJS_RUNTIME=jerryscript` on Linux (below).
+- Check a construct on JerryScript before relying on it: build and run the app with `-DISERE_JS_ENGINE=jerryscript` on Linux (below).
 
 ## Memory: the constraint that matters on a board
 
@@ -221,16 +221,26 @@ isere_add_app(my_app APP_DIRS app CA_FILE roots.pem)
 npm install                                # isère, with the libraries it builds (Node 22 or later)
 
 # Linux, for development (the default board)
-cmake -B build -DJS_RUNTIME=jerryscript && cmake --build build -j
+cmake -B build -DISERE_JS_ENGINE=jerryscript && cmake --build build -j
 ./build/<target> &                         # listens on :8080
 curl -i http://127.0.0.1:8080/
 
 # FRDM-K64F firmware (needs arm-none-eabi-gcc on PATH, in ARM_TOOLCHAIN_PATH, or in .toolchain/)
-cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript && cmake --build build-k64f -j
+cmake -B build-k64f -DISERE_BOARD=frdm-k64f && cmake --build build-k64f -j
 openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
   -c init -c "kinetis mdm halt" -c "program build-k64f/<target>.elf verify" -c "reset run" -c shutdown
 ```
 
+- You choose the board (`ISERE_BOARD`), the engine (`ISERE_JS_ENGINE`, if the board runs both) and `CMAKE_BUILD_TYPE` (`Debug` for debugging) when you build: one app is built in several ways, so they are not in `isere.json`. The board decides its memory sizes and network stack.
+- Configuring ends with what the firmware will have:
+
+  ```
+  -- isère: hello-world 0.1.0 for linux
+       engine      jerryscript (chosen; its default is quickjs)
+       build type  RelWithDebInfo
+  ```
+
+  It also lists any optional features, why each is there, and the licence notices they add. A feature the board can't have stops the build.
 - The Linux build runs on Linux only (in Docker on a Mac); the board build works on macOS and Linux.
 - To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. `ISERE_WITH_OTEL` and `ISERE_WITH_RAFT` need one: the package leaves out what only they use.
 - The board is chosen per build directory and can't change in one. The `<target>` name is the first argument of `isere_add_app` in `CMakeLists.txt`.

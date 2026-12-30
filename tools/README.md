@@ -21,23 +21,41 @@ The exit codes are 0 for passed, 1 for failed tests, and 2 for a build, flash or
 
 ```sh
 git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls
-cmake -B build -DJS_RUNTIME=quickjs      # or jerryscript
+cmake -B build                            # QuickJS; or -DISERE_JS_ENGINE=jerryscript
 cmake --build build -j
 ./build/isere                             # http://127.0.0.1:8080
 ```
 
+Configuring ends with a summary of what the build will have: the engine, the build type, and the optional features with the reason for each.
+
+**What you choose for a build:**
+
 | CMake option | Values | Default |
 |---|---|---|
-| `TARGET_PLATFORM` (or `ISERE_BOARD`) | `linux`, `frdm-k64f`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
-| `JS_RUNTIME` | `quickjs`, `jerryscript` | `quickjs` |
+| `ISERE_BOARD` | `linux`, `frdm-k64f`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
+| `ISERE_JS_ENGINE` | `quickjs`, `jerryscript`; the FRDM-K64F runs only `jerryscript` | the board's: `quickjs` on Linux, `jerryscript` on the FRDM-K64F |
+| `CMAKE_BUILD_TYPE` | CMake's own: `Debug` for debugging, `RelWithDebInfo`, `Release`, `MinSizeRel` | `RelWithDebInfo` |
+
+**Optional features** ([`cmake/features.cmake`](../cmake/features.cmake)):
+
+| CMake option | Adds | Default |
+|---|---|---|
+| `ISERE_WITH_OTEL` | OpenTelemetry metrics (Linux only) | `OFF` |
+| `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | where its collector is | `127.0.0.1`, `4318` |
+| `ISERE_WITH_RAFT` | dqlite's Raft core, and littlefs to store its state (in development; nothing uses them yet). Needs the submodules `3rdparty/dqlite` and `3rdparty/littlefs` | `OFF` |
+
+**For isère's own development, tests and unusual setups:**
+
+| CMake option | Meaning | Default |
+|---|---|---|
+| `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
 | `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F) | empty |
-| `ISERE_WITH_RAFT` | compiles in dqlite's Raft core, and littlefs to store its state (in development; nothing uses them yet). Needs the submodules `3rdparty/dqlite` and `3rdparty/littlefs` | `OFF` |
-| `ISERE_WITH_OTEL` | OpenTelemetry exporter (Linux only; formerly `WITH_OTEL`) | `OFF` |
-| `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | its collector (formerly `OTEL_HOST`, `OTEL_PORT`) | `127.0.0.1`, `4318` |
-| `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
-| `CMAKE_BUILD_TYPE` | | `RelWithDebInfo` |
+
+What the app is and needs goes in its `isere.json`, and what the board needs (memory sizes, engines, network stack) in its `platform_features.cmake`, so neither is an option here.
+
+Older names still work: `JS_RUNTIME` for `ISERE_JS_ENGINE`, `TARGET_PLATFORM` for `ISERE_BOARD`, and `--runtime` for the scripts' `--engine`. `WITH_OTEL`, `OTEL_HOST` and `OTEL_PORT` stop the build and name their replacement.
 
 The same options apply to an app project that includes isère (see [`examples/hello-world`](../examples/hello-world)), which also takes `ISERE_PATH` to build against another isère checkout.
 
@@ -83,11 +101,11 @@ Against the Linux build, each file starts its own `isere` on port 8080 (override
 
 ```sh
 tools/linux.sh                          # QuickJS: build, 30 s fuzz, tests with valgrind, 10 s wrk per level
-tools/linux.sh --runtime jerryscript
+tools/linux.sh --engine jerryscript
 tools/linux.sh --no-valgrind --no-bench --fuzz 0   # quickest iteration
 ```
 
-The build goes to `build-linux-<runtime>/`, with `app/` and `tests/e2e/app/` embedded. You need cmake, make, curl, Node 22+, valgrind, clang (for the fuzzer) and wrk. [`linux.Dockerfile`](linux.Dockerfile) has all of them, and CI uses the same list:
+The build goes to `build-linux-<engine>/`, with `examples/jwks/app/` and `tests/e2e/app/` embedded. You need cmake, make, curl, Node 22+, valgrind, clang (for the fuzzer) and wrk. [`linux.Dockerfile`](linux.Dockerfile) has all of them, and CI uses the same list:
 
 ```sh
 docker build -t isere-linux -f tools/linux.Dockerfile tools
