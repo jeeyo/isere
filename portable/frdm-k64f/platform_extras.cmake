@@ -13,13 +13,13 @@ foreach(lib lwipcore lwipallapps)
 endforeach()
 target_include_directories(isere_mbedtls PRIVATE ${K64F_INCLUDE_DIRS})
 
-if(JS_RUNTIME STREQUAL quickjs)
+if(ISERE_JS_ENGINE STREQUAL quickjs)
   # the binding includes quickjs-ng's headers, so it needs the engine's flags
   # (ISERE_QUICKJS_DEFINITIONS and _OPTIONS, from platform_features.cmake)
   set_source_files_properties(${ISERE_DIR}/src/runtimes/quickjs/vm.c PROPERTIES
     COMPILE_DEFINITIONS "${ISERE_QUICKJS_DEFINITIONS}"
     COMPILE_OPTIONS "${ISERE_QUICKJS_OPTIONS}")
-elseif(JS_RUNTIME STREQUAL jerryscript)
+elseif(ISERE_JS_ENGINE STREQUAL jerryscript)
   target_include_directories(jerry-core PRIVATE ${K64F_INCLUDE_DIRS})
 endif()
 

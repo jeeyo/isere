@@ -26,7 +26,7 @@ CMakeLists.txt        builds the target hello_world (Linux: build/hello_world; b
 
 ```sh
 npm install
-cmake -B build -DJS_RUNTIME=jerryscript && cmake --build build -j
+cmake -B build -DISERE_JS_ENGINE=jerryscript && cmake --build build -j
 ./build/hello_world &
 curl http://127.0.0.1:8080/        # hello from isère
 ```

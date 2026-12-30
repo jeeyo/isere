@@ -1,10 +1,10 @@
 # isère JWKS example
 
-JWT verification against a cached JWKS, as an [isère](https://github.com/jeeyo/isere) app. It is the workload isère was built around, and isère's own firmware embeds this app (its tests add `tests/e2e/app`). The project is laid out like [`examples/hello-world`](../hello-world): it includes isère from `isere/` and builds with `isere_add_app()`, so it can be copied out into a repository of its own.
+JWT verification against a cached JWKS, as an [isère](https://github.com/jeeyo/isere) app. It is the workload isère was built around, and isère's own firmware embeds this app (its tests add `tests/e2e/app`). The project is laid out like [`examples/hello-world`](../hello-world): it takes isère from `node_modules/` and builds with `isere_add_app()`, so it can be copied out into a repository of its own.
 
 ```
 CMakeLists.txt        includes isère, builds the app into firmware
-isere/                isère: here a link to this repository, in one of its own a submodule
+package.json          the isère version, from npm (here node_modules/@jeeyo/isere is a link to this repository)
 isere.json            name, version, and the JWKS settings as env
 app/index.js          the handler: sends /verify to verify.js, 404 for anything else
 app/verify.js         GET /verify: checks Authorization: Bearer <jwt> against the JWKS, 200 with the claims or 401
@@ -14,7 +14,7 @@ app/.well-known/jwks.json  the board's own public keys, served from flash at /.w
 
 | `env` in isere.json | Meaning | Default |
 |---|---|---|
-| `jwks_url` | Where to fetch the JWKS. HTTP only on a board (no CA bundle there yet). | the app's own `/.well-known/jwks.json`, over loopback |
+| `jwks_url` | Where to fetch the JWKS. HTTPS on a board needs the host's CA embedded ([`CA_FILE`](../../AGENTS.md#ca-certificates)). | the app's own `/.well-known/jwks.json`, over loopback |
 | `jwks_ttl_ms` | How long a fetched JWKS is trusted. | 300000 |
 | `jwks_refetch_cooldown_ms` | The shortest gap between refetches when a token names an unknown key. | 10000 |
 
@@ -23,17 +23,17 @@ The JWKS is cached in a module-level variable, which persists between requests w
 ## Build and run
 
 ```sh
-cmake -B build -DJS_RUNTIME=jerryscript   # Linux (in Docker on a Mac)
+cmake -B build -DISERE_JS_ENGINE=jerryscript   # Linux (in Docker on a Mac)
 cmake --build build -j
 ./build/isere_jwks &
 curl -s http://127.0.0.1:8080/.well-known/jwks.json
 curl -i http://127.0.0.1:8080/verify -H "authorization: Bearer <jwt>"
 
-cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript
+cmake -B build-k64f -DISERE_BOARD=frdm-k64f
 cmake --build build-k64f -j                                  # build-k64f/isere_jwks.elf and .bin
 ```
 
-In a repository of its own, replace the `isere` link with isère as a submodule, as [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) does.
+In a repository of its own, run `npm install` to get isère, as [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) does.
 
 The keys in `app/.well-known/jwks.json` are isère's demo keys; their private halves are in isère's `tests/e2e/keys/` for the tests and protect nothing. Put your own public keys there, or point `jwks_url` at your identity provider's JWKS.
 
