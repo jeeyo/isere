@@ -63,7 +63,6 @@ set(ISERE_OTEL_PORT 4318 CACHE STRING "OpenTelemetry Collector OTLP/HTTP port")
 option(ISERE_WITH_RAFT "dqlite's Raft core, and littlefs to store its state (in development)" OFF)
 # empty: computed per app from the app's and isère's git commits (isere_add_app)
 set(ISERE_BUILD_ID "" CACHE STRING "Build identifier served at /__version")
-option(WITH_LWIP "Build isère's own lwIP copy" OFF)
 
 # the board's toolchain and sizes, before project()
 include("${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_features.cmake")
