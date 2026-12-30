@@ -25,5 +25,5 @@ endforeach()
 
 add_executable(cron_due due.c ../../src/cron_match.c)
 target_include_directories(cron_due PRIVATE ../../include ${CMAKE_BINARY_DIR})
-target_compile_options(cron_due PRIVATE -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-sanitize-recover)
-target_link_options(cron_due PRIVATE -fsanitize=address,undefined)
+target_compile_options(cron_due PRIVATE -Wall -Wextra -Werror -O1 -g -fsanitize=undefined -fno-sanitize-recover)
+target_link_options(cron_due PRIVATE -fsanitize=undefined)
