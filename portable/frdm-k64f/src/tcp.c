@@ -191,6 +191,18 @@ int isere_tcp_local_port(int fd)
   return lwip_ntohs(addr.sin_port);
 }
 
+int isere_tcp_is_local(const char *ip_addr)
+{
+  ip4_addr_t wanted;
+  if (!ip4addr_aton(ip_addr, &wanted)) {
+    return 0;
+  }
+  LOCK_TCPIP_CORE();
+  int found = ip4_addr_cmp(&wanted, netif_ip4_addr(&__netif)) != 0;
+  UNLOCK_TCPIP_CORE();
+  return found;
+}
+
 int isere_tcp_resolve(const char *host, char *ip_addr, size_t ip_addr_len)
 {
   struct hostent *he = lwip_gethostbyname(host);

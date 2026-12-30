@@ -1533,10 +1533,8 @@ static void __httpd_task(void *param)
 {
   isere_httpd_t *httpd = __s.httpd;
   uint16_t port = ISERE_HTTPD_PORT;
-#ifdef ISERE_RAFT_TEST
   // several nodes on one computer
   port = (uint16_t)__env_size("ISERE_HTTP_PORT", port);
-#endif
   int failed = 1;
 
   // measures how much of its stack this task uses (reported at /__metrics)

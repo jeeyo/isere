@@ -56,5 +56,7 @@ void isere_raft_io_deinit(struct raft_io *io);
 // should be closed: it can no longer promise what it has stored.
 int isere_raft_io_failed(const struct raft_io *io);
 void isere_raft_io_stats(const struct raft_io *io, isere_raft_io_stats_t *stats);
+// how many peers confirmed a message in the last `within_ms`
+unsigned isere_raft_io_in_touch(const struct raft_io *io, unsigned within_ms);
 
 #endif /* ISERE_RAFT_IO_H_ */

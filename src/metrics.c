@@ -11,6 +11,7 @@
 #include "engine.h"
 #include "app.h"
 #include "cron.h"
+#include "cron_nodes.h"
 
 const char *isere_phase_names[ISERE_PHASE_COUNT] = {
   "runtime", "context", "polyfills", "module", "call", "teardown",
@@ -471,6 +472,11 @@ char *isere_metrics_json(size_t *len)
       c->max_wall_us, c->runs ? c->sum_cpu_ns / c->runs / 1000 : 0);
   }
   __append(&b, "],");
+#ifdef ISERE_WITH_NODES
+  char nodes[192];
+  isere_cron_nodes_json(nodes, sizeof(nodes));
+  __append(&b, "\"nodes\":%s,", nodes);
+#endif
 
   __append(&b, "\"routes\":[");
   for (uint32_t i = 0; i <= __m.num_routes; i++) {

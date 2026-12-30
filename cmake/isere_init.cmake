@@ -3,6 +3,8 @@
 #
 #   ISERE_BOARD (or TARGET_PLATFORM)   linux (default), frdm-k64f
 #   ISERE_JS_ENGINE                    quickjs or jerryscript (default: the board's first)
+#   ISERE_NODES_KEY                    needed with "nodes" in isere.json, which turns on
+#                                      ISERE_WITH_RAFT and ISERE_WITH_STORAGE
 #   ISERE_WITH_RAFT
 #   ISERE_WITH_STORAGE, ISERE_STORAGE_KB
 #   ISERE_WITH_OTEL, ISERE_OTEL_HOST, ISERE_OTEL_PORT, DEBUG, ISERE_BUILD_ID, ISERE_BOARD_ENV
@@ -90,6 +92,29 @@ set(ISERE_JS_ENGINE "${_default_engine}" CACHE STRING "JavaScript engine: quickj
 if(NOT ISERE_JS_ENGINE IN_LIST ISERE_JS_ENGINES)
   string(REPLACE ";" " or " _engines "${ISERE_JS_ENGINES}")
   message(FATAL_ERROR "ISERE_JS_ENGINE must be ${_engines} on ${TARGET_PLATFORM}, not '${ISERE_JS_ENGINE}'")
+endif()
+
+# the devices that share the app's crons, by "nodes" in its isere.json. isere_add_app() makes
+# sure that this is the file it gets.
+include("${ISERE_DIR}/cmake/nodes.cmake")
+set(ISERE_WITH_NODES OFF)
+set(ISERE_NODES_KEY "" CACHE STRING "The key the devices in isere.json's nodes share")
+if(NOT ISERE_MANIFEST)
+  set(ISERE_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/isere.json")
+endif()
+isere_read_nodes("${ISERE_MANIFEST}" ISERE_NODES _error)
+if(_error)
+  message(FATAL_ERROR "${ISERE_MANIFEST}: ${_error}")
+endif()
+if(ISERE_NODES)
+  if(ISERE_NODES_KEY STREQUAL "" AND DEFINED ENV{ISERE_NODES_KEY})
+    set(ISERE_NODES_KEY "$ENV{ISERE_NODES_KEY}")
+  endif()
+  isere_check_nodes_key("${ISERE_NODES_KEY}" _error)
+  if(_error)
+    message(FATAL_ERROR "${ISERE_MANIFEST}: ${_error}")
+  endif()
+  set(ISERE_WITH_NODES ON)
 endif()
 
 # what the chosen features need, and what the board can't have

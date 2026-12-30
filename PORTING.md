@@ -150,6 +150,7 @@ The network stack is the port's own: its `platform_sources.cmake` and `platform_
 | `isere_tcp_connect()` | Returns 0, `ISERE_TCP_AGAIN` while connecting (completion is reported through `POLLOUT` and `isere_tcp_socket_last_error()`), or -1. |
 | `isere_tcp_recv()`, `isere_tcp_write()` | Byte counts, `ISERE_TCP_AGAIN`, 0 on close (recv), or -1. They must not raise `SIGPIPE`. |
 | `isere_tcp_local_port()` | The local port of a socket, for outbound connections. |
+| `isere_tcp_is_local()` | Whether the device has that IPv4 address: how one of several finds itself in `nodes` (`isere.json`). |
 | `isere_tcp_resolve()` | Host name to dotted IPv4. It may block briefly; `fetch` calls it once per request. |
 | `isere_tcp_poll()` | `poll()` semantics, in milliseconds. The event loop computes the timeout from its timers, so the platform's timeout resolution is the timers' resolution. |
 | `isere_tcp_is_initialized()` | Whether the network is up. httpd waits for it before listening. |
@@ -163,7 +164,7 @@ The app has no file system: it, its static files and its assets are embedded in 
 
 ### Persistent storage
 
-`ISERE_WITH_STORAGE` (off by default, in development) gives isère's own code a few small named files that survive losing power: [`include/storage.h`](include/storage.h). Nothing uses it yet, and apps can't reach it.
+`ISERE_WITH_STORAGE` (on when `isere.json` has `nodes`) gives isère's own code a few small named files that survive losing power: [`include/storage.h`](include/storage.h). Devices that share crons keep in it what they agreed on (`src/raft/store.c`); apps can't reach it.
 
 ```
 include/storage.h                         what isère calls

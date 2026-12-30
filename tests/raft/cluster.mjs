@@ -18,12 +18,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const BINARY = path.join(process.env.ISERE_BUILD_DIR || path.join(REPO, 'build'), 'isere');
+const BUILD = process.env.ISERE_BUILD_DIR || path.join(REPO, 'build');
 const KEY = 'a key for the tests of raft only';
 
 export { sleep };
 
-class Link {
+export class Link {
   constructor(from, to, targetPort) {
     this.from = from;
     this.to = to;
@@ -86,10 +86,25 @@ async function freePort() {
   }
 }
 
+// tests/cron/nodes/cluster.mjs has one of other nodes, which changes how they are started and
+// asked for their state
 export class Cluster {
+  static binary = 'isere';
+  static newEnv = { ISERE_RAFT_BOOTSTRAP: '1' };   // for a node's first start
+
+  nodeEnv(n) {
+    return {
+      ISERE_RAFT_ID: String(n.id),
+      ISERE_RAFT_PORT: String(n.raftPort),
+      ISERE_RAFT_PEERS: this.links.filter((l) => l.from === n.id).map((l) => `${l.to}=127.0.0.1:${l.port}`).join(','),
+      ISERE_RAFT_KEY: KEY,
+      ISERE_RAFT_ELECTION_MS: '500',
+    };
+  }
+
   // `env` adds to every node's environment
   static async start({ size = 3, env = {} } = {}) {
-    const c = new Cluster();
+    const c = new this();
     c.dir = mkdtempSync(path.join(process.env.RAFT_TEST_DIR || os.tmpdir(), 'isere-raft-'));
     c.env = env;
     c.leaders = new Map();   // term -> id, to notice two leaders in one term
@@ -106,7 +121,7 @@ export class Cluster {
     }
     await Promise.all(c.links.map((l) => l.listen()));
     try {
-      await Promise.all(c.nodes.map((n) => c.startNode(n.id, { ISERE_RAFT_BOOTSTRAP: '1' })));
+      await Promise.all(c.nodes.map((n) => c.startNode(n.id, this.newEnv)));
     } catch (err) {
       await c.close();
       throw err;
@@ -121,16 +136,12 @@ export class Cluster {
     const n = this.node(id);
     n.output = '';
     n.exit = null;
-    n.child = spawn(BINARY, [], {
+    n.child = spawn(path.join(BUILD, this.constructor.binary), [], {
       env: {
         ...process.env,
         ISERE_HTTP_PORT: String(n.httpPort),
-        ISERE_RAFT_ID: String(id),
-        ISERE_RAFT_PORT: String(n.raftPort),
-        ISERE_RAFT_PEERS: this.links.filter((l) => l.from === id).map((l) => `${l.to}=127.0.0.1:${l.port}`).join(','),
-        ISERE_RAFT_KEY: KEY,
         ISERE_STORAGE_DIR: n.dir,
-        ISERE_RAFT_ELECTION_MS: '500',
+        ...this.nodeEnv(n),
         ...this.env,
         ...env,
       },

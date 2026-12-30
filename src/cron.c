@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "app.h"
+#include "cron_nodes.h"
 #include "engine.h"
 #include "loop.h"
 #include "mem.h"
@@ -43,13 +44,18 @@ static struct {
 
 static void __start(uint32_t i, uint64_t scheduled_ms);
 
-static uint64_t __now_ms(void)
+uint64_t isere_cron_now_ms(void)
 {
   uint64_t now = platform_time_ms();
   if (__c.clock_speed > 1 && now > __c.clock_start_ms) {
     now = __c.clock_start_ms + (now - __c.clock_start_ms) * __c.clock_speed;
   }
   return now;
+}
+
+uint64_t isere_cron_limit_ms(void)
+{
+  return __c.limit_ms;
 }
 
 static void __on_ended(isere_request_t *req)
@@ -70,6 +76,9 @@ static void __on_ended(isere_request_t *req)
     c->stats.max_wall_us = req->metrics.wall_us;
   }
   isere_metrics_cron(req->cron, req->scheduled_ms, req->status, &req->metrics);
+#ifdef ISERE_WITH_NODES
+  isere_cron_nodes_ended(i, req->scheduled_ms, req->status);
+#endif
   isere_free(req);
 
   if (c->waiting_ms != 0) {
@@ -88,13 +97,11 @@ static void __on_next(isere_timer_t *timer)
   }
 }
 
-static void __start(uint32_t i, uint64_t scheduled_ms)
+int isere_cron_try(uint32_t i, uint64_t scheduled_ms)
 {
   cron_t *c = &__c.crons[i];
   if (c->run != NULL) {
-    c->stats.skipped += c->waiting_ms != 0;
-    c->waiting_ms = scheduled_ms;
-    return;
+    return -1;
   }
 
   isere_request_t *req = isere_calloc(1, sizeof(isere_request_t));
@@ -109,7 +116,7 @@ static void __start(uint32_t i, uint64_t scheduled_ms)
     c->run = req;
     c->stats.running = 1;
     if (isere_engine_dispatch(req) == 0) {
-      return;  // it may have ended, and req with it
+      return 0;  // it may have ended, and req with it
     }
     c->run = NULL;
     c->stats.running = 0;
@@ -117,6 +124,18 @@ static void __start(uint32_t i, uint64_t scheduled_ms)
   }
   c->stats.skipped++;
   __c.logger->error(CRON_LOG_TAG, "no memory to run \"%s\"", isere_app.crons[i].expression);
+  return -1;
+}
+
+static void __start(uint32_t i, uint64_t scheduled_ms)
+{
+  cron_t *c = &__c.crons[i];
+  if (c->run != NULL) {
+    c->stats.skipped += c->waiting_ms != 0;
+    c->waiting_ms = scheduled_ms;
+    return;
+  }
+  isere_cron_try(i, scheduled_ms);
 }
 
 int isere_cron_run(uint32_t i, uint64_t scheduled_ms)
@@ -135,7 +154,7 @@ static void __on_tick(isere_timer_t *timer)
     return;
   }
 
-  uint64_t now = __now_ms();
+  uint64_t now = isere_cron_now_ms();
   int64_t minute = (int64_t)(now / 60000);
   if (__c.minute == 0 || minute < __c.minute - 1) {
     // the first look at the clock, or it was set back: the minute that has begun isn't due
@@ -155,7 +174,7 @@ static void __on_tick(isere_timer_t *timer)
   }
 
   // the next minute, but look again before that in case the clock is set
-  now = __now_ms();
+  now = isere_cron_now_ms();
   uint64_t next = (uint64_t)(__c.minute + 1) * 60000;
   uint64_t wait = next > now ? (next - now) / __c.clock_speed + 1 : 0;
   isere_timer_start(timer, wait < 10000 ? wait : 10000);
@@ -200,7 +219,11 @@ int isere_cron_start(isere_logger_t *logger)
   }
   isere_timer_init(&__c.tick, __on_tick, NULL);
   if (__c.clock_speed > 0) {
+#ifdef ISERE_WITH_NODES
+    isere_cron_nodes_start(logger);
+#else
     isere_timer_start(&__c.tick, 0);
+#endif
   }
   return 0;
 }
@@ -215,6 +238,9 @@ void isere_cron_stop(void)
     __c.crons[i].waiting_ms = 0;
     isere_timer_stop(&__c.crons[i].next);
   }
+#ifdef ISERE_WITH_NODES
+  isere_cron_nodes_stop();
+#endif
 }
 
 void isere_cron_deinit(void)

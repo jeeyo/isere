@@ -52,6 +52,7 @@ typedef struct {
   uv__io_t w;
   uint64_t since;         // when it entered this state
   uint64_t waiting;       // since when messages to it are unconfirmed, 0 if none are
+  uint64_t confirmed;     // when it last confirmed one, 0 if it never did
   frame_t *head, *tail;
   unsigned n_queued;
   size_t queued_bytes;
@@ -410,6 +411,7 @@ static void __on_peer(uv_loop_t *loop, uv__io_t *w, unsigned int events)
     ssize_t n = isere_tcp_recv(p->fd, confirmed, sizeof(confirmed));
     if (n > 0) {
       p->waiting = 0;
+      p->confirmed = __now();
     } else if (n != ISERE_TCP_AGAIN) {
       __peer_down(p);
       return;
@@ -934,4 +936,16 @@ int isere_raft_io_failed(const struct raft_io *raft)
 void isere_raft_io_stats(const struct raft_io *raft, isere_raft_io_stats_t *stats)
 {
   *stats = ((const io_t *)raft->impl)->stats;
+}
+
+unsigned isere_raft_io_in_touch(const struct raft_io *raft, unsigned within_ms)
+{
+  const io_t *io = raft->impl;
+  uint64_t now = __now();
+  unsigned n = 0;
+  for (unsigned i = 0; i < io->config.n_peers; i++) {
+    const peer_t *p = &io->peers[i];
+    n += p->state == PEER_UP && p->confirmed != 0 && now - p->confirmed <= within_ms;
+  }
+  return n;
 }

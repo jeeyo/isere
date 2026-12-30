@@ -1,0 +1,201 @@
+// Three nodes that share crons (src/cron_nodes.c), while they are killed, paused and cut off from
+// each other. Run with tools/raft.sh crons, on Linux.
+//
+//   CRON_CHAOS_SECONDS  how long the random test disturbs them (default 40)
+//   RAFT_CHAOS_SEED     repeats its choices (their timing still varies)
+
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { CronCluster, ELECTION_MS, EVERY, LIMIT_MS, sleep } from './cluster.mjs';
+
+function test(name, options, fn) {
+  it(name, { timeout: 150_000 }, async () => {
+    const c = await CronCluster.start(options);
+    try {
+      await fn(c);
+      for (const id of [1, 2, 3]) if (c.alive(id)) assert.equal((await c.stop(id)).code, 0);
+      assert.deepEqual(c.problems, []);
+    } catch (err) {
+      err.message += `\n${c.problems.join('\n')}\n${await c.describe()}\n${c.history()}`;
+      throw err;
+    } finally {
+      await c.close();
+    }
+  });
+}
+
+// the first minute whose run is certain: the nodes know their crons, and agree on a leader
+async function begin(c) {
+  const leader = await c.leader();
+  await c.until('a first run', () => c.runs.some((r) => r.end !== null));
+  return { leader, first: c.runs[0].minute };
+}
+
+describe('three nodes that share crons', { concurrency: 3 }, () => {
+  test('run each once, on the leader', {}, async (c) => {
+    const { leader, first } = await begin(c);
+    await c.untilDone(first + 7);
+    c.check(first, first + 7);
+    assert.ok(c.runs.every((r) => r.node === leader));
+    for (const id of [1, 2, 3]) {
+      const m = await c.metrics(id);
+      assert.deepEqual([m.nodes.self, m.nodes.leader, m.nodes.of], [c.address(id), c.address(leader), 3]);
+      assert.equal(m.crons[0].runs > 0, id === leader);
+    }
+  });
+
+  for (const [how, stop, back] of [
+    ['killed', (c, id) => c.kill(id), (c, id) => c.startNode(id)],
+    ['shut down', (c, id) => c.stop(id), (c, id) => c.startNode(id)],
+    ['paused', (c, id) => c.pause(id), (c, id) => c.resume(id)],
+    ['cut off', (c, id) => c.isolate([id], 'cut'), (c) => c.heal()],
+    ['cut off silently', (c, id) => c.isolate([id], 'freeze'), (c) => c.heal()],
+  ]) {
+    test(`carry on, and miss none, when the leader is ${how} during a run`, { takes: 600 }, async (c) => {
+      const { leader, first } = await begin(c);
+      const { minute } = await c.until('a run to begin', () => c.runs.at(-1).end === null && c.runs.at(-1));
+      await stop(c, leader);
+      const stopped = Date.now();
+      await c.leader(c.others(leader));
+      await c.untilDone(minute + 4);
+      // what a node that is cut off had begun it may end, but it begins nothing
+      const late = c.runs.filter((r) => r.node === leader && r.start > stopped + 3 * ELECTION_MS / 10 + 150);
+      assert.deepEqual(late, []);
+      await back(c, leader);
+      await c.leader();
+      const last = c.minute();
+      await c.untilDone(last + 2);
+      // only what was going on then may be repeated, and only once the first can't go on
+      c.check(first, last + 2, (r, again) => r.node === leader && r.minute >= minute - 1 && r.minute <= minute + 1
+        && again.node !== leader && again.start >= r.start + LIMIT_MS);
+    });
+  }
+
+  test('run nothing without a majority, serve HTTP, and then make up for what was missed', {}, async (c) => {
+    const { leader, first } = await begin(c);
+    const others = c.others(leader);
+    await c.untilDone(first + 1);
+    await Promise.all(others.map((id) => c.kill(id)));
+    const alone = Date.now();
+    await sleep(3500);
+    assert.deepEqual(c.runs.filter((r) => r.start > alone + 3 * ELECTION_MS / 10 + 150), []);
+    assert.equal((await fetch(`http://127.0.0.1:${c.node(leader).httpPort}/`)).status, 200);
+    await c.until('it to notice', async () => (await c.status(leader)).state !== 'leader');
+    await Promise.all(others.map((id) => c.startNode(id)));
+    await c.leader();
+    const back = c.minute();
+    await c.untilDone(back + 2);
+    // less than five minutes: all of them
+    c.check(first, back + 2, (r) => r.start > alone - 500);
+  });
+
+  test('after a longer outage make up for the last minutes only', {}, async (c) => {
+    const { first } = await begin(c);
+    await c.untilDone(first + 3);
+    await Promise.all([1, 2, 3].map((id) => c.kill(id)));
+    const off = c.minute();
+    const before = c.runs.length;
+    c.passes(30);
+    await Promise.all([1, 2, 3].map((id) => c.startNode(id)));
+    const back = c.minute();
+    await c.untilDone(back + 3);
+    const minutes = c.runs.slice(before).map((r) => r.minute);
+    assert.ok(!minutes.some((m) => m < back - 5), `made up for too much, or forgot what had ended: ${off} ${back}`);
+    for (let m = back - 3; m <= back + 3; m++) assert.ok(minutes.includes(m), `${m} was missed`);
+  });
+
+  test('go by the addresses, not their order, and start over with others', {}, async (c) => {
+    const { leader, first } = await begin(c);
+    const [id, other] = c.others(leader);
+    await c.stop(id);
+    const reversed = c.nodeEnv(c.node(id)).ISERE_NODES.split(',').reverse().join(',');
+    await c.startNode(id, { ISERE_NODES: reversed });
+    await c.until('it to follow', async () => (await c.status(id)).leader === leader);
+    // now its vote is needed
+    await c.kill(other);
+    const now = c.minute();
+    await c.untilDone(now + 3);
+    c.check(first, now + 3);
+
+    await c.stop(id);
+    const fewer = reversed.split(',').filter((a) => !a.startsWith(c.address(other))).join(',');
+    await c.startNode(id, { ISERE_NODES: fewer, ISERE_NODES_NEW: '1' });
+    assert.match(c.node(id).output, /other nodes than before/);
+    await sleep(1500);
+    const s = await c.status(id);
+    assert.deepEqual([s.leader, s.of], [0, 2]);   // the other one still has the old list
+  });
+});
+
+describe('chaos', () => {
+  test('every run happens, and is repeated only after a fault', { speed: 30, takes: 300 }, async (c) => {
+    const seconds = Number(process.env.CRON_CHAOS_SECONDS || 40);
+    const seed = Number(process.env.RAFT_CHAOS_SEED || Math.floor(Math.random() * 1e9));
+    let state = seed;
+    const random = (n) => {
+      state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+      return (state >>> 8) % n;
+    };
+    const { first } = await begin(c);
+    const deadline = Date.now() + seconds * 1000;
+    const faults = [];
+    let watching = true;
+    const watcher = (async () => {
+      while (watching) {
+        await Promise.all([1, 2, 3].map((id) => c.status(id)));  // throws on two leaders in a term
+        await sleep(50);
+      }
+    })();
+
+    try {
+      while (Date.now() < deadline) {
+        const statuses = await Promise.all([1, 2, 3].map((id) => c.status(id)));
+        const leader = statuses.find((s) => s?.state === 'leader')?.id ?? 1;
+        const id = random(3) ? leader : 1 + random(3);
+        const kind = ['kill', 'kill all', 'stop', 'pause', 'cut', 'freeze', 'lose', 'one way'][random(8)];
+        const fault = { kind, id, from: Date.now() };
+        faults.push(fault);
+        const ms = 100 + random(1700);
+        if (kind === 'kill' || kind === 'stop') {
+          await c[kind](id);
+          await sleep(ms);
+          await c.startNode(id);
+        } else if (kind === 'kill all') {
+          await Promise.all([1, 2, 3].map((i) => c.kill(i)));
+          await Promise.all([1, 2, 3].map((i) => c.startNode(i)));
+        } else if (kind === 'pause') {
+          c.pause(id);
+          await sleep(ms);
+          c.resume(id);
+        } else if (kind === 'one way') {
+          c.link(id, c.others(id)[random(2)]).set(random(2) ? 'cut' : 'freeze');
+          await sleep(ms);
+        } else {
+          c.isolate([id], kind);
+          await sleep(ms);
+        }
+        c.heal();
+        fault.to = Date.now();
+        await sleep(3500 + random(2500));  // to elect a leader, and for it to begin
+      }
+      const last = c.minute();
+      await c.untilDone(last + 1);
+      watching = false;
+      await watcher;
+      let repeated = 0;
+      c.check(first, last + 1, (r, again) => {
+        repeated++;
+        // a paused process goes on where it was, so only its run can overlap another
+        const near = faults.filter((f) => f.from <= again.start && f.to >= r.start - 500);
+        return near.length > 0 && (again.start >= r.start + LIMIT_MS || near.some((f) => f.kind === 'pause'));
+      });
+      console.log(`chaos: seed ${seed}, ${faults.length} faults, ${c.leaders.size} leaders, ${c.runs.length} runs, ${repeated} repeated`);
+      assert.ok(c.runs.filter((r) => r.cron === EVERY).length > seconds / 4);
+    } catch (err) {
+      watching = false;
+      err.message += `\nseed ${seed}; ${faults.map((f) => `${f.kind} ${f.id} +${f.from - c.clockStart}-${f.to - c.clockStart}`).join(', ')}`;
+      throw err;
+    }
+  });
+});
