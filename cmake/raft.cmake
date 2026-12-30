@@ -1,20 +1,17 @@
-# Consensus between isère nodes and its storage (ISERE_WITH_RAFT), as static libraries:
+# Consensus between isère nodes (ISERE_WITH_RAFT): isere_raft, a static library of dqlite's
+# Raft core (3rdparty/dqlite), without its libuv I/O, SQLite or anything else of dqlite's; used
+# through struct raft_io. Its state goes into include/storage.h, which the feature turns on.
 #
-#   isere_raft       the Raft core of dqlite (3rdparty/dqlite), without its libuv I/O,
-#                    SQLite or anything else of dqlite's; used through struct raft_io
-#   isere_littlefs   littlefs (3rdparty/littlefs), where a board keeps Raft's state
-#
-# Both are compiled from the submodules as they are. tests/raft builds dqlite's own
-# Raft tests from the same source list.
+# It is compiled from the submodule as it is. tests/raft builds dqlite's own Raft tests from the
+# same source list.
 
 include_guard(GLOBAL)
 
 set(ISERE_DQLITE_DIR "${ISERE_DIR}/3rdparty/dqlite")
-set(ISERE_LITTLEFS_DIR "${ISERE_DIR}/3rdparty/littlefs")
 
-if(NOT EXISTS "${ISERE_DQLITE_DIR}/src/raft.h" OR NOT EXISTS "${ISERE_LITTLEFS_DIR}/lfs.h")
-  message(FATAL_ERROR "ISERE_WITH_RAFT needs two more submodules; run:\n"
-    "  git -C ${ISERE_DIR} submodule update --init 3rdparty/dqlite 3rdparty/littlefs")
+if(NOT EXISTS "${ISERE_DQLITE_DIR}/src/raft.h")
+  message(FATAL_ERROR "ISERE_WITH_RAFT needs one more submodule, in a checkout of isère:\n"
+    "  git -C ${ISERE_DIR} submodule update --init 3rdparty/dqlite")
 endif()
 
 # every src/raft/*.c of dqlite's except its libuv I/O (uv*.c, syscall.c) and its test
@@ -35,7 +32,7 @@ set(ISERE_RAFT_INCLUDE_DIRS
   "${ISERE_DQLITE_DIR}"
   "${ISERE_DQLITE_DIR}/include")
 
-function(isere_add_raft_libraries)
+function(isere_add_raft)
   add_library(isere_raft STATIC ${ISERE_RAFT_SOURCES})
   target_include_directories(isere_raft PUBLIC ${ISERE_RAFT_INCLUDE_DIRS})
   target_compile_definitions(isere_raft PRIVATE _GNU_SOURCE)
@@ -47,8 +44,4 @@ function(isere_add_raft_libraries)
     # a board has no use for tracing; elsewhere LIBDQLITE_TRACE turns it on
     target_sources(isere_raft PRIVATE "${ISERE_DQLITE_DIR}/src/tracing.c")
   endif()
-
-  add_library(isere_littlefs STATIC "${ISERE_LITTLEFS_DIR}/lfs.c" "${ISERE_LITTLEFS_DIR}/lfs_util.c")
-  target_include_directories(isere_littlefs PUBLIC "${ISERE_LITTLEFS_DIR}")
-  target_compile_definitions(isere_littlefs PRIVATE LFS_NO_DEBUG)
 endfunction()

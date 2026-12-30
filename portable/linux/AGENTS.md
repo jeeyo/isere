@@ -33,7 +33,7 @@ docker run --rm -it -v "$PWD":/app -w /app -p 8080:8080 isere-linux bash
 ## Build and run
 
 ```sh
-cmake -B build -DJS_RUNTIME=quickjs        # or jerryscript; TARGET_PLATFORM=linux is the default
+cmake -B build                             # QuickJS; or -DISERE_JS_ENGINE=jerryscript
 cmake --build build -j
 ./build/isere                              # an app: ./build/<target>; http://127.0.0.1:8080
 ```
@@ -47,7 +47,8 @@ Settings come from the environment (the full list is in [`tools/README.md`](../.
 | `ISERE_CONFIG` | JSON merged over `env` from `isere.json` |
 | `ISERE_HANDLER_TIMEOUT_MS` | the handler deadline (default 5000) |
 | `ISERE_HEAP_SIZE`, `ISERE_MAX_CONNECTIONS` | budget memory and connections like a board, e.g. `ISERE_HEAP_SIZE=217000 ISERE_MAX_CONNECTIONS=4` for an FRDM-K64F-sized run |
-| `ISERE_CA_FILE` | the CA bundle for HTTPS `fetch` (a board has none) |
+| `ISERE_STORAGE_DIR` | the directory for persistent storage, in builds with `ISERE_WITH_STORAGE` (nothing uses it yet) |
+| `ISERE_CA_FILE` | the CA bundle for HTTPS `fetch`, over the one the app embeds (`CA_FILE`) and the system's |
 | `ISERE_NDJSON=0`, `ISERE_METRICS=0` | quiet the per-request log, or turn metrics off |
 
 ## Debugging
@@ -62,7 +63,7 @@ Settings come from the environment (the full list is in [`tools/README.md`](../.
 
 ```sh
 tools/linux.sh                                # QuickJS: build, 30 s fuzz, the e2e suite with valgrind, wrk
-tools/linux.sh --runtime jerryscript
+tools/linux.sh --engine jerryscript
 tools/linux.sh --no-valgrind --no-bench --fuzz 0       # the quickest iteration
 ISERE_BUILD_DIR=build-linux-quickjs node --test --test-concurrency=1 'tests/e2e/*.test.mjs'
 ```

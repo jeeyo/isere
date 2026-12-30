@@ -21,24 +21,44 @@ The exit codes are 0 for passed, 1 for failed tests, and 2 for a build, flash or
 
 ```sh
 git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls
-cmake -B build -DJS_RUNTIME=quickjs      # or jerryscript
+cmake -B build                            # QuickJS; or -DISERE_JS_ENGINE=jerryscript
 cmake --build build -j
 ./build/isere                             # http://127.0.0.1:8080
 ```
 
+Configuring ends with a summary of what the build will have: the engine, the build type, and the optional features with the reason for each.
+
+**What you choose for a build:**
+
 | CMake option | Values | Default |
 |---|---|---|
-| `TARGET_PLATFORM` (or `ISERE_BOARD`) | `linux`, `frdm-k64f`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
-| `JS_RUNTIME` | `quickjs`, `jerryscript` | `quickjs` |
+| `ISERE_BOARD` | `linux`, `frdm-k64f`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
+| `ISERE_JS_ENGINE` | `quickjs`, `jerryscript`; the FRDM-K64F runs only `jerryscript` | the board's: `quickjs` on Linux, `jerryscript` on the FRDM-K64F |
+| `CMAKE_BUILD_TYPE` | CMake's own: `Debug` for debugging, `RelWithDebInfo`, `Release`, `MinSizeRel` | `RelWithDebInfo` |
+
+**Optional features** ([`cmake/features.cmake`](../cmake/features.cmake)):
+
+| CMake option | Adds | Default |
+|---|---|---|
+| `ISERE_WITH_OTEL` | OpenTelemetry metrics (Linux only) | `OFF` |
+| `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | where its collector is | `127.0.0.1`, `4318` |
+| `ISERE_WITH_RAFT` | dqlite's Raft core and isère's I/O for it (`src/raft`), for consensus between nodes, in development: only the tests use it yet. Turns on `ISERE_WITH_STORAGE`, and needs `3rdparty/dqlite` | `OFF` |
+| `ISERE_WITH_STORAGE` | persistent storage for isère itself, in development ([PORTING.md](../PORTING.md#persistent-storage)); on its own it does nothing for an app. On a board it needs `3rdparty/littlefs` | `OFF` |
+| `ISERE_STORAGE_KB` | what a board sets aside for it. Don't change it once a board has used it | 64, or the board's own default |
+
+**For isère's own development, tests and unusual setups:**
+
+| CMake option | Meaning | Default |
+|---|---|---|
+| `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
 | `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F) | empty |
-| `ISERE_WITH_RAFT` | compiles in dqlite's Raft core with isère's I/O for it (`src/raft`), and littlefs to store its state on a board (in development; only the tests use them yet). Needs the submodules `3rdparty/dqlite` and `3rdparty/littlefs` | `OFF` |
 | `ISERE_RAFT_TEST` | with `ISERE_WITH_RAFT`: runs a Raft node with test routes at `/__raft`, for `raft.sh cluster`. Not for anything else: the routes are open to everyone | `OFF` |
-| `ISERE_WITH_OTEL` | OpenTelemetry exporter (Linux only; formerly `WITH_OTEL`) | `OFF` |
-| `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | its collector (formerly `OTEL_HOST`, `OTEL_PORT`) | `127.0.0.1`, `4318` |
-| `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
-| `CMAKE_BUILD_TYPE` | | `RelWithDebInfo` |
+
+What the app is and needs goes in its `isere.json`, and what the board needs (memory sizes, engines, network stack) in its `platform_features.cmake`, so neither is an option here.
+
+Older names still work: `JS_RUNTIME` for `ISERE_JS_ENGINE`, `TARGET_PLATFORM` for `ISERE_BOARD`, and `--runtime` for the scripts' `--engine`. `WITH_OTEL`, `OTEL_HOST` and `OTEL_PORT` stop the build and name their replacement.
 
 The same options apply to an app project that includes isère (see [`examples/hello-world`](../examples/hello-world)), which also takes `ISERE_PATH` to build against another isère checkout.
 
@@ -75,7 +95,7 @@ You can run the suite directly with Node 22 or newer:
 
 ```sh
 ISERE_BUILD_DIR=build-linux-quickjs node --test --test-concurrency=1 'tests/e2e/*.test.mjs'
-ISERE_URL=http://192.168.7.1:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mjs'   # a running board
+ISERE_URL=http://<board ip>:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mjs'   # a running board
 ```
 
 Against the Linux build, each file starts its own `isere` on port 8080 (override it with `ISERE_PORT`) and stops it with SIGINT; a non-zero exit fails the file. Set `ISERE_VALGRIND=0` to skip valgrind.
@@ -84,11 +104,11 @@ Against the Linux build, each file starts its own `isere` on port 8080 (override
 
 ```sh
 tools/linux.sh                          # QuickJS: build, 30 s fuzz, tests with valgrind, 10 s wrk per level
-tools/linux.sh --runtime jerryscript
+tools/linux.sh --engine jerryscript
 tools/linux.sh --no-valgrind --no-bench --fuzz 0   # quickest iteration
 ```
 
-The build goes to `build-linux-<runtime>/`, with `app/` and `tests/e2e/app/` embedded. You need cmake, make, curl, Node 22+, valgrind, clang (for the fuzzer) and wrk. [`linux.Dockerfile`](linux.Dockerfile) has all of them, and CI uses the same list:
+The build goes to `build-linux-<engine>/`, with `examples/jwks/app/` and `tests/e2e/app/` embedded. You need cmake, make, curl, Node 22+, valgrind, clang (for the fuzzer) and wrk. [`linux.Dockerfile`](linux.Dockerfile) has all of them, and CI uses the same list:
 
 ```sh
 docker build -t isere-linux -f tools/linux.Dockerfile tools
@@ -103,8 +123,9 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 |---|---|
 | [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit, cache miss and a mix, plus what metrics cost. It writes `BENCHMARK.md` tables. |
 | [`startup.mjs`](startup.mjs) | Boot time and per-request phase timings for each engine and mode (criterion 10). |
-| [`raft.sh`](raft.sh) | The upstream tests of what `ISERE_WITH_RAFT` builds in: dqlite's Raft core on its simulated cluster (with ASan/UBSan), and littlefs losing power at every write, with the FRDM-K64F's flash geometry; also isère's own storage for Raft (`src/raft/store.c`) on a simulated disk that loses power. About ten seconds, on Linux or macOS; needs Python's `toml` package (`python3-toml`) or Python 3.15+, and `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. **`raft.sh cluster`** (Linux) runs three isère processes that agree on a log through `src/raft`, kills, pauses and cuts them off from each other, and checks that nothing acknowledged is lost ([`tests/raft/cluster.test.mjs`](../tests/raft/cluster.test.mjs)); it needs Node.js and takes about a minute after the build. |
+| [`raft.sh`](raft.sh) | dqlite's own tests of its Raft core (`ISERE_WITH_RAFT`), on its simulated cluster, with ASan/UBSan, and isère's store for Raft's state (`src/raft/store.c`) on simulated storage that loses power. On Linux or macOS; needs `git submodule update --init 3rdparty/dqlite`. **`raft.sh cluster`** (Linux) runs three isère processes that agree on a log through `src/raft`, kills, pauses and cuts them off from each other, and checks that nothing acknowledged is lost ([`tests/raft/cluster.test.mjs`](../tests/raft/cluster.test.mjs)); it needs Node.js and takes about a minute after the build. |
 | [`package.sh`](package.sh) | Builds the npm package that apps install, into `build-package/`. CI publishes it: [Releasing to npm](#releasing-to-npm). |
+| [`storage.sh`](storage.sh) | Persistent storage (`ISERE_WITH_STORAGE`): `include/storage.h` on files and on simulated flash, cards and drives that lose power ([`tests/storage`](../tests/storage)), and littlefs's own tests with the FRDM-K64F's flash geometry. On Linux or macOS; needs Python's `toml` package (`python3-toml`) or Python 3.15+, and `git submodule update --init 3rdparty/littlefs`. |
 | [`types.sh`](types.sh) | Checks the type declarations in `types/` with TypeScript: `tests/types`, and the example apps with their `jsconfig.json`. Needs only Node. |
 | [`fuzz.sh`](fuzz.sh) | libFuzzer with ASan/UBSan on the HTTP, WebSocket and Postgres protocol parsers. |
 | [`freertos_measure.sh`](freertos_measure.sh) | The FreeRTOS tick and preemption measurements in `PORTING.md (FreeRTOS configuration)`. |

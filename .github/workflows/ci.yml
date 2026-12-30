@@ -14,12 +14,12 @@ jobs:
   linux:
     # tools/linux.sh: build, fuzz the parsers under ASan, the node:test suite
     # (with valgrind), and wrk. The same loop runs locally.
-    name: Linux loop (${{ matrix.runtime }})
+    name: Linux loop (${{ matrix.engine }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        runtime: [quickjs, jerryscript]
+        engine: [quickjs, jerryscript]
     steps:
       - uses: actions/checkout@v4
 
@@ -37,13 +37,13 @@ jobs:
           node-version: 22
 
       - name: tools/linux.sh
-        run: tools/linux.sh --runtime ${{ matrix.runtime }} --fuzz 60 --bench-duration 5
+        run: tools/linux.sh --engine ${{ matrix.engine }} --fuzz 60 --bench-duration 5
 
       - name: Upload results
         if: success() || failure()
         uses: actions/upload-artifact@v4
         with:
-          name: linux-${{ matrix.runtime }}
+          name: linux-${{ matrix.engine }}
           path: hil-results/
 
       - name: Publish test report
@@ -51,23 +51,17 @@ jobs:
         if: success() || failure()
         with:
           report_paths: 'hil-results/*/tests.xml'
-          check_name: Tests (${{ matrix.runtime }})
+          check_name: Tests (${{ matrix.engine }})
 
   raft:
-    # what ISERE_WITH_RAFT builds in: the upstream tests of dqlite's Raft core and of
-    # littlefs (tools/raft.sh), then isère with both compiled in
-    name: Raft and littlefs
+    # tools/raft.sh: the upstream tests of dqlite's Raft core, then isère with it compiled in
+    name: Raft
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check out the submodules
-        run: git submodule update --init 3rdparty/dqlite 3rdparty/littlefs
-
-      - name: Install littlefs's test dependency
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-toml
+      - name: Check out dqlite
+        run: git submodule update --init 3rdparty/dqlite
 
       - name: tools/raft.sh
         run: tools/raft.sh
@@ -98,9 +92,45 @@ jobs:
         uses: ./.github/actions/build-app
         with:
           board: frdm-k64f
-          runtime: jerryscript
           build-dir: build-k64f
           raft: "true"
+
+  storage:
+    # persistent storage: tools/storage.sh, then isère for both kinds of platform with it
+    name: Storage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out littlefs
+        run: git submodule update --init 3rdparty/littlefs
+
+      - name: Install littlefs's test dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-toml
+
+      - name: tools/storage.sh
+        run: tools/storage.sh
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: storage-logs
+          path: build-storage/logs/
+
+      - name: Build for Linux with ISERE_WITH_STORAGE
+        uses: ./.github/actions/build-app
+        with:
+          storage: "true"
+
+      - name: Build for the FRDM-K64F with ISERE_WITH_STORAGE
+        uses: ./.github/actions/build-app
+        with:
+          board: frdm-k64f
+          build-dir: build-k64f
+          storage: "true"
 
   types:
     # types/: its tests, and the example apps checked with it
@@ -140,16 +170,16 @@ jobs:
 
   package-app:
     # an app that has only the package: hello-world, with the checkout of isère deleted
-    name: App from the package (${{ matrix.board }}, ${{ matrix.runtime }})
+    name: App from the package (${{ matrix.board }}, ${{ matrix.engine }})
     needs: package
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { board: linux, runtime: quickjs }
-          - { board: linux, runtime: jerryscript }
-          - { board: frdm-k64f, runtime: jerryscript }
+          - { board: linux, engine: quickjs }
+          - { board: linux, engine: jerryscript }
+          - { board: frdm-k64f, engine: jerryscript }
     steps:
       - uses: actions/checkout@v4
 
@@ -173,7 +203,7 @@ jobs:
       - uses: ./app/node_modules/@jeeyo/isere/.github/actions/build-app
         with:
           board: ${{ matrix.board }}
-          runtime: ${{ matrix.runtime }}
+          engine: ${{ matrix.engine }}
           source: app
 
       - name: Run it and ask
@@ -189,19 +219,19 @@ jobs:
   examples:
     # the example apps (examples/hello-world, the source of jeeyo/isere-hello-world, and
     # examples/jwks) built as an app builds itself, with build-app, then run and asked
-    name: Example ${{ matrix.example }} (${{ matrix.runtime }})
+    name: Example ${{ matrix.example }} (${{ matrix.engine }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         example: [hello-world, jwks]
-        runtime: [quickjs, jerryscript]
+        engine: [quickjs, jerryscript]
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/build-app
         with:
-          runtime: ${{ matrix.runtime }}
+          engine: ${{ matrix.engine }}
           source: examples/${{ matrix.example }}
 
       - name: Run it and ask
@@ -225,21 +255,20 @@ jobs:
           kill %1
 
   firmware-build:
-    # the FRDM-K64F firmware, build only: isère's own build and the examples, both engines
-    name: FRDM-K64F build (${{ matrix.project }}, ${{ matrix.runtime }})
+    # the FRDM-K64F firmware, build only: isère's own build and the examples, with the board's
+    # default engine
+    name: FRDM-K64F build (${{ matrix.project }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         project: [isere, hello-world, jwks]
-        runtime: [quickjs, jerryscript]
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/build-app
         with:
           board: frdm-k64f
-          runtime: ${{ matrix.runtime }}
           source: ${{ matrix.project == 'isere' && '.' || format('examples/{0}', matrix.project) }}
 
   publish:
@@ -248,7 +277,7 @@ jobs:
     # (the package's settings on npmjs.com, Trusted Publisher: jeeyo/isere, ci.yml).
     name: Publish to npm
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, raft, types, package, package-app, examples, firmware-build]
+    needs: [linux, raft, storage, types, package, package-app, examples, firmware-build]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

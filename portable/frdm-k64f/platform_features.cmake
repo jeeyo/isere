@@ -26,14 +26,14 @@ set(K64F_CPU_FLAGS "-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard")
 set(CMAKE_C_FLAGS_INIT "${K64F_CPU_FLAGS} -ffunction-sections -fdata-sections -fno-common")
 set(CMAKE_CXX_FLAGS_INIT "${CMAKE_C_FLAGS_INIT}")
 set(CMAKE_ASM_FLAGS_INIT "${K64F_CPU_FLAGS} -x assembler-with-cpp")
+# CMAKE_BUILD_TYPE=Debug: unoptimised code doesn't fit the flash
+set(CMAKE_C_FLAGS_DEBUG_INIT "-Og")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "${K64F_CPU_FLAGS} --specs=nosys.specs -Wl,--gc-sections -Wl,--print-memory-usage")
 
-set(WITH_LWIP ON)
+# QuickJS builds, but runs out of memory parsing the prelude
+set(ISERE_JS_ENGINES jerryscript)
 
-if(ISERE_WITH_OTEL)
-  set(ISERE_WITH_OTEL OFF)
-  message(WARNING "Target 'frdm-k64f' doesn't support OpenTelemetry yet -- disabled")
-endif()
+set(ISERE_BOARD_LACKS OTEL)
 
 # JerryScript's fixed arena, in KB, out of a ~215 KB heap. 48 KB ran out on many headers
 # and on bodies at the 16 KB budget; 96 KB left too little heap for connection buffers
@@ -49,7 +49,7 @@ set(ISERE_BOARD_ENV "" CACHE STRING "Environment variables set at boot")
 # C stack a JS engine may use on the httpd task (ISERE_HTTPD_TASK_STACK_SIZE: 20 KB)
 set(ISERE_JS_STACK_KB 14)
 
-# quickjs-ng assumes a POSIX host (the same settings as the Pico 2): EMSCRIPTEN turns off
+# quickjs-ng assumes a POSIX host: EMSCRIPTEN turns off
 # its pthread and C11 atomics support, _POSIX_MONOTONIC_CLOCK makes newlib declare
 # CLOCK_MONOTONIC, and int32_t is long on arm-none-eabi, so its int/int32_t pointer mixes
 # are errors in GCC 14

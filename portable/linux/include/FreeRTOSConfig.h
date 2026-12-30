@@ -21,7 +21,7 @@
 /* --- essential: required by FreeRTOS.h, or isère does not work without them --- */
 
 /* required; the httpd task must be preempted for the idle task to clean up after
- * deleted tasks, and on the board for the USB task to run while JS is busy */
+ * deleted tasks, and on a board for the network's tasks to run while JS is busy */
 #ifndef configUSE_PREEMPTION
 #define configUSE_PREEMPTION                    1
 #endif
@@ -33,8 +33,8 @@
 /* required; isère's tasks use priorities up to tskIDLE_PRIORITY + 3 */
 #define configMAX_PRIORITIES                    4
 
-/* required; the POSIX port gives every task a pthread stack of at least
- * PTHREAD_STACK_MIN bytes whatever is asked for, so this only sizes the idle task */
+/* required; the POSIX port runs every task on a pthread, whose stack platform_init()
+ * sizes whatever a task asks for, so this only sizes the memory FreeRTOS keeps per task */
 #define configMINIMAL_STACK_SIZE                ( ( configSTACK_DEPTH_TYPE ) PTHREAD_STACK_MIN )
 #define configSTACK_DEPTH_TYPE                  uint32_t
 

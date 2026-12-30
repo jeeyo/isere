@@ -1,4 +1,4 @@
-set(WITH_LWIP OFF)
+set(ISERE_JS_ENGINES quickjs jerryscript)
 
 SET(JERRY_GLOBAL_HEAP_SIZE "(512)" CACHE STRING "")
 

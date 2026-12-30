@@ -5,12 +5,11 @@
 #
 # <target> is an ordinary executable afterwards. Call both in the top-level CMakeLists.txt.
 # Targets isère creates: isere_core, isere_quickjs, isere_jerry_internal, isere_mbedtls,
-# jerry-core, jerry-ext, amalgam, lwipcore, lwipallapps, otelproto, isere_raft,
-# isere_littlefs.
+# jerry-core, jerry-ext, amalgam, otelproto, isere_littlefs, isere_raft.
+# A board may add its own.
 
 include_guard(GLOBAL)
 
-# runs in the caller's scope: pico-sdk's init must run at the top level
 macro(isere_init)
   if(TARGET isere_core)
     message(FATAL_ERROR "isere_init() was already called")
@@ -24,9 +23,6 @@ macro(isere_init)
       enable_language(${_isere_lang})
     endif()
   endforeach()
-  if(COMMAND pico_sdk_init)
-    pico_sdk_init()
-  endif()
   _isere_build_core()
 endmacro()
 
@@ -96,25 +92,12 @@ function(_isere_build_core)
   set(QUICKJS_DIR "${ISERE_DIR}/3rdparty/quickjs")
   set(JERRYSCRIPT_DIR "${ISERE_DIR}/3rdparty/jerryscript")
   set(MBEDTLS_DIR "${ISERE_DIR}/3rdparty/mbedtls")
-  set(LWIP_DIR "${ISERE_DIR}/3rdparty/lwip")
   set(NANOPB_DIR "${ISERE_DIR}/3rdparty/nanopb")
   set(OTELPROTO_DIR "${ISERE_DIR}/3rdparty/opentelemetry-proto")
 
   if(NOT EXISTS "${FREERTOS_DIR}/tasks.c")
     message(FATAL_ERROR "isère's submodules are not checked out; run:\n"
-      "  git -C ${ISERE_DIR} submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls 3rdparty/lwip")
-  endif()
-
-  # OBJECT by default, so link-time overrides (vector tables, strong IRQ handlers,
-  # syscalls, FreeRTOS hooks) reach the link as they would from the app's own sources;
-  # a board whose SDK resolves libraries per executable (pico2) uses INTERFACE
-  if(NOT ISERE_CORE_KIND)
-    set(ISERE_CORE_KIND OBJECT)
-  endif()
-  if(ISERE_CORE_KIND STREQUAL INTERFACE)
-    set(scope INTERFACE)
-  else()
-    set(scope PUBLIC)
+      "  git -C ${ISERE_DIR} submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls")
   endif()
 
   set(ISERE_CORE_SOURCES
@@ -145,7 +128,7 @@ function(_isere_build_core)
     ${FREERTOS_DIR}/tasks.c
     ${FREERTOS_DIR}/timers.c
   )
-  if(JS_RUNTIME STREQUAL quickjs)
+  if(ISERE_JS_ENGINE STREQUAL quickjs)
     list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/src/runtimes/quickjs/vm.c)
   else()
     list(APPEND ISERE_CORE_SOURCES
@@ -154,6 +137,11 @@ function(_isere_build_core)
   endif()
   if(ISERE_WITH_OTEL)
     list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/src/otel.c)
+  endif()
+  if(ISERE_WITH_STORAGE)
+    include(${ISERE_DIR}/cmake/storage.cmake)
+    isere_storage_sources(${TARGET_PLATFORM} storage_sources)
+    list(APPEND ISERE_CORE_SOURCES ${storage_sources})
   endif()
 
   if(ISERE_WITH_RAFT)
@@ -169,53 +157,35 @@ function(_isere_build_core)
   # the board's FreeRTOS port, heap, drivers: appended to ISERE_CORE_SOURCES
   include(${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_sources.cmake OPTIONAL)
 
-  if(ISERE_CORE_KIND STREQUAL INTERFACE)
-    add_library(isere_core INTERFACE)
-    target_sources(isere_core INTERFACE ${ISERE_CORE_SOURCES})
-  else()
-    add_library(isere_core ${ISERE_CORE_KIND} ${ISERE_CORE_SOURCES})
-  endif()
+  # OBJECT, so link-time overrides (vector tables, strong IRQ handlers, syscalls, FreeRTOS
+  # hooks) reach the link as they would from the app's own sources
+  add_library(isere_core OBJECT ${ISERE_CORE_SOURCES})
 
   set(libs)
-
-  if(WITH_LWIP)
-    set(LWIP_INCLUDE_DIRS
-      ${LWIP_DIR}/src/include
-      ${ISERE_DIR}/portable/${TARGET_PLATFORM}/include
-    )
-    include(${LWIP_DIR}/src/Filelists.cmake)
-    target_include_directories(isere_core ${scope} ${LWIP_DIR}/src/include)
-    target_compile_definitions(isere_core ${scope} ISERE_WITH_LWIP)
-    list(APPEND libs lwipallapps lwipcore)
-  endif()
 
   # mbedTLS: only the modules isere_mbedtls_config.h enables end up in the binary
   file(GLOB mbedtls_sources ${MBEDTLS_DIR}/library/*.c)
   add_library(isere_mbedtls STATIC ${mbedtls_sources})
   target_include_directories(isere_mbedtls PUBLIC ${MBEDTLS_DIR}/include ${ISERE_DIR}/include)
   target_compile_definitions(isere_mbedtls PUBLIC MBEDTLS_CONFIG_FILE="isere_mbedtls_config.h")
+  # its assembly for Arm needs more registers than unoptimised code leaves
+  target_compile_options(isere_mbedtls PRIVATE $<$<CONFIG:Debug>:-O1>)
   list(APPEND libs isere_mbedtls)
 
   set(object_libs)
-  if(JS_RUNTIME STREQUAL quickjs)
+  if(ISERE_JS_ENGINE STREQUAL quickjs)
     set(quickjs_sources
       ${QUICKJS_DIR}/quickjs.c
       ${QUICKJS_DIR}/dtoa.c
       ${QUICKJS_DIR}/libregexp.c
       ${QUICKJS_DIR}/libunicode.c)
-    if(ISERE_CORE_KIND STREQUAL INTERFACE)
-      # compiled in each app; the board sets their properties in isere_platform_target()
-      target_sources(isere_core INTERFACE ${quickjs_sources})
-    else()
-      # its own target, so the board's flags (ISERE_QUICKJS_DEFINITIONS/OPTIONS) apply
-      # wherever the app is defined
-      add_library(isere_quickjs OBJECT ${quickjs_sources})
-      target_include_directories(isere_quickjs PRIVATE ${QUICKJS_DIR})
-      target_compile_definitions(isere_quickjs PRIVATE _GNU_SOURCE __STDC_FORMAT_MACROS=1 ${ISERE_QUICKJS_DEFINITIONS})
-      target_compile_options(isere_quickjs PRIVATE ${ISERE_QUICKJS_OPTIONS})
-      list(APPEND object_libs isere_quickjs)
-    endif()
-    target_compile_definitions(isere_core ${scope} ISERE_RUNTIME_QUICKJS)
+    # its own target, so the board's flags (ISERE_QUICKJS_DEFINITIONS/OPTIONS) apply
+    # wherever the app is defined
+    add_library(isere_quickjs OBJECT ${quickjs_sources})
+    target_include_directories(isere_quickjs PRIVATE ${QUICKJS_DIR})
+    target_compile_definitions(isere_quickjs PRIVATE _GNU_SOURCE __STDC_FORMAT_MACROS=1 ${ISERE_QUICKJS_DEFINITIONS})
+    target_compile_options(isere_quickjs PRIVATE ${ISERE_QUICKJS_OPTIONS})
+    list(APPEND object_libs isere_quickjs)
   else()
     # one context per engine instance, switched by the binding
     set(JERRY_EXTERNAL_CONTEXT ON CACHE BOOL "" FORCE)
@@ -247,14 +217,13 @@ function(_isere_build_core)
     target_include_directories(isere_jerry_internal PRIVATE $<TARGET_PROPERTY:jerry-core,INCLUDE_DIRECTORIES>)
     list(APPEND object_libs isere_jerry_internal)
 
-    target_compile_definitions(isere_core ${scope} ISERE_RUNTIME_JERRYSCRIPT)
-    target_include_directories(isere_core ${scope}
+    target_include_directories(isere_core PUBLIC
       ${JERRYSCRIPT_DIR}/jerry-core/include
       ${JERRYSCRIPT_DIR}/jerry-ext/include)
   endif()
 
   if(ISERE_WITH_OTEL)
-    target_compile_definitions(isere_core ${scope}
+    target_compile_definitions(isere_core PUBLIC
       ISERE_WITH_OTEL
       ISERE_OTEL_HOST="${ISERE_OTEL_HOST}"
       ISERE_OTEL_PORT=${ISERE_OTEL_PORT})
@@ -270,21 +239,30 @@ function(_isere_build_core)
 
   if(ISERE_WITH_RAFT)
     include(${ISERE_DIR}/cmake/raft.cmake)
-    isere_add_raft_libraries()
-    list(APPEND libs isere_raft isere_littlefs)
+    isere_add_raft()
+    list(APPEND libs isere_raft)
     if(ISERE_RAFT_TEST)
-      target_compile_definitions(isere_core ${scope} ISERE_RAFT_TEST)
+      target_compile_definitions(isere_core PUBLIC ISERE_RAFT_TEST)
     endif()
   endif()
 
-  _isere_identity(isere_sha)
-  target_compile_definitions(isere_core ${scope}
-    ISERE_RUNTIME_NAME="${JS_RUNTIME}"
+  if(ISERE_WITH_STORAGE)
+    math(EXPR storage_size "${ISERE_STORAGE_KB} * 1024")
+    target_compile_definitions(isere_core PUBLIC ISERE_WITH_STORAGE ISERE_STORAGE_SIZE=${storage_size})
+    if(ISERE_STORAGE_CACHE_SIZE)
+      target_compile_definitions(isere_core PUBLIC ISERE_STORAGE_CACHE_SIZE=${ISERE_STORAGE_CACHE_SIZE})
+    endif()
+    if(TARGET isere_littlefs)
+      list(APPEND libs isere_littlefs)
+    endif()
+  endif()
+
+  target_compile_definitions(isere_core PUBLIC
+    ISERE_ENGINE_NAME="${ISERE_JS_ENGINE}"
     ISERE_JS_STACK_SIZE=\(${ISERE_JS_STACK_KB}*1024\)
     __STDC_FORMAT_MACROS=1
-    _GNU_SOURCE
-    CONFIG_VERSION="${isere_sha}")
-  target_include_directories(isere_core ${scope}
+    _GNU_SOURCE)
+  target_include_directories(isere_core PUBLIC
     ${ISERE_DIR}/include
     ${ISERE_DIR}/portable/include
     ${ISERE_DIR}/portable/${TARGET_PLATFORM}/include
@@ -292,14 +270,14 @@ function(_isere_build_core)
     ${QUICKJS_DIR})
 
   if(DEBUG)
-    target_compile_options(isere_core ${scope} -O0 -g)
+    target_compile_options(isere_core PUBLIC -O0 -g)
     if(TARGET jerry-core)
       target_compile_options(jerry-core PRIVATE -O0 -g)
       target_compile_options(jerry-ext PRIVATE -O0 -g)
     endif()
   endif()
 
-  target_link_libraries(isere_core ${scope} ${libs})
+  target_link_libraries(isere_core PUBLIC ${libs})
 
   # the board's include directories, flags and libraries on the core, and its
   # isere_platform_target(<app>) for per-firmware steps (linker script, image outputs)
@@ -403,4 +381,28 @@ function(isere_add_app tgt)
   if(COMMAND isere_platform_target)
     isere_platform_target(${tgt})
   endif()
+
+  set(app "${tgt}")
+  if(manifest)
+    file(READ "${manifest}" json)
+    foreach(key name version)
+      string(JSON ${key} ERROR_VARIABLE missing GET "${json}" ${key})
+      if(missing)
+        set(${key} "")
+      endif()
+    endforeach()
+    if(name)
+      set(app "${name}")
+    endif()
+    string(STRIP "${app} ${version}" app)
+  endif()
+  set(ISERE_FEATURE_OTEL_DETAIL "sent to ${ISERE_OTEL_HOST}:${ISERE_OTEL_PORT}")
+  if(TARGET isere_littlefs)
+    set(ISERE_FEATURE_STORAGE_DETAIL "${ISERE_STORAGE_KB} KB set aside")
+    set(ISERE_FEATURE_STORAGE_NOTICES "littlefs (BSD-3-Clause)")
+  else()
+    set(ISERE_FEATURE_STORAGE_DETAIL "in files")
+  endif()
+  isere_build_summary("${app}" summary)
+  message(STATUS "${summary}")
 endfunction()

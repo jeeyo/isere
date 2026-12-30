@@ -2,7 +2,8 @@
  * Changes: .data and .bss live in SRAM_U (m_data_2) with the MSP stack (newlib
  * allocates from heap_5, see syscalls.c), so all of SRAM_L (m_data, 64 KB) and the rest of SRAM_U become the two
  * regions of FreeRTOS's heap_5 (platform.c). A heap_5 block never spans the
- * 0x20000000 boundary between the banks, which an unaligned access must not cross. */
+ * 0x20000000 boundary between the banks, which an unaligned access must not cross.
+ * The end of flash can be reserved for persistent storage (__storage_size__). */
 /*
 ** ###################################################################
 **     Processors:          MK64FN1M0CAJ12
@@ -36,6 +37,7 @@ ENTRY(Reset_Handler)
 
 HEAP_SIZE  = DEFINED(__heap_size__)  ? __heap_size__  : 0;  /* newlib allocates from heap_5 (syscalls.c) */
 STACK_SIZE = DEFINED(__stack_size__) ? __stack_size__ : 0x0800;
+STORAGE_SIZE = DEFINED(__storage_size__) ? __storage_size__ : 0;  /* persistent storage (src/block_device.c) */
 
 /* Specify the memory areas */
 MEMORY
@@ -173,6 +175,11 @@ SECTIONS
   __DATA_END = __DATA_ROM + (__data_end__ - __data_start__);
   text_end = ORIGIN(m_text) + LENGTH(m_text);
   ASSERT(__DATA_END <= text_end, "region m_text overflowed with text and data")
+
+  /* the end of flash, in whole 4 KB sectors, for persistent storage */
+  __storage_start = text_end - STORAGE_SIZE;
+  ASSERT(__storage_start % 0x1000 == 0, "ISERE_STORAGE_KB must be a multiple of 4")
+  ASSERT(__DATA_END <= __storage_start, "the firmware leaves too little flash for ISERE_STORAGE_KB")
 
   /* Uninitialized data section */
   .bss :

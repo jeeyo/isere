@@ -1,5 +1,5 @@
 # Shared by tools/linux.sh and tools/hil.sh. Source it after setting:
-#   REPO, RUNTIME, BASE_URL, RESULTS_ROOT, LOG_TAG
+#   REPO, ENGINE, BASE_URL, RESULTS_ROOT, LOG_TAG
 # Written for the bash 3.2 that ships with macOS.
 
 # a build ID unique to this iteration, so a stale binary or firmware can't pass the ready check
@@ -29,7 +29,7 @@ write_summary() {
     printf '{\n'
     printf '  "target": "%s",\n' "$LOG_TAG"
     printf '  "build_id": "%s",\n' "$BUILD_ID"
-    printf '  "runtime": "%s",\n' "$RUNTIME"
+    printf '  "engine": "%s",\n' "$ENGINE"
     printf '  "url": "%s",\n' "$BASE_URL"
     printf '  "status": "%s",\n' "$status"
     printf '  "failed_step": "%s",\n' "$FAILED_STEP"
