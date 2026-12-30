@@ -27,7 +27,7 @@ portable/<platform>/
     ├── tcp.c                 non-blocking TCP sockets
     ├── logger.c              log output
     ├── rtc.c                 time of day
-    └── block_device.c      driver for what persistent storage is on (or fs.c, where there is a file system)
+    └── block_device.c       driver for what persistent storage is on (or fs.c, where there is a file system)
 ```
 
 ### How the build uses these files
@@ -51,6 +51,7 @@ Rules for board files:
 | `JERRY_GLOBAL_HEAP_SIZE` | JerryScript's arena, in KB. isère keeps one engine instance, so this is allocated once. |
 | `ISERE_QUICKJS_DEFINITIONS`, `ISERE_QUICKJS_OPTIONS` | Compile definitions and options for QuickJS's sources and its binding on this board (see [What each engine needs from a port](#what-each-engine-needs-from-a-port)). |
 | `WITH_LWIP` | Builds isère's own lwIP copy (`3rdparty/lwip`, 2.2.1, whose `contrib/ports/freertos` provides `sys_arch`). The FRDM-K64F uses it. |
+| `ISERE_STORAGE_CACHE_SIZE`, `ISERE_STORAGE_KB` | For [persistent storage](#persistent-storage): the largest block the board's device may have (default 256 bytes), and the default size of its area (64 KB). |
 
 ### `isere_config.h`
 

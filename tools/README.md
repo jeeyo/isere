@@ -34,6 +34,8 @@ cmake --build build -j
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
 | `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F) | empty |
 | `ISERE_WITH_OTEL` | OpenTelemetry exporter (Linux only; formerly `WITH_OTEL`) | `OFF` |
+| `ISERE_WITH_STORAGE` | Persistent storage for isère itself, in development ([PORTING.md](../PORTING.md#persistent-storage)). On a board it needs `3rdparty/littlefs` | `OFF` |
+| `ISERE_STORAGE_KB` | What a board sets aside for it. Don't change it once a board has used it | 64, or the board's own default |
 | `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | its collector (formerly `OTEL_HOST`, `OTEL_PORT`) | `127.0.0.1`, `4318` |
 | `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
 | `CMAKE_BUILD_TYPE` | | `RelWithDebInfo` |
