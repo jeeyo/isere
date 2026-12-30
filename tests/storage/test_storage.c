@@ -119,6 +119,7 @@ static void check_errors(void)
 
 #ifdef DEVICE_SIM
 static unsigned long cuts, read_errors;
+static unsigned filled;
 #endif
 static unsigned long full;
 
@@ -353,6 +354,53 @@ static void first_use(int block, uint32_t w, uint32_t s, uint32_t n)
   }
   free(copy);
 }
+
+// Fills the storage with small files, which littlefs keeps in its directory. When that has no
+// room any more, everything still holds and works.
+static void fill(int block, uint32_t w, uint32_t s, uint32_t n)
+{
+  enum { MOST = 500 };
+  if (s * n > 256 * 1024) return;   // takes more files than littlefs handles quickly
+  static const unsigned sizes[] = { 1, 90, 160, 250 };
+  for (unsigned k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
+    sim_new(block, w, s, n, SIM_ERASED);
+    CHECK(isere_storage_open() == ISERE_STORAGE_OK);
+    uint8_t data[250], back[250];
+    isere_storage_part_t part = { data, sizes[k] };
+    char name[ISERE_STORAGE_NAME_MAX + 1];
+    unsigned files = 0, refused = 0;
+    while (files < MOST && refused < 10) {
+      memset(data, (int)files, sizeof(data));
+      snprintf(name, sizeof(name), "log-%016x", files);
+      int rv = isere_storage_write(name, &part, 1);
+      if (rv == ISERE_STORAGE_OK) {
+        files++;
+        continue;
+      }
+      CHECK(rv == ISERE_STORAGE_NO_SPACE);
+      refused++;
+      size_t len;
+      CHECK(isere_storage_size(name, &len) == ISERE_STORAGE_NOT_FOUND);
+    }
+    filled += refused > 0;
+    for (int again = 0; again < 2; again++) {
+      for (unsigned i = 0; i < files; i++) {
+        snprintf(name, sizeof(name), "log-%016x", i);
+        memset(data, (int)i, sizeof(data));
+        CHECK(isere_storage_read(name, 0, back, sizes[k]) == ISERE_STORAGE_OK && memcmp(back, data, sizes[k]) == 0);
+      }
+      isere_storage_close();
+      CHECK(isere_storage_open() == ISERE_STORAGE_OK);
+    }
+    // removing makes room
+    for (unsigned i = 0; i < files; i++) {
+      snprintf(name, sizeof(name), "log-%016x", i);
+      CHECK(isere_storage_remove(name) == ISERE_STORAGE_OK);
+    }
+    CHECK(isere_storage_write("log", &part, 1) == ISERE_STORAGE_OK);
+    isere_storage_close();
+  }
+}
 #endif
 
 int main(int argc, char **argv)
@@ -377,6 +425,7 @@ int main(int argc, char **argv)
   bad_sizes(block, w, s, n);
   first_use(block, w, s, n);
   other_size(block, w, s, n);
+  fill(block, w, s, n);
   sim_new(block, w, s, n, block ? SIM_ZERO : SIM_GARBAGE);
 #endif
   CHECK(isere_storage_open() == ISERE_STORAGE_OK);
@@ -386,7 +435,7 @@ int main(int argc, char **argv)
   check_all();
   isere_storage_close();
 #ifdef DEVICE_SIM
-  printf("%u rounds, %lu power cuts, %lu read errors, full %lu times, %.2f erases and %.1f writes per change\n", rounds, cuts, read_errors, full,
+  printf("%u rounds, %lu power cuts, %lu read errors, full %lu times (and %u of 4 with small files), %.2f erases and %.1f writes per change\n", rounds, cuts, read_errors, full, filled,
     (double)sim_erases / rounds, (double)sim_writes / rounds);
 #else
   printf("%u rounds\n", rounds);

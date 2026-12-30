@@ -387,6 +387,20 @@ static int __file_open(lfs_file_t *file, const char *name, int flags)
   return lfs_file_opencfg(&__s.lfs, file, name, flags, &config);
 }
 
+// The code of a change. One that failed, for lack of room say, can leave part of itself in
+// littlefs's buffers, and the next change would stop at an assertion. Mounting again drops it;
+// the device has the state before the change.
+static int __change_code(int err)
+{
+  if (err != LFS_ERR_OK && err != LFS_ERR_NOENT && !__s.failed) {
+    lfs_unmount(&__s.lfs);
+    if (lfs_mount(&__s.lfs, &__s.config) != LFS_ERR_OK) {
+      __s.failed = 1;
+    }
+  }
+  return __code(err);
+}
+
 int isere_storage_write(const char *name, const isere_storage_part_t *parts, unsigned n)
 {
   if (!__s.open || !isere_storage_name_ok(name)) {
@@ -404,7 +418,7 @@ int isere_storage_write(const char *name, const isere_storage_part_t *parts, uns
   lfs_file_t file;
   err = __file_open(&file, target, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);
   if (err != LFS_ERR_OK) {
-    return __code(err);
+    return __change_code(err);
   }
   for (unsigned i = 0; i < n && err == LFS_ERR_OK; i++) {
     lfs_ssize_t written = parts[i].len > 0 ? lfs_file_write(&__s.lfs, &file, parts[i].base, parts[i].len) : 0;
@@ -419,10 +433,11 @@ int isere_storage_write(const char *name, const isere_storage_part_t *parts, uns
   if (err == LFS_ERR_OK && target != name) {
     err = lfs_rename(&__s.lfs, target, name);
   }
-  if (err != LFS_ERR_OK && target != name) {
-    lfs_remove(&__s.lfs, target);
+  int rv = __change_code(err);
+  if (rv != ISERE_STORAGE_OK && target != name && !__s.failed) {
+    __change_code(lfs_remove(&__s.lfs, target));
   }
-  return __code(err);
+  return rv;
 }
 
 int isere_storage_size(const char *name, size_t *len)
@@ -467,7 +482,7 @@ int isere_storage_remove(const char *name)
     return ISERE_STORAGE_INVALID;
   }
   int err = lfs_remove(&__s.lfs, name);
-  return err == LFS_ERR_NOENT ? ISERE_STORAGE_OK : __code(err);
+  return err == LFS_ERR_NOENT ? ISERE_STORAGE_OK : __change_code(err);
 }
 
 int isere_storage_list(void (*cb)(void *arg, const char *name), void *arg)
