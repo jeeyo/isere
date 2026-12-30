@@ -5,7 +5,8 @@
 #
 # <target> is an ordinary executable afterwards. Call both in the top-level CMakeLists.txt.
 # Targets isère creates: isere_core, isere_quickjs, isere_jerry_internal, isere_mbedtls,
-# jerry-core, jerry-ext, amalgam, otelproto, isere_littlefs. A board may add its own.
+# jerry-core, jerry-ext, amalgam, otelproto, isere_littlefs, isere_raft.
+# A board may add its own.
 
 include_guard(GLOBAL)
 
@@ -224,6 +225,12 @@ function(_isere_build_core)
       ${OTELPROTO_DIR}/opentelemetry/proto/common/v1/common.proto
       ${OTELPROTO_DIR}/opentelemetry/proto/resource/v1/resource.proto)
     list(APPEND libs otelproto)
+  endif()
+
+  if(ISERE_WITH_RAFT)
+    include(${ISERE_DIR}/cmake/raft.cmake)
+    isere_add_raft()
+    list(APPEND libs isere_raft)
   endif()
 
   if(ISERE_WITH_STORAGE)

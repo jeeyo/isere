@@ -13,7 +13,7 @@
 
 include_guard(GLOBAL)
 
-set(ISERE_FEATURES OTEL STORAGE)
+set(ISERE_FEATURES OTEL RAFT STORAGE)
 
 set(ISERE_FEATURE_OTEL_NAME "OpenTelemetry metrics")
 set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)"
@@ -22,6 +22,11 @@ set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)
 if(NOT IS_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../3rdparty/nanopb")
   set(ISERE_FEATURE_OTEL_UNAVAILABLE ON)
 endif()
+
+set(ISERE_FEATURE_RAFT_NAME "Raft")
+set(ISERE_FEATURE_RAFT_INTERNAL ON)
+set(ISERE_FEATURE_RAFT_NEEDS STORAGE)
+set(ISERE_FEATURE_RAFT_NOTICES "dqlite (LGPL-3.0 with a static-linking exception)")
 
 set(ISERE_FEATURE_STORAGE_NAME "persistent storage")
 set(ISERE_FEATURE_STORAGE_INTERNAL ON)

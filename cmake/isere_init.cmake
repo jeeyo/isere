@@ -3,6 +3,7 @@
 #
 #   ISERE_BOARD (or TARGET_PLATFORM)   linux (default), frdm-k64f
 #   ISERE_JS_ENGINE                    quickjs or jerryscript (default: the board's first)
+#   ISERE_WITH_RAFT
 #   ISERE_WITH_STORAGE, ISERE_STORAGE_KB
 #   ISERE_WITH_OTEL, ISERE_OTEL_HOST, ISERE_OTEL_PORT, DEBUG, ISERE_BUILD_ID, ISERE_BOARD_ENV
 #
@@ -61,6 +62,7 @@ option(DEBUG "Debug mode" OFF)
 option(ISERE_WITH_OTEL "OpenTelemetry exporter" OFF)
 set(ISERE_OTEL_HOST "127.0.0.1" CACHE STRING "OpenTelemetry Collector OTLP/HTTP host")
 set(ISERE_OTEL_PORT 4318 CACHE STRING "OpenTelemetry Collector OTLP/HTTP port")
+option(ISERE_WITH_RAFT "dqlite's Raft core, for consensus between nodes (in development)" OFF)
 option(ISERE_WITH_STORAGE "Persistent storage for isère itself (include/storage.h; in development)" OFF)
 # empty: computed per app from the app's and isère's git commits (isere_add_app)
 set(ISERE_BUILD_ID "" CACHE STRING "Build identifier served at /__version")

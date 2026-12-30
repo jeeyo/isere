@@ -63,11 +63,14 @@ A board is listed as supported once it passes the same test suite and benchmark 
 
 ## Acknowledgment
 
+Licences and notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); include them with any firmware you distribute.
+
 - [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel), the kernel every port runs on
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs) and [JerryScript](https://github.com/jerryscript-project/jerryscript), the two JavaScript engines
 - [lwIP](https://github.com/lwip-tcpip/lwip), the TCP/IP stack on the FRDM-K64F
 - [littlefs](https://github.com/littlefs-project/littlefs), the file system for persistent storage on the boards (in development)
 - [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), for HTTPS `fetch` and `crypto.subtle`
+- [dqlite](https://github.com/canonical/dqlite)'s Raft core, for consensus between nodes (in development)
 - [nanopb](https://github.com/nanopb/nanopb) and [opentelemetry-proto](https://github.com/open-telemetry/opentelemetry-proto), for OpenTelemetry export
 - [NXP's MCUXpresso SDK](https://github.com/nxp-mcuxpresso/mcux-sdk) and [Arm CMSIS](https://github.com/ARM-software/CMSIS_5), whose drivers and device files are vendored for the FRDM-K64F
 

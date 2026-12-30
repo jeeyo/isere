@@ -41,7 +41,7 @@ isère is built through its CMake API (`cmake/isere.cmake`), for its own firmwar
 Rules for board files:
 - Refer to files through `ISERE_DIR` (isère's root) or `CMAKE_CURRENT_LIST_DIR`, never `CMAKE_SOURCE_DIR` or `CMAKE_CURRENT_SOURCE_DIR`: in an app project those are the app's directories. Inside `isere_platform_target()`, use `CMAKE_CURRENT_FUNCTION_LIST_DIR`.
 - isère's core is an **OBJECT** library, so link-time overrides reach the link: a startup file's vector table, strong interrupt handlers over weak defaults, `syscalls.c` over the C library's stubs.
-- isère creates these targets, so a board or app must not reuse the names: `isere_core`, `isere_quickjs`, `isere_jerry_internal`, `isere_mbedtls`, `isere_littlefs`, `jerry-core`, `jerry-ext`, `amalgam`, `otelproto`. A board may add its own: the FRDM-K64F's lwIP is `lwipcore`, `lwipallapps` and `lwipmbedtls`.
+- isère creates these targets, so a board or app must not reuse the names: `isere_core`, `isere_quickjs`, `isere_jerry_internal`, `isere_mbedtls`, `isere_littlefs`, `jerry-core`, `jerry-ext`, `amalgam`, `otelproto`, `isere_raft`. A board may add its own: the FRDM-K64F's lwIP is `lwipcore`, `lwipallapps` and `lwipmbedtls`.
 
 ### `platform_features.cmake`
 

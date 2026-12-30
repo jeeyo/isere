@@ -6,8 +6,8 @@
 # The package is staged in build-package/isere: isère's tracked files that an app builds with,
 # and from each library in 3rdparty/ only the parts compiled, at the commits isère pins, with
 # patches/ applied. (Packing the repository itself would drop files: npm follows the libraries'
-# own .gitignore files.) Not in it: what only ISERE_WITH_OTEL and, on a board, ISERE_WITH_STORAGE
-# (littlefs) need.
+# own .gitignore files.) Not in it: what only ISERE_WITH_OTEL, ISERE_WITH_RAFT and, on a board,
+# ISERE_WITH_STORAGE (littlefs) need.
 #
 # Needs git, node and npm, and the submodules listed below.
 set -euo pipefail
@@ -19,7 +19,7 @@ rm -rf "$OUT"
 mkdir -p "$STAGE"
 
 git ls-files -z --error-unmatch -- \
-  AGENTS.md README.md PORTING.md LICENSE \
+  AGENTS.md README.md PORTING.md LICENSE THIRD_PARTY_NOTICES.md licenses \
   cmake include lib portable src types \
   tools/README.md tools/bundle_app.cmake tools/linux.Dockerfile \
   tests/postgres/lib.mjs .github/actions/build-app \

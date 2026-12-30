@@ -53,6 +53,38 @@ jobs:
           report_paths: 'hil-results/*/tests.xml'
           check_name: Tests (${{ matrix.engine }})
 
+  raft:
+    # tools/raft.sh: the upstream tests of dqlite's Raft core, then isère with it compiled in
+    name: Raft
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out dqlite
+        run: git submodule update --init 3rdparty/dqlite
+
+      - name: tools/raft.sh
+        run: tools/raft.sh
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raft-logs
+          path: build-raft/logs/
+
+      - name: Build for Linux with ISERE_WITH_RAFT
+        uses: ./.github/actions/build-app
+        with:
+          raft: "true"
+
+      - name: Build for the FRDM-K64F with ISERE_WITH_RAFT
+        uses: ./.github/actions/build-app
+        with:
+          board: frdm-k64f
+          build-dir: build-k64f
+          raft: "true"
+
   storage:
     # persistent storage: tools/storage.sh, then isère for both kinds of platform with it
     name: Storage
@@ -235,7 +267,7 @@ jobs:
     # (the package's settings on npmjs.com, Trusted Publisher: jeeyo/isere, ci.yml).
     name: Publish to npm
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, storage, types, package, package-app, examples, firmware-build]
+    needs: [linux, raft, storage, types, package, package-app, examples, firmware-build]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
