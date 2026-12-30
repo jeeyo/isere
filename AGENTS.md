@@ -165,7 +165,7 @@ What differs:
 
 ## JavaScript: write for both engines
 
-An app runs on QuickJS (quickjs-ng, near ES2023) or JerryScript (ES2020-ish), chosen at build time with `-DJS_RUNTIME=`. The FRDM-K64F board only fits **JerryScript**, so write for it:
+An app runs on QuickJS (quickjs-ng, near ES2023) or JerryScript (ES2020-ish), chosen at build time with `-DJS_RUNTIME=` (default: QuickJS on Linux, JerryScript on the FRDM-K64F). The FRDM-K64F board only fits **JerryScript**, so write for it:
 
 - **No optional chaining (`?.`) or nullish coalescing (`??`)**: they are syntax errors in JerryScript. Use `x && x.y` and `x !== undefined && x !== null ? x : d`.
 - Available in both: `let`/`const`, classes, arrow functions, `async`/`await`, Promises, template literals, destructuring, spread, ES modules, `Map`/`Set`, typed arrays, **`BigInt`**, `Array.prototype.at`, `flatMap`, `padStart`, `Object.fromEntries`, `encodeURI`/`decodeURI`.

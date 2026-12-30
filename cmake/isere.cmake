@@ -164,6 +164,8 @@ function(_isere_build_core)
   add_library(isere_mbedtls STATIC ${mbedtls_sources})
   target_include_directories(isere_mbedtls PUBLIC ${MBEDTLS_DIR}/include ${ISERE_DIR}/include)
   target_compile_definitions(isere_mbedtls PUBLIC MBEDTLS_CONFIG_FILE="isere_mbedtls_config.h")
+  # its assembly for Arm needs more registers than unoptimised code leaves
+  target_compile_options(isere_mbedtls PRIVATE $<$<CONFIG:Debug>:-O1>)
   list(APPEND libs isere_mbedtls)
 
   set(object_libs)
@@ -233,13 +235,11 @@ function(_isere_build_core)
     list(APPEND libs otelproto)
   endif()
 
-  _isere_identity(isere_sha)
   target_compile_definitions(isere_core PUBLIC
     ISERE_RUNTIME_NAME="${JS_RUNTIME}"
     ISERE_JS_STACK_SIZE=\(${ISERE_JS_STACK_KB}*1024\)
     __STDC_FORMAT_MACROS=1
-    _GNU_SOURCE
-    CONFIG_VERSION="${isere_sha}")
+    _GNU_SOURCE)
   target_include_directories(isere_core PUBLIC
     ${ISERE_DIR}/include
     ${ISERE_DIR}/portable/include

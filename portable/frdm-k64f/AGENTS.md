@@ -5,7 +5,7 @@ Working with isère on the NXP FRDM-K64F: building, flashing, reading its log, d
 | | |
 |---|---|
 | MCU | Kinetis K64F: Cortex-M4F at 120 MHz, 1 MB flash, 256 KB SRAM (64 KB SRAM_L + 192 KB SRAM_U) |
-| JS engine | **JerryScript only** (`-DJS_RUNTIME=jerryscript`): QuickJS runs out of memory parsing the prelude |
+| JS engine | **JerryScript only**, the default here: QuickJS runs out of memory parsing the prelude |
 | Memory | 96 KB JerryScript arena (`JERRY_GLOBAL_HEAP_SIZE`), about 85 KB of C heap left; FreeRTOS heap_5 over SRAM_L and the rest of SRAM_U |
 | Network | on-board Ethernet (KSZ8081 PHY, 10/100), lwIP 2.2.1, DHCP then SNTP from `pool.ntp.org` |
 | Connections | 4 (`ISERE_TCP_MAX_CONNECTIONS`) |

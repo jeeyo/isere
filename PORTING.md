@@ -9,7 +9,7 @@ isère keeps everything platform-specific in one folder: `portable/<platform>/`.
 | [`portable/linux/`](portable/linux/) | A Linux process, using the FreeRTOS POSIX port. Used for development, tests and CI. |
 | [`portable/frdm-k64f/`](portable/frdm-k64f/) | NXP FRDM-K64F (Cortex-M4F, 256 KB SRAM), using FreeRTOS's `ARM_CM4F` port, lwIP 2.2 over the on-board Ethernet, and NXP's SDK drivers vendored in `sdk/`. Validated on hardware with `tools/hil.sh`. |
 
-You build a port with `cmake -DTARGET_PLATFORM=<platform>`. The value is the folder's name.
+You build a port with `cmake -DISERE_BOARD=<platform>`. The value is the folder's name.
 
 ## What a port contains
 
@@ -46,6 +46,7 @@ Rules for board files:
 
 | Variable | Meaning |
 |---|---|
+| `ISERE_JS_RUNTIMES` | The engines the board can run, `quickjs` and `jerryscript`: `JS_RUNTIME` must be one of them, and is the first unless given. Required. |
 | `ISERE_JS_STACK_KB` | C stack a JS engine may use, counted from where each stretch of JS work starts. It must be well below the httpd task's stack (see [Stacks](#stacks)). Deep recursion beyond it raises a `RangeError` instead of overflowing. |
 | `JERRY_GLOBAL_HEAP_SIZE` | JerryScript's arena, in KB. isère keeps one engine instance, so this is allocated once. |
 | `ISERE_QUICKJS_DEFINITIONS`, `ISERE_QUICKJS_OPTIONS` | Compile definitions and options for QuickJS's sources and its binding on this board (see [What each engine needs from a port](#what-each-engine-needs-from-a-port)). |
@@ -68,11 +69,11 @@ Further sizes have defaults in the headers and can be overridden here:
 isère runs the same app on either of two engines, chosen when the build is configured:
 
 ```sh
-cmake -B build -DTARGET_PLATFORM=<platform> -DJS_RUNTIME=quickjs       # the default; ISERE_BOARD also works
-cmake -B build -DTARGET_PLATFORM=<platform> -DJS_RUNTIME=jerryscript
+cmake -B build -DISERE_BOARD=<platform>                            # with the board's default engine
+cmake -B build -DISERE_BOARD=<platform> -DJS_RUNTIME=jerryscript
 ```
 
-`JS_RUNTIME` is a top-level option (`CMakeLists.txt`), not something a port sets: one port can build either engine, and a build directory holds one. The scripts take it as `--runtime` (`tools/linux.sh`, `tools/hil.sh`). Both engines go through the same binding interface (`src/runtimes/<engine>/vm.c`), run the same prelude and pass the same test suite; CI builds and tests both on every push.
+`JS_RUNTIME` chooses among the engines the port lists in `ISERE_JS_RUNTIMES`; a build directory holds one. The scripts take it as `--runtime` (`tools/linux.sh`, `tools/hil.sh`). Both engines go through the same binding interface (`src/runtimes/<engine>/vm.c`), run the same prelude and pass the same test suite; CI builds and tests both on every push.
 
 Whichever engine, isère keeps one instance of it for the whole process: the prelude and the app are compiled once at boot and every request is a call into them, so the memory below is needed once, not per connection.
 

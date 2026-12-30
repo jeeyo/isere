@@ -26,7 +26,12 @@ set(K64F_CPU_FLAGS "-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard")
 set(CMAKE_C_FLAGS_INIT "${K64F_CPU_FLAGS} -ffunction-sections -fdata-sections -fno-common")
 set(CMAKE_CXX_FLAGS_INIT "${CMAKE_C_FLAGS_INIT}")
 set(CMAKE_ASM_FLAGS_INIT "${K64F_CPU_FLAGS} -x assembler-with-cpp")
+# CMAKE_BUILD_TYPE=Debug: unoptimised code doesn't fit the flash
+set(CMAKE_C_FLAGS_DEBUG_INIT "-Og")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "${K64F_CPU_FLAGS} --specs=nosys.specs -Wl,--gc-sections -Wl,--print-memory-usage")
+
+# QuickJS builds, but runs out of memory parsing the prelude
+set(ISERE_JS_RUNTIMES jerryscript)
 
 set(WITH_LWIP ON)
 

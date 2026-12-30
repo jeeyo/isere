@@ -28,8 +28,8 @@ cmake --build build -j
 
 | CMake option | Values | Default |
 |---|---|---|
-| `TARGET_PLATFORM` (or `ISERE_BOARD`) | `linux`, `frdm-k64f`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
-| `JS_RUNTIME` | `quickjs`, `jerryscript` | `quickjs` |
+| `ISERE_BOARD` (or `TARGET_PLATFORM`) | `linux`, `frdm-k64f`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
+| `JS_RUNTIME` | `quickjs`, `jerryscript`; the FRDM-K64F runs only `jerryscript` | the board's: `quickjs` on Linux, `jerryscript` on the FRDM-K64F |
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
 | `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F) | empty |

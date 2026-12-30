@@ -2,7 +2,7 @@
 # which CMake fixes at project(). Included by isere_import.cmake; apps don't include it.
 #
 #   ISERE_BOARD (or TARGET_PLATFORM)   linux (default), frdm-k64f
-#   JS_RUNTIME                         quickjs (default) or jerryscript
+#   JS_RUNTIME                         quickjs or jerryscript (default: the board's first)
 #   ISERE_WITH_OTEL, ISERE_OTEL_HOST, ISERE_OTEL_PORT, DEBUG, ISERE_BUILD_ID, ISERE_BOARD_ENV
 #
 # Afterwards: project(), then isere_init(), then isere_add_app() (cmake/isere.cmake).
@@ -56,11 +56,6 @@ if(DEFINED ISERE_CONFIGURED_BOARD AND NOT ISERE_CONFIGURED_BOARD STREQUAL TARGET
 endif()
 set(ISERE_CONFIGURED_BOARD "${TARGET_PLATFORM}" CACHE INTERNAL "")
 
-set(JS_RUNTIME quickjs CACHE STRING "JavaScript runtime: quickjs or jerryscript")
-if(NOT JS_RUNTIME MATCHES "^(quickjs|jerryscript)$")
-  message(FATAL_ERROR "JS_RUNTIME must be quickjs or jerryscript, not '${JS_RUNTIME}'")
-endif()
-
 option(DEBUG "Debug mode" OFF)
 option(ISERE_WITH_OTEL "OpenTelemetry exporter" OFF)
 set(ISERE_OTEL_HOST "127.0.0.1" CACHE STRING "OpenTelemetry Collector OTLP/HTTP host")
@@ -71,5 +66,16 @@ option(WITH_LWIP "Build isère's own lwIP copy" OFF)
 
 # the board's toolchain and sizes, before project()
 include("${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_features.cmake")
+
+# the engine: one the board can run (ISERE_JS_RUNTIMES, set above), by default its first
+if(NOT ISERE_JS_RUNTIMES)
+  message(FATAL_ERROR "portable/${TARGET_PLATFORM}/platform_features.cmake must set ISERE_JS_RUNTIMES (PORTING.md)")
+endif()
+list(GET ISERE_JS_RUNTIMES 0 _default_runtime)
+set(JS_RUNTIME "${_default_runtime}" CACHE STRING "JavaScript runtime: quickjs or jerryscript")
+if(NOT JS_RUNTIME IN_LIST ISERE_JS_RUNTIMES)
+  string(REPLACE ";" " or " _runtimes "${ISERE_JS_RUNTIMES}")
+  message(FATAL_ERROR "JS_RUNTIME must be ${_runtimes} on ${TARGET_PLATFORM}, not '${JS_RUNTIME}'")
+endif()
 
 include("${ISERE_DIR}/cmake/isere.cmake")

@@ -33,7 +33,7 @@ docker run --rm -it -v "$PWD":/app -w /app -p 8080:8080 isere-linux bash
 ## Build and run
 
 ```sh
-cmake -B build -DJS_RUNTIME=quickjs        # or jerryscript; TARGET_PLATFORM=linux is the default
+cmake -B build -DJS_RUNTIME=quickjs        # or jerryscript; ISERE_BOARD=linux is the default
 cmake --build build -j
 ./build/isere                              # an app: ./build/<target>; http://127.0.0.1:8080
 ```
