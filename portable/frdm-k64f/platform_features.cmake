@@ -31,14 +31,11 @@ set(CMAKE_C_FLAGS_DEBUG_INIT "-Og")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "${K64F_CPU_FLAGS} --specs=nosys.specs -Wl,--gc-sections -Wl,--print-memory-usage")
 
 # QuickJS builds, but runs out of memory parsing the prelude
-set(ISERE_JS_RUNTIMES jerryscript)
+set(ISERE_JS_ENGINES jerryscript)
 
 set(WITH_LWIP ON)
 
-if(ISERE_WITH_OTEL)
-  set(ISERE_WITH_OTEL OFF)
-  message(WARNING "Target 'frdm-k64f' doesn't support OpenTelemetry yet -- disabled")
-endif()
+set(ISERE_BOARD_LACKS OTEL)
 
 # JerryScript's fixed arena, in KB, out of a ~215 KB heap. 48 KB ran out on many headers
 # and on bodies at the 16 KB budget; 96 KB left too little heap for connection buffers

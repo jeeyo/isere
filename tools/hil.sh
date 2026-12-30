@@ -12,9 +12,9 @@
 #
 # Usage: tools/hil.sh [options]
 #   --board NAME          frdm-k64f (default)
-#   --runtime NAME        jerryscript (default on frdm-k64f, where QuickJS does not fit)
+#   --engine NAME         jerryscript (default on frdm-k64f, where QuickJS does not fit)
 #                         or quickjs
-#   --skip-build          flash the existing build in build-<board>-<runtime>/
+#   --skip-build          flash the existing build in build-<board>-<engine>/
 #   --skip-flash          don't build or flash; test whatever is already running
 #   --bench-duration SEC  wrk duration per concurrency level (default 30)
 #   --bench-conns "N..."  concurrency levels (default "1 2 4")
@@ -34,7 +34,7 @@ set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 BOARD=frdm-k64f
-RUNTIME=
+ENGINE=
 SKIP_BUILD=0
 SKIP_FLASH=0
 BENCH=1
@@ -51,7 +51,7 @@ READY_TIMEOUT=30
 while [ $# -gt 0 ]; do
   case "$1" in
     --board) BOARD="$2"; shift 2 ;;
-    --runtime) RUNTIME="$2"; shift 2 ;;
+    --engine|--runtime) ENGINE="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --skip-flash) SKIP_FLASH=1; SKIP_BUILD=1; shift ;;
     --bench-duration) BENCH_DURATION="$2"; shift 2 ;;
@@ -63,14 +63,14 @@ while [ $# -gt 0 ]; do
 done
 
 case "$BOARD" in
-  frdm-k64f) RUNTIME="${RUNTIME:-jerryscript}" ;;
+  frdm-k64f) ENGINE="${ENGINE:-jerryscript}" ;;
   *) echo "unknown board: $BOARD (frdm-k64f)" >&2; exit 2 ;;
 esac
 
 BASE_URL="http://${BOARD_HOST:-unknown}:${BOARD_PORT}"
 RESULTS_ROOT="${HIL_RESULTS_DIR:-${REPO}/hil-results}"
 LOG_TAG=hil
-BUILD_DIR="${BUILD_DIR:-${REPO}/build-${BOARD}-${RUNTIME}}"
+BUILD_DIR="${BUILD_DIR:-${REPO}/build-${BOARD}-${ENGINE}}"
 
 # shellcheck source=tools/common.sh
 . "$REPO/tools/common.sh"
@@ -106,7 +106,7 @@ do_preflight() {
 do_build() {
   mkdir -p "$BUILD_DIR"
   ( cd "$BUILD_DIR" \
-    && cmake "$REPO" -DISERE_BOARD="$BOARD" -DJS_RUNTIME="$RUNTIME" -DISERE_BUILD_ID="$BUILD_ID" \
+    && cmake "$REPO" -DISERE_BOARD="$BOARD" -DISERE_JS_ENGINE="$ENGINE" -DISERE_BUILD_ID="$BUILD_ID" \
        -DISERE_APP_DIRS="$REPO/examples/jwks/app;$REPO/tests/e2e/app" \
        -DISERE_BOARD_ENV="ISERE_HANDLER_TIMEOUT_MS=1000" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) > "$RESULTS/build.log" 2>&1
@@ -152,7 +152,7 @@ do_wait_address() {
   return 1
 }
 
-log "board $BOARD, build $BUILD_ID, runtime $RUNTIME, results in $RESULTS"
+log "board $BOARD, build $BUILD_ID, engine $ENGINE, results in $RESULTS"
 
 step preflight do_preflight || fail 2 preflight "required tools are missing"
 

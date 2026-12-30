@@ -1,4 +1,4 @@
-set(ISERE_JS_RUNTIMES quickjs jerryscript)
+set(ISERE_JS_ENGINES quickjs jerryscript)
 
 set(WITH_LWIP OFF)
 

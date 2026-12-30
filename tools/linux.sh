@@ -6,8 +6,8 @@
 #   -> examples/postgres and tests/postgres (skipped without Postgres installed) -> benchmark
 #
 # Usage: tools/linux.sh [options]
-#   --runtime NAME        quickjs (default) or jerryscript
-#   --skip-build          test the existing build in build-linux-<runtime>/
+#   --engine NAME         quickjs (default) or jerryscript
+#   --skip-build          test the existing build in build-linux-<engine>/
 #   --no-valgrind         skip the valgrind memory tests
 #   --fuzz SEC            seconds of libFuzzer per parser (default 30, 0 = skip; needs clang)
 #   --bench-duration SEC  wrk duration per concurrency level (default 10)
@@ -30,7 +30,7 @@ set -u
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
-RUNTIME=quickjs
+ENGINE=quickjs
 SKIP_BUILD=0
 VALGRIND=1
 BENCH=1
@@ -40,7 +40,7 @@ FUZZ=30
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --runtime) RUNTIME="$2"; shift 2 ;;
+    --engine|--runtime) ENGINE="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --no-valgrind) VALGRIND=0; shift ;;
     --bench-duration) BENCH_DURATION="$2"; shift 2 ;;
@@ -56,7 +56,7 @@ PORT="${ISERE_PORT:-8080}"
 BASE_URL="http://127.0.0.1:${PORT}"
 RESULTS_ROOT="${HIL_RESULTS_DIR:-${REPO}/hil-results}"
 LOG_TAG=linux
-BUILD_DIR="${BUILD_DIR:-${REPO}/build-linux-${RUNTIME}}"
+BUILD_DIR="${BUILD_DIR:-${REPO}/build-linux-${ENGINE}}"
 
 # shellcheck source=tools/common.sh
 . "$REPO/tools/common.sh"
@@ -64,7 +64,7 @@ BUILD_DIR="${BUILD_DIR:-${REPO}/build-linux-${RUNTIME}}"
 do_build() {
   mkdir -p "$BUILD_DIR"
   ( cd "$BUILD_DIR" \
-    && cmake "$REPO" -DISERE_BOARD=linux -DJS_RUNTIME="$RUNTIME" -DISERE_BUILD_ID="$BUILD_ID" \
+    && cmake "$REPO" -DISERE_BOARD=linux -DISERE_JS_ENGINE="$ENGINE" -DISERE_BUILD_ID="$BUILD_ID" \
        -DISERE_APP_DIRS="$REPO/examples/jwks/app;$REPO/tests/e2e/app" \
     && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) > "$RESULTS/build.log" 2>&1
 }
@@ -74,7 +74,7 @@ PG_BUILD_DIR="${BUILD_DIR}-postgres"
 do_build_postgres() {
   mkdir -p "$PG_BUILD_DIR"
   ( cd "$PG_BUILD_DIR" \
-    && cmake "$REPO/examples/postgres" -DISERE_PATH="$REPO" -DJS_RUNTIME="$RUNTIME" \
+    && cmake "$REPO/examples/postgres" -DISERE_PATH="$REPO" -DISERE_JS_ENGINE="$ENGINE" \
        -DPOSTGRES_CA_FILE="${POSTGRES_CA_FILE:-}" \
     && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) > "$RESULTS/build-postgres.log" 2>&1
 }
@@ -97,9 +97,10 @@ start_server() {
   wait_for_build 10
 }
 
-log "build $BUILD_ID, runtime $RUNTIME, results in $RESULTS"
+log "build $BUILD_ID, engine $ENGINE, results in $RESULTS"
 
 step preflight require_tools cmake make curl node || fail 2 preflight "required tools are missing"
+step features cmake -P "$REPO/tests/cmake/features.cmake" || fail 1 features "cmake/features.cmake is wrong"
 
 if [ $SKIP_BUILD -eq 1 ]; then
   # reuse the existing binary, so check against whatever build ID it carries

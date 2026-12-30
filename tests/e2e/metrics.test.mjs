@@ -151,7 +151,7 @@ describe('metrics accuracy (calibration)', () => {
     // QuickJS takes small objects from 4 KB arenas and frees an arena the moment it empties,
     // so whether a request pays for a fresh one depends on what else lives in the heap: the
     // baseline can't cancel it, and the figure is exact to within one arena on top of 10%
-    const arena = server.version.runtime === 'quickjs' ? 4096 : 0;
+    const arena = server.version.engine === 'quickjs' ? 4096 : 0;
     assert.ok(Math.abs(alloc - 32768) <= 3277 + arena, `alloc ${alloc} bytes (raw ${s.alloc}, baseline ${base.alloc})`);
     // freed again: JerryScript keeps the small ArrayBuffer object itself until its next GC
     assert.ok(Math.abs(s.net - base.net) <= 32768 / 8, `net ${s.net - base.net} bytes`);

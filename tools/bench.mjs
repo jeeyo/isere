@@ -39,7 +39,7 @@ const opts = { builds: [], url: null, duration: 50, conns: [1, 2, 4], scenarios:
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   const v = () => process.argv[++i];
-  if (a === '--build') { const [runtime, dir] = v().split('='); opts.builds.push({ runtime, dir: path.resolve(dir) }); }
+  if (a === '--build') { const [engine, dir] = v().split('='); opts.builds.push({ engine, dir: path.resolve(dir) }); }
   else if (a === '--url') opts.url = v().replace(/\/$/, '');
   else if (a === '--duration') opts.duration = Number(v());
   else if (a === '--conns') opts.conns = v().split(/[ ,]+/).map(Number);
@@ -52,7 +52,7 @@ for (let i = 2; i < process.argv.length; i++) {
   else { console.error(`unknown option ${a}`); process.exit(2); }
 }
 if (!opts.url && opts.builds.length === 0) {
-  console.error('give --build runtime=dir (Linux) or --url (a running server)');
+  console.error('give --build engine=dir (Linux) or --url (a running server)');
   process.exit(2);
 }
 
@@ -303,12 +303,12 @@ let failed = false;
 
 for (const target of targets) {
   const version = target.url ? await getJson(target.url, '/__version') : null;
-  const runtime = target.runtime || version.runtime;
-  const engine = { runtime, cells: [] };
+  const engineName = target.engine || version.engine;
+  const engine = { engine: engineName, cells: [] };
   results.engines.push(engine);
   for (const name of scenarioNames) {
     for (const conns of opts.conns) {
-      process.stderr.write(`[bench] ${runtime} ${name} c=${conns} ... `);
+      process.stderr.write(`[bench] ${engineName} ${name} c=${conns} ... `);
       const r = await cell(target, name, conns);
       engine.cells.push({ scenario: name, conns, ...r });
       if (r.skipped) { process.stderr.write(`skipped (${r.skipped})\n`); continue; }
@@ -318,7 +318,7 @@ for (const target of targets) {
     }
   }
   if (!target.url && opts.overhead > 0) {
-    process.stderr.write(`[bench] ${runtime} metrics overhead ... `);
+    process.stderr.write(`[bench] ${engineName} metrics overhead ... `);
     engine.overhead = await overhead(target);
     process.stderr.write(`${engine.overhead.cost_percent.toFixed(1)}%\n`);
   }
@@ -328,7 +328,7 @@ function markdown() {
   const lines = [];
   lines.push(`Commit \`${results.commit}\`, ${results.date}, ${results.duration_s} s per cell, ${results.host}.`, '');
   for (const e of results.engines) {
-    lines.push(`### ${e.runtime}`, '');
+    lines.push(`### ${e.engine}`, '');
     lines.push('| scenario | conns | req/s | p50 | p99 | CPU/req | alloc/req | peak heap | net/req (Server-Timing) | heap Δ/req after GC | min free heap | errors |');
     lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
     for (const c of e.cells) {
@@ -351,7 +351,7 @@ if (opts.md) writeFileSync(opts.md, markdown() + '\n');
 if (!opts.json && !opts.md) console.log(markdown());
 for (const e of results.engines) {
   if (e.overhead && e.overhead.cost_percent >= 5) {
-    console.error(`[bench] ${e.runtime}: metrics cost ${e.overhead.cost_percent.toFixed(1)}% of throughput (limit 5%)`);
+    console.error(`[bench] ${e.engine}: metrics cost ${e.overhead.cost_percent.toFixed(1)}% of throughput (limit 5%)`);
     failed = true;
   }
 }

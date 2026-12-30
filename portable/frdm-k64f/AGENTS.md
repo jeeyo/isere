@@ -26,13 +26,13 @@ LAN ──Ethernet── the RJ45 (DHCP, and a route to an NTP server)
 ## Build
 
 ```sh
-cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript
+cmake -B build-k64f -DISERE_BOARD=frdm-k64f
 cmake --build build-k64f -j
 ```
 
 - isère's own firmware is `build-k64f/isere.elf`; an app's is `build-k64f/<target>.elf` (the first argument of `isere_add_app`). Each build also writes `<target>.bin` (raw image) and `<target>.map`.
 - The link prints memory use per region (`--print-memory-usage`): `m_text` is flash (1 MB), `m_data_2` is SRAM_U. Flash is the limit to watch as an app grows: isère with JerryScript takes about 600 KB.
-- The board is fixed per build directory (the toolchain is cached); use a new directory for another board or to switch engines cleanly.
+- The board is fixed per build directory (the toolchain is cached); use a new directory for another board.
 - `-DISERE_BOARD_ENV="NAME=value;..."` compiles settings in, applied with `setenv()` at boot: a board has no environment variables (`tools/hil.sh` sets the 1 s test deadline this way).
 
 ## Flash and run
@@ -119,5 +119,5 @@ ISERE_URL=http://<ip>:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mj
 
 - **OpenSDA firmware.** A board still running the 2014 mbed interface firmware can drop off USB after a failed transfer; replug it. DAPLink `k20dx_frdmk64f_0x5000` builds don't start under that firmware's 2014 bootloader (v0201): keep the mbed interface firmware on such a board.
 - **The CPU never sleeps.** There is no idle hook or tickless idle, so FreeRTOS's idle task spins and the board draws about the same power idle as under load.
-- **HTTPS `fetch` fails:** there is no CA bundle on the board yet; plain HTTP works.
+- **HTTPS `fetch` fails unless the app embeds a CA:** the board has no file system to read one from. Give `isere_add_app` a `CA_FILE` ([CA certificates](../../AGENTS.md#ca-certificates)); plain HTTP always works.
 - **Only 4 connections:** more are queued or answered 503, and a slow client holds one.

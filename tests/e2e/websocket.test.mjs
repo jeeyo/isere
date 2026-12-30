@@ -172,7 +172,7 @@ describe('websockets', () => {
   });
 
   it('closes every socket with 1011 when JerryScript runs out of heap, then carries on', async (t) => {
-    if (server.version.runtime !== 'jerryscript') {
+    if (server.version.engine !== 'jerryscript') {
       t.skip('only JerryScript loses its instance when out of memory');
       return;
     }

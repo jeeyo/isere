@@ -14,12 +14,12 @@ jobs:
   linux:
     # tools/linux.sh: build, fuzz the parsers under ASan, the node:test suite
     # (with valgrind), and wrk. The same loop runs locally.
-    name: Linux loop (${{ matrix.runtime }})
+    name: Linux loop (${{ matrix.engine }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        runtime: [quickjs, jerryscript]
+        engine: [quickjs, jerryscript]
     steps:
       - uses: actions/checkout@v4
 
@@ -37,13 +37,13 @@ jobs:
           node-version: 22
 
       - name: tools/linux.sh
-        run: tools/linux.sh --runtime ${{ matrix.runtime }} --fuzz 60 --bench-duration 5
+        run: tools/linux.sh --engine ${{ matrix.engine }} --fuzz 60 --bench-duration 5
 
       - name: Upload results
         if: success() || failure()
         uses: actions/upload-artifact@v4
         with:
-          name: linux-${{ matrix.runtime }}
+          name: linux-${{ matrix.engine }}
           path: hil-results/
 
       - name: Publish test report
@@ -51,7 +51,7 @@ jobs:
         if: success() || failure()
         with:
           report_paths: 'hil-results/*/tests.xml'
-          check_name: Tests (${{ matrix.runtime }})
+          check_name: Tests (${{ matrix.engine }})
 
   types:
     # types/: its tests, and the example apps checked with it
@@ -91,16 +91,16 @@ jobs:
 
   package-app:
     # an app that has only the package: hello-world, with the checkout of isère deleted
-    name: App from the package (${{ matrix.board }}, ${{ matrix.runtime }})
+    name: App from the package (${{ matrix.board }}, ${{ matrix.engine }})
     needs: package
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { board: linux, runtime: quickjs }
-          - { board: linux, runtime: jerryscript }
-          - { board: frdm-k64f, runtime: jerryscript }
+          - { board: linux, engine: quickjs }
+          - { board: linux, engine: jerryscript }
+          - { board: frdm-k64f, engine: jerryscript }
     steps:
       - uses: actions/checkout@v4
 
@@ -124,7 +124,7 @@ jobs:
       - uses: ./app/node_modules/@jeeyo/isere/.github/actions/build-app
         with:
           board: ${{ matrix.board }}
-          runtime: ${{ matrix.runtime }}
+          engine: ${{ matrix.engine }}
           source: app
 
       - name: Run it and ask
@@ -140,19 +140,19 @@ jobs:
   examples:
     # the example apps (examples/hello-world, the source of jeeyo/isere-hello-world, and
     # examples/jwks) built as an app builds itself, with build-app, then run and asked
-    name: Example ${{ matrix.example }} (${{ matrix.runtime }})
+    name: Example ${{ matrix.example }} (${{ matrix.engine }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         example: [hello-world, jwks]
-        runtime: [quickjs, jerryscript]
+        engine: [quickjs, jerryscript]
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/build-app
         with:
-          runtime: ${{ matrix.runtime }}
+          engine: ${{ matrix.engine }}
           source: examples/${{ matrix.example }}
 
       - name: Run it and ask

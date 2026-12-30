@@ -91,7 +91,7 @@ describe('risky handlers', () => {
     // a few MB: fine for QuickJS on the Linux heap, more than JerryScript's 512 KB arena
     for (let i = 0; i < 3; i++) {
       const res = await request(server.url, '/__test/alloc-heavy', { timeoutMs: 10000 });
-      if (server.version.runtime === 'jerryscript') assert.ok([200, 500].includes(res.status), `status ${res.status}`);
+      if (server.version.engine === 'jerryscript') assert.ok([200, 500].includes(res.status), `status ${res.status}`);
       else assert.equal(res.status, 200);
     }
     await stillServing();
