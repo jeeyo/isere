@@ -60,8 +60,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check out dqlite
-        run: git submodule update --init 3rdparty/dqlite
+      - name: Check out dqlite and littlefs
+        run: git submodule update --init 3rdparty/dqlite 3rdparty/littlefs
 
       - name: tools/raft.sh
         run: tools/raft.sh

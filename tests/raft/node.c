@@ -7,6 +7,7 @@
 
 #include "loop.h"
 #include "mem.h"
+#include "storage.h"
 #include "../../src/raft/io.h"
 
 #define TAG "raft-test"
@@ -178,13 +179,11 @@ int raft_test_node_start(isere_logger_t *logger)
     goto done;
   }
 
-  isere_raft_fs_t fs;
-  const char *dir = __env("ISERE_RAFT_DIR", "raft");
-  if ((rv = isere_raft_fs_posix(&fs, dir)) != 0) {
-    logger->error(TAG, "can't use %s: %s", dir, raft_strerror(rv));
+  if ((rv = isere_storage_open()) != 0) {
+    logger->error(TAG, "can't use the storage: %s", isere_storage_strerror(rv));
     goto done;
   }
-  if ((rv = isere_raft_store_open(&__n.store, &fs, config.id)) != 0) {
+  if ((rv = isere_raft_store_open(&__n.store, config.id)) != 0) {
     logger->error(TAG, "can't open the storage: %s", isere_raft_store_error(__n.store));
     goto done;
   }
@@ -245,6 +244,7 @@ void raft_test_node_stop(void)
   }
   isere_raft_store_close(__n.store);
   __n.store = NULL;
+  isere_storage_close();
   free(__n.log);
   __n.log = NULL;
 }

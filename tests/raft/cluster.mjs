@@ -129,7 +129,7 @@ export class Cluster {
         ISERE_RAFT_PORT: String(n.raftPort),
         ISERE_RAFT_PEERS: this.links.filter((l) => l.from === id).map((l) => `${l.to}=127.0.0.1:${l.port}`).join(','),
         ISERE_RAFT_KEY: KEY,
-        ISERE_RAFT_DIR: n.dir,
+        ISERE_STORAGE_DIR: n.dir,
         ISERE_RAFT_ELECTION_MS: '500',
         ...this.env,
         ...env,

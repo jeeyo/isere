@@ -11,39 +11,29 @@
 // one failure all later ones fail, because what is on the disk is then unknown (a second
 // fsync() can succeed without having saved what the first one couldn't).
 //
-// Files, each a header with a checksum and then the content:
-//   meta               node id, term, vote
-//   snapshot           the latest snapshot
-//   log-<first index>  the entries of one append, in hex so that names sort by index
-
-// The few file operations it needs, so that the same code runs on a file system, on a
-// simulated disk (tests/raft/test_store.c) and, later, on littlefs. They return Raft codes.
-typedef struct isere_raft_fs {
-  void *ctx;
-  // replaces a file as a whole: after losing power it has its old content or the new one
-  int (*write)(void *ctx, const char *name, const struct raft_buffer *parts, unsigned n);
-  // the content in *data (raft_malloc), or RAFT_NOTFOUND
-  int (*read)(void *ctx, const char *name, void **data, size_t *len);
-  int (*remove)(void *ctx, const char *name);
-  int (*list)(void *ctx, void (*cb)(void *arg, const char *name), void *arg);
-  // every write and remove before it survives losing power; without it, any of them may not
-  int (*sync)(void *ctx);
-  void (*close)(void *ctx);
-} isere_raft_fs_t;
-
-#define ISERE_RAFT_FILE_NAME_MAX 32
-
-// the directory `dir`, created if needed and locked against a second process
-int isere_raft_fs_posix(isere_raft_fs_t *fs, const char *dir);
+// It keeps them in isère's persistent storage (include/storage.h), as files that are each a header
+// with a checksum and then the content:
+//   raft-meta               node id, term, vote
+//   raft-snapshot           the latest snapshot
+//   raft-log-<first index>  the entries of one append, in hex so that names sort by index
+//
+// Appends are cheap in littlefs's directory while they are small. One over about 160 bytes takes a
+// sector of its own there, of which a board has few (ISERE_STORAGE_KB): a snapshot must come
+// before they run out, as a store that found no room stays failed.
+//
+// A storage device that was swapped for another node's, or whose files were changed, isn't used:
+// opening fails. A blank one can't be told from a new node's, see isere_raft_store_is_empty().
 
 typedef struct isere_raft_store isere_raft_store_t;
 
-// takes over fs, which closes with the store (also if this fails)
-int isere_raft_store_open(isere_raft_store_t **store, isere_raft_fs_t *fs, raft_id id);
+// The storage must be open (isere_storage_open()) and stay so until the store is closed. Close
+// the store also if this fails.
+int isere_raft_store_open(isere_raft_store_t **store, raft_id id);
 void isere_raft_store_close(isere_raft_store_t *store);
 // describes the latest failure
 const char *isere_raft_store_error(const isere_raft_store_t *store);
-// whether it holds no log and no snapshot: a new node, or one that lost its storage
+// Whether it holds no log and no snapshot: a new node, or one that lost its storage. One that did
+// may have voted, so it must not start as a new one unless someone says that it is.
 int isere_raft_store_is_empty(const isere_raft_store_t *store);
 
 int isere_raft_store_load(isere_raft_store_t *store, raft_term *term, raft_id *voted_for,

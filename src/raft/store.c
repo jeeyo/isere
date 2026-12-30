@@ -6,9 +6,14 @@
 
 #include "src/raft/byte.h"
 #include "src/raft/configuration.h"
+#include "storage.h"
 
 #define STORE_MAGIC 0x54524153u   // "SART" on disk
 #define STORE_VERSION 1
+
+#define NAME_SIZE (ISERE_STORAGE_NAME_MAX + 1)
+#define META_NAME "raft-meta"
+#define SNAPSHOT_NAME "raft-snapshot"
 
 enum { FILE_META = 1, FILE_SNAPSHOT, FILE_LOG };
 
@@ -58,7 +63,6 @@ typedef struct {
 } segment_t;
 
 struct isere_raft_store {
-  isere_raft_fs_t fs;
   raft_id id;
   raft_term term;
   raft_id voted_for;
@@ -85,15 +89,27 @@ static int __fail(isere_raft_store_t *s, int rv, const char *fmt, ...)
 // ---------------------------------------------------------------------------
 // files
 
-static void __log_name(char name[ISERE_RAFT_FILE_NAME_MAX], raft_index first)
+static int __raft_code(int rv)
+{
+  switch (rv) {
+    case ISERE_STORAGE_OK: return 0;
+    case ISERE_STORAGE_NOT_FOUND: return RAFT_NOTFOUND;
+    case ISERE_STORAGE_NO_SPACE: return RAFT_NOSPACE;
+    case ISERE_STORAGE_NO_MEMORY: return RAFT_NOMEM;
+    case ISERE_STORAGE_DAMAGED: return RAFT_CORRUPT;
+    default: return RAFT_IOERR;
+  }
+}
+
+static void __log_name(char name[NAME_SIZE], raft_index first)
 {
   // in halves: the C library of a board has no 64-bit formats
-  snprintf(name, ISERE_RAFT_FILE_NAME_MAX, "log-%08lx%08lx", (unsigned long)(first >> 32),
+  snprintf(name, NAME_SIZE, "raft-log-%08lx%08lx", (unsigned long)(first >> 32),
     (unsigned long)(first & 0xffffffffu));
 }
 
 // parts[0] is left for the header
-static int __write(isere_raft_store_t *s, const char *name, int kind, struct raft_buffer *parts, unsigned n)
+static int __write(isere_raft_store_t *s, const char *name, int kind, isere_storage_part_t *parts, unsigned n)
 {
   file_head_t head;
   memset(&head, 0, sizeof(head));
@@ -108,30 +124,30 @@ static int __write(isere_raft_store_t *s, const char *name, int kind, struct raf
   parts[0].base = &head;
   parts[0].len = sizeof(head);
 
-  int rv = s->fs.write(s->fs.ctx, name, parts, n);
+  int rv = isere_storage_write(name, parts, n);
   if (rv != 0) {
     s->broken = 1;
-    return __fail(s, rv, "can't write %s: %s", name, raft_strerror(rv));
+    return __fail(s, __raft_code(rv), "can't write %s: %s", name, isere_storage_strerror(rv));
   }
   return 0;
 }
 
 static int __sync(isere_raft_store_t *s)
 {
-  int rv = s->fs.sync(s->fs.ctx);
+  int rv = isere_storage_sync();
   if (rv != 0) {
     s->broken = 1;
-    return __fail(s, rv, "can't sync the storage: %s", raft_strerror(rv));
+    return __fail(s, __raft_code(rv), "can't sync the storage: %s", isere_storage_strerror(rv));
   }
   return 0;
 }
 
 static int __remove(isere_raft_store_t *s, const char *name)
 {
-  int rv = s->fs.remove(s->fs.ctx, name);
+  int rv = isere_storage_remove(name);
   if (rv != 0) {
     s->broken = 1;
-    return __fail(s, rv, "can't remove %s: %s", name, raft_strerror(rv));
+    return __fail(s, __raft_code(rv), "can't remove %s: %s", name, isere_storage_strerror(rv));
   }
   return 0;
 }
@@ -140,12 +156,19 @@ static int __remove(isere_raft_store_t *s, const char *name)
 static int __read(isere_raft_store_t *s, const char *name, int kind, void **file, uint8_t **content, size_t *len)
 {
   size_t size;
-  int rv = s->fs.read(s->fs.ctx, name, file, &size);
-  if (rv == RAFT_NOTFOUND) {
-    return rv;
+  *file = NULL;
+  int rv = isere_storage_size(name, &size);
+  if (rv == ISERE_STORAGE_NOT_FOUND) {
+    return RAFT_NOTFOUND;
+  }
+  if (rv == 0) {
+    *file = raft_malloc(size > 0 ? size : 1);
+    rv = *file == NULL ? ISERE_STORAGE_NO_MEMORY : isere_storage_read(name, 0, *file, size);
   }
   if (rv != 0) {
-    return __fail(s, rv, "can't read %s: %s", name, raft_strerror(rv));
+    raft_free(*file);
+    *file = NULL;
+    return __fail(s, __raft_code(rv), "can't read %s: %s", name, isere_storage_strerror(rv));
   }
 
   file_head_t head;
@@ -187,7 +210,7 @@ static int __segment_reserve(isere_raft_store_t *s)
 static int __read_segment(isere_raft_store_t *s, raft_index first, file_log_t *log, size_t *data_len,
   struct raft_entry *entries, uint8_t **data)
 {
-  char name[ISERE_RAFT_FILE_NAME_MAX];
+  char name[NAME_SIZE];
   __log_name(name, first);
 
   void *file;
@@ -243,7 +266,7 @@ static int __write_segment(isere_raft_store_t *s, raft_index first, const struct
 {
   file_log_t log = { .first = first, .epoch = s->epoch, .n = n };
   file_entry_t *heads = raft_calloc(n, sizeof(*heads));
-  struct raft_buffer *parts = raft_calloc((size_t)n + 3, sizeof(*parts));
+  isere_storage_part_t *parts = raft_calloc((size_t)n + 3, sizeof(*parts));
   int rv = RAFT_NOMEM;
   if (heads == NULL || parts == NULL) {
     __fail(s, rv, "out of memory");
@@ -251,18 +274,18 @@ static int __write_segment(isere_raft_store_t *s, raft_index first, const struct
   }
 
   unsigned n_parts = 1;
-  parts[n_parts++] = (struct raft_buffer){ .base = &log, .len = sizeof(log) };
-  parts[n_parts++] = (struct raft_buffer){ .base = heads, .len = n * sizeof(*heads) };
+  parts[n_parts++] = (isere_storage_part_t){ .base = &log, .len = sizeof(log) };
+  parts[n_parts++] = (isere_storage_part_t){ .base = heads, .len = n * sizeof(*heads) };
   for (unsigned i = 0; i < n; i++) {
     heads[i].term = entries[i].term;
     heads[i].type = entries[i].type;
     heads[i].len = (uint32_t)entries[i].buf.len;
     if (entries[i].buf.len > 0) {
-      parts[n_parts++] = entries[i].buf;
+      parts[n_parts++] = (isere_storage_part_t){ .base = entries[i].buf.base, .len = entries[i].buf.len };
     }
   }
 
-  char name[ISERE_RAFT_FILE_NAME_MAX];
+  char name[NAME_SIZE];
   __log_name(name, first);
   rv = __write(s, name, FILE_LOG, parts, n_parts);
 
@@ -281,8 +304,8 @@ static int __write_meta(isere_raft_store_t *s, raft_term term, raft_id voted_for
     return RAFT_IOERR;
   }
   file_meta_t meta = { .id = s->id, .term = term, .voted_for = voted_for };
-  struct raft_buffer parts[2] = { { 0 }, { .base = &meta, .len = sizeof(meta) } };
-  int rv = __write(s, "meta", FILE_META, parts, 2);
+  isere_storage_part_t parts[2] = { { 0 }, { .base = &meta, .len = sizeof(meta) } };
+  int rv = __write(s, META_NAME, FILE_META, parts, 2);
   if (rv == 0) {
     rv = __sync(s);
   }
@@ -298,7 +321,7 @@ static int __read_meta(isere_raft_store_t *s)
   void *file;
   uint8_t *content;
   size_t len;
-  int rv = __read(s, "meta", FILE_META, &file, &content, &len);
+  int rv = __read(s, META_NAME, FILE_META, &file, &content, &len);
   if (rv == RAFT_NOTFOUND) {
     return 0;
   }
@@ -312,7 +335,7 @@ static int __read_meta(isere_raft_store_t *s)
   }
   raft_free(file);
   if (!ok) {
-    return __fail(s, RAFT_CORRUPT, "meta is damaged");
+    return __fail(s, RAFT_CORRUPT, META_NAME " is damaged");
   }
   if (meta.id != s->id) {
     return __fail(s, RAFT_INVALID, "the storage belongs to node %lu, not %lu", (unsigned long)meta.id, (unsigned long)s->id);
@@ -328,7 +351,7 @@ static int __read_snapshot(isere_raft_store_t *s, file_snapshot_t *head, struct 
   void *file;
   uint8_t *content;
   size_t len;
-  int rv = __read(s, "snapshot", FILE_SNAPSHOT, &file, &content, &len);
+  int rv = __read(s, SNAPSHOT_NAME, FILE_SNAPSHOT, &file, &content, &len);
   if (rv != 0) {
     return rv;
   }
@@ -386,7 +409,7 @@ fail:
     raft_free(snap);
   }
   raft_free(file);
-  return __fail(s, rv, rv == RAFT_NOMEM ? "out of memory" : "snapshot is damaged");
+  return __fail(s, rv, rv == RAFT_NOMEM ? "out of memory" : SNAPSHOT_NAME " is damaged");
 }
 
 // ---------------------------------------------------------------------------
@@ -403,7 +426,7 @@ static void __on_file(void *arg, const char *name)
   isere_raft_store_t *s = scan->store;
   unsigned long high, low;
   char extra;
-  if (scan->rv != 0 || sscanf(name, "log-%8lx%8lx%c", &high, &low, &extra) != 2) {
+  if (scan->rv != 0 || sscanf(name, "raft-log-%8lx%8lx%c", &high, &low, &extra) != 2) {
     return;
   }
   raft_index first = ((raft_index)high << 32) | low;
@@ -417,15 +440,13 @@ static void __on_file(void *arg, const char *name)
   s->segments[i] = (segment_t){ .first = first };
 }
 
-int isere_raft_store_open(isere_raft_store_t **store, isere_raft_fs_t *fs, raft_id id)
+int isere_raft_store_open(isere_raft_store_t **store, raft_id id)
 {
   isere_raft_store_t *s = raft_calloc(1, sizeof(*s));
   if (s == NULL) {
-    fs->close(fs->ctx);
     *store = NULL;
     return RAFT_NOMEM;
   }
-  s->fs = *fs;
   s->id = id;
   *store = s;
 
@@ -444,9 +465,12 @@ int isere_raft_store_open(isere_raft_store_t **store, isere_raft_fs_t *fs, raft_
   }
 
   scan_t scan = { .store = s };
-  rv = s->fs.list(s->fs.ctx, __on_file, &scan);
-  if (rv != 0 || (rv = scan.rv) != 0) {
-    __fail(s, rv, "can't list the storage: %s", raft_strerror(rv));
+  rv = isere_storage_list(__on_file, &scan);
+  if (rv != 0) {
+    rv = __fail(s, __raft_code(rv), "can't list the storage: %s", isere_storage_strerror(rv));
+    goto fail;
+  }
+  if ((rv = scan.rv) != 0) {
     goto fail;
   }
 
@@ -472,7 +496,7 @@ int isere_raft_store_open(isere_raft_store_t **store, isere_raft_fs_t *fs, raft_
       stale = 1;  // before a gap that the snapshot covers
     }
     if (stale) {
-      char name[ISERE_RAFT_FILE_NAME_MAX];
+      char name[NAME_SIZE];
       __log_name(name, seg->first);
       if ((rv = __remove(s, name)) != 0) {
         goto fail;
@@ -509,7 +533,6 @@ void isere_raft_store_close(isere_raft_store_t *s)
   if (s == NULL) {
     return;
   }
-  s->fs.close(s->fs.ctx);
   raft_free(s->segments);
   raft_free(s);
 }
@@ -654,7 +677,7 @@ int isere_raft_store_truncate(isere_raft_store_t *s, raft_index index)
     segment_t *seg = &s->segments[s->n_segments - 1];
     int rv;
     if (seg->first >= index) {
-      char name[ISERE_RAFT_FILE_NAME_MAX];
+      char name[NAME_SIZE];
       __log_name(name, seg->first);
       if ((rv = __remove(s, name)) != 0 || (rv = __sync(s)) != 0) {
         return rv;
@@ -706,21 +729,21 @@ int isere_raft_store_snapshot_put(isere_raft_store_t *s, unsigned trailing, cons
     .epoch = trailing == 0 ? s->epoch + 1 : s->epoch,
     .conf_len = conf.len,
   };
-  struct raft_buffer *parts = raft_calloc((size_t)snapshot->n_bufs + 3, sizeof(*parts));
+  isere_storage_part_t *parts = raft_calloc((size_t)snapshot->n_bufs + 3, sizeof(*parts));
   if (parts == NULL) {
     raft_free(conf.base);
     return __fail(s, RAFT_NOMEM, "out of memory");
   }
   unsigned n = 1;
-  parts[n++] = (struct raft_buffer){ .base = &head, .len = sizeof(head) };
-  parts[n++] = conf;
+  parts[n++] = (isere_storage_part_t){ .base = &head, .len = sizeof(head) };
+  parts[n++] = (isere_storage_part_t){ .base = conf.base, .len = conf.len };
   for (unsigned i = 0; i < snapshot->n_bufs; i++) {
     if (snapshot->bufs[i].len > 0) {
       head.data_len += snapshot->bufs[i].len;
-      parts[n++] = snapshot->bufs[i];
+      parts[n++] = (isere_storage_part_t){ .base = snapshot->bufs[i].base, .len = snapshot->bufs[i].len };
     }
   }
-  rv = __write(s, "snapshot", FILE_SNAPSHOT, parts, n);
+  rv = __write(s, SNAPSHOT_NAME, FILE_SNAPSHOT, parts, n);
   raft_free(parts);
   raft_free(conf.base);
   if (rv != 0 || (rv = __sync(s)) != 0) {
@@ -740,7 +763,7 @@ int isere_raft_store_snapshot_put(isere_raft_store_t *s, unsigned trailing, cons
     }
   }
   for (unsigned i = 0; i < drop; i++) {
-    char name[ISERE_RAFT_FILE_NAME_MAX];
+    char name[NAME_SIZE];
     __log_name(name, s->segments[i].first);
     if ((rv = __remove(s, name)) != 0) {
       return rv;

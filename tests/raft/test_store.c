@@ -1,15 +1,22 @@
-// src/raft/store.c on a simulated disk that loses power at any step: of everything not
-// synced, each write and remove may have reached the disk or not, in any combination. After
-// each cut the store must open again with what it had confirmed, or with the change that was
-// under way, and nothing else.
+// src/raft/store.c on storage that loses power at any step. After each cut the store must open
+// again with what it had confirmed, or with the change that was under way, and nothing else.
+// Built twice:
+//
+//   raft-store         on an include/storage.h that is as bad as it may be: of everything not
+//                      synced, each write and remove may have reached the disk or not, in any
+//                      combination
+//   raft-store-device  (DEVICE_SIM) on src/littlefs.c, on the simulated flash or card of
+//                      tests/storage, as on a board
 //
 // Usage: raft-store [seed] [rounds]
+//        raft-store-device <flash|block> <write size> <sector size> <sectors> [seed] [rounds]
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "src/raft/configuration.h"
+#include "storage.h"
 #include "store.h"
 
 #define CHECK(cond) do { if (!(cond)) { \
@@ -17,7 +24,7 @@
 
 static unsigned seed = 1, round_;
 
-static unsigned rnd(unsigned n)
+unsigned rnd(unsigned n)
 {
   static unsigned long long state;
   if (state == 0) {
@@ -32,8 +39,33 @@ static unsigned rnd(unsigned n)
 // ---------------------------------------------------------------------------
 // the disk
 
+static unsigned cuts, fails;
+
+#ifdef DEVICE_SIM
+
+#define off sim_off
+#define cut_in sim_cut_in
+static int fail_in;   // not simulated
+static int block;
+static uint32_t write_size, sector_size, sectors;
+
+static void power_cut(void)
+{
+  if (off) cuts++;
+  isere_storage_close();
+  sim_power_on();
+}
+
+static void wipe(void)
+{
+  isere_storage_close();
+  sim_new(block, write_size, sector_size, sectors, block ? SIM_ZERO : SIM_GARBAGE);
+}
+
+#else
+
 #define MAX_FILES 512
-typedef struct { char name[ISERE_RAFT_FILE_NAME_MAX]; char *data; size_t len; } file_t;
+typedef struct { char name[ISERE_STORAGE_NAME_MAX + 1]; char *data; size_t len; } file_t;
 typedef struct { file_t files[MAX_FILES]; unsigned n; } files_t;
 typedef struct { int remove; file_t file; } op_t;
 
@@ -43,7 +75,6 @@ static unsigned n_ops;
 static int cut_in;    // steps until the power goes, 0 = it stays
 static int fail_in;   // steps until one fails, 0 = none does
 static int off;
-static unsigned cuts, fails;
 
 static file_t *find(files_t *f, const char *name)
 {
@@ -100,14 +131,18 @@ static void power_cut(void)
 // what one step does: 0 goes ahead, else the error it returns
 static int step(void)
 {
-  if (off) return RAFT_IOERR;
+  if (off) return ISERE_STORAGE_IO;
   if (cut_in > 0 && --cut_in == 0) { off = 1; cuts++; return 0; }  // may still reach the disk
-  if (fail_in > 0 && --fail_in == 0) { fails++; return RAFT_IOERR; }
+  if (fail_in > 0 && --fail_in == 0) { fails++; return ISERE_STORAGE_IO; }
   return 0;
 }
 
-static int d_write(void *ctx, const char *name, const struct raft_buffer *parts, unsigned n)
+int isere_storage_open(void) { return 0; }
+void isere_storage_close(void) { }
+
+int isere_storage_write(const char *name, const isere_storage_part_t *parts, unsigned n)
 {
+  if (!isere_storage_name_ok(name)) return ISERE_STORAGE_INVALID;
   int rv = step();
   if (rv != 0) return rv;
   op_t op = { 0 };
@@ -122,10 +157,10 @@ static int d_write(void *ctx, const char *name, const struct raft_buffer *parts,
   if (n_ops == MAX_FILES) abort();
   ops[n_ops++] = op;
   apply(&current, &op);
-  return off ? RAFT_IOERR : 0;
+  return off ? ISERE_STORAGE_IO : 0;
 }
 
-static int d_remove(void *ctx, const char *name)
+int isere_storage_remove(const char *name)
 {
   int rv = step();
   if (rv != 0) return rv;
@@ -134,41 +169,64 @@ static int d_remove(void *ctx, const char *name)
   if (n_ops == MAX_FILES) abort();
   ops[n_ops++] = op;
   apply(&current, &op);
-  return off ? RAFT_IOERR : 0;
+  return off ? ISERE_STORAGE_IO : 0;
 }
 
-static int d_sync(void *ctx)
+int isere_storage_sync(void)
 {
   int rv = step();
-  if (rv != 0 || off) return RAFT_IOERR;  // cut during a sync: anything may have been saved
+  if (rv != 0 || off) return ISERE_STORAGE_IO;  // cut during a sync: anything may have been saved
   for (unsigned i = 0; i < n_ops; i++) apply(&durable, &ops[i]);
   forget_ops();
   return 0;
 }
 
-static int d_read(void *ctx, const char *name, void **data, size_t *len)
+int isere_storage_size(const char *name, size_t *len)
 {
   file_t *f = find(&current, name);
-  if (f == NULL) return RAFT_NOTFOUND;
-  *data = raft_malloc(f->len + 1);
-  memcpy(*data, f->data, f->len);
+  if (f == NULL) return ISERE_STORAGE_NOT_FOUND;
   *len = f->len;
   return 0;
 }
 
-static int d_list(void *ctx, void (*cb)(void *, const char *), void *arg)
+int isere_storage_read(const char *name, size_t offset, void *buf, size_t len)
+{
+  file_t *f = find(&current, name);
+  if (f == NULL) return ISERE_STORAGE_NOT_FOUND;
+  if (offset > f->len || len > f->len - offset) return ISERE_STORAGE_INVALID;
+  memcpy(buf, f->data + offset, len);
+  return 0;
+}
+
+int isere_storage_list(void (*cb)(void *, const char *), void *arg)
 {
   // in no particular order, like a directory
   for (unsigned i = current.n; i-- > 0;) cb(arg, current.files[i].name);
   return 0;
 }
 
-static void d_close(void *ctx) { }
+static void wipe(void)
+{
+  forget_ops();
+  for (unsigned i = 0; i < durable.n; i++) free(durable.files[i].data);
+  for (unsigned i = 0; i < current.n; i++) free(current.files[i].data);
+  durable.n = current.n = 0;
+  off = cut_in = fail_in = 0;
+}
+
+#endif
+
+static int open_store_as(isere_raft_store_t **s, raft_id id)
+{
+  *s = NULL;
+  isere_storage_close();
+  int rv = isere_storage_open();
+  return rv != 0 ? rv : isere_raft_store_open(s, id);
+}
 
 static int open_store(isere_raft_store_t **s)
 {
-  isere_raft_fs_t fs = { NULL, d_write, d_read, d_remove, d_list, d_sync, d_close };
-  return isere_raft_store_open(s, &fs, 7);
+  return open_store_as(s, 7);
 }
 
 // ---------------------------------------------------------------------------
@@ -241,13 +299,38 @@ static void check_loaded(isere_raft_store_t *s, model_t *m, raft_index cut)
   raft_free(entries);
 }
 
-static void wipe(void)
+typedef struct { unsigned at; char name[ISERE_STORAGE_NAME_MAX + 1]; } pick_t;
+
+static void pick(void *arg, const char *name)
 {
-  forget_ops();
-  for (unsigned i = 0; i < durable.n; i++) free(durable.files[i].data);
-  for (unsigned i = 0; i < current.n; i++) free(current.files[i].data);
-  durable.n = current.n = 0;
-  off = cut_in = fail_in = 0;
+  // each with the same chance
+  pick_t *p = arg;
+  if (rnd(++p->at) == 0) strcpy(p->name, name);
+}
+
+// a damaged file must be noticed, not used, and so must storage that is another node's
+static void check_refused(void)
+{
+  isere_raft_store_t *s;
+  CHECK(open_store_as(&s, 8) == RAFT_INVALID);
+  isere_raft_store_close(s);
+
+  pick_t p = { 0 };
+  size_t len;
+  CHECK(isere_storage_list(pick, &p) == 0 && p.at > 0);
+  CHECK(isere_storage_size(p.name, &len) == 0);
+  char *data = malloc(len);
+  isere_storage_part_t part = { data, len };
+  CHECK(isere_storage_read(p.name, 0, data, len) == 0);
+  size_t at = rnd((unsigned)len);
+  char bit = (char)(1 << rnd(8));
+  data[at] ^= bit;
+  CHECK(isere_storage_write(p.name, &part, 1) == 0);
+  CHECK(open_store(&s) == RAFT_CORRUPT);
+  isere_raft_store_close(s);
+  data[at] ^= bit;
+  CHECK(isere_storage_write(p.name, &part, 1) == 0 && isere_storage_sync() == 0);
+  free(data);
 }
 
 static isere_raft_store_t *fresh(model_t *m)
@@ -334,6 +417,15 @@ static int change(isere_raft_store_t *s, raft_index *cut)
 
 int main(int argc, char **argv)
 {
+#ifdef DEVICE_SIM
+  if (argc < 5) return 2;
+  block = strcmp(argv[1], "block") == 0;
+  write_size = (uint32_t)atoi(argv[2]);
+  sector_size = (uint32_t)atoi(argv[3]);
+  sectors = (uint32_t)atoi(argv[4]);
+  argc -= 4;
+  argv += 4;
+#endif
   if (argc > 1) seed = (unsigned)atoi(argv[1]);
   unsigned rounds = argc > 2 ? (unsigned)atoi(argv[2]) : 60000;
 
@@ -388,17 +480,9 @@ int main(int argc, char **argv)
     CHECK(rv == 0);
     check_loaded(s, &m, cut);
 
-    // a damaged file must be noticed, not used
     if (rnd(10) == 0) {
       isere_raft_store_close(s);
-      file_t *f = &current.files[rnd(current.n)];
-      size_t at = rnd((unsigned)f->len);
-      char bit = (char)(1 << rnd(8));
-      f->data[at] ^= bit;
-      CHECK(open_store(&s) != 0);
-      isere_raft_store_close(s);
-      f = NULL;
-      power_cut();           // back to what was on the disk
+      check_refused();
       CHECK(open_store(&s) == 0);
       damaged++;
     }

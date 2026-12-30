@@ -267,7 +267,7 @@ describe('a node', { concurrency: 3 }, () => {
     assert.match(c.node(lost).output, /storage is empty/);
 
     await c.kill(damaged);
-    const file = path.join(c.node(damaged).dir, readdirSync(c.node(damaged).dir).find((f) => f.startsWith('log-')));
+    const file = path.join(c.node(damaged).dir, readdirSync(c.node(damaged).dir).find((f) => f.startsWith('raft-log-')));
     const bytes = readFileSync(file);
     bytes[bytes.length - 1] ^= 1;
     writeFileSync(file, bytes);

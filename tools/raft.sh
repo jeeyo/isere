@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 #
 # Tests dqlite's Raft core (ISERE_WITH_RAFT, 3rdparty/dqlite) with its own tests, on its
-# simulated cluster. What keeps its state is tested by tools/storage.sh.
-# Runs on Linux and macOS; needs cmake, make and a C compiler.
+# simulated cluster, and isère's store for its state (src/raft/store.c) on storage that loses
+# power: the worst that include/storage.h allows, and littlefs on simulated flash and cards.
+# The storage itself is tested by tools/storage.sh.
+# Runs on Linux and macOS; needs cmake, make, a C compiler and 3rdparty/littlefs.
 #
-# Usage: tools/raft.sh            those, and isère's store for Raft's state (src/raft/store.c) on
-#                                 simulated storage that loses power
+# Usage: tools/raft.sh            those
 #        tools/raft.sh cluster    three isère processes that are killed, paused and cut off from
 #                                 each other (tests/raft/cluster.test.mjs); Linux, with Node.js
 #                                 and the submodules of the Linux build
@@ -61,6 +62,12 @@ for t in unit integration fuzzy; do
   echo "raft-$t $BUILD/raft/raft-$t" >> "$LOGS/plan"
 done
 echo "raft-store $BUILD/raft/raft-store" >> "$LOGS/plan"
+# cache size, kind, write size, sector size, sectors: the FRDM-K64F, serial NOR flash, an SD card
+for device in "256 flash 8 4096 16" "256 flash 256 4096 64" "512 block 512 4096 64"; do
+  for seed in 1 2; do
+    echo "raft-store-${device// /-}-seed$seed $BUILD/raft/raft-store-device-$device $seed 20000" >> "$LOGS/plan"
+  done
+done
 
 # one suite per line of the plan: its name, then its command (no argument has spaces)
 run_suite() {
