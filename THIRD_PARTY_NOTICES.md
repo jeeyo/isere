@@ -14,9 +14,7 @@ Everything here is permissively licensed except dqlite, which is [LGPL-3.0 with 
 | [lwIP](#lwip) | boards | BSD-3-Clause | [lwip-BSD-3-Clause](licenses/lwip-BSD-3-Clause.txt) |
 | [newlib and libgcc](#newlib-and-libgcc) | boards | BSD-style; GPL-3.0 with the GCC Runtime Library Exception | [newlib](licenses/newlib.txt) |
 | [NXP MCUXpresso SDK](#nxp-mcuxpresso-sdk) | FRDM-K64F | BSD-3-Clause | [nxp-BSD-3-Clause](licenses/nxp-BSD-3-Clause.txt) |
-| [Arm CMSIS](#arm-cmsis) | FRDM-K64F, Pico 2 | Apache-2.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
-| [Raspberry Pi Pico SDK](#raspberry-pi-pico-sdk) | Pico 2 | BSD-3-Clause, MIT | [pico-sdk-BSD-3-Clause](licenses/pico-sdk-BSD-3-Clause.txt), [pico-printf-MIT](licenses/pico-printf-MIT.txt) |
-| [TinyUSB](#tinyusb) | Pico 2 | MIT | [tinyusb-MIT](licenses/tinyusb-MIT.txt) |
+| [Arm CMSIS](#arm-cmsis) | FRDM-K64F | Apache-2.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [nanopb](#opentelemetry-export) | `ISERE_WITH_OTEL` | Zlib | [nanopb-Zlib](licenses/nanopb-Zlib.txt) |
 | [opentelemetry-proto](#opentelemetry-export) | `ISERE_WITH_OTEL` | Apache-2.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [librdkafka](#opentelemetry-export) | `ISERE_WITH_OTEL` | BSD-2-Clause | [librdkafka-BSD-2-Clause](licenses/librdkafka-BSD-2-Clause.txt) |
@@ -27,11 +25,11 @@ Versions are those of the submodules in `3rdparty/`. A Linux binary also uses th
 
 ## FreeRTOS
 
-<https://github.com/raspberrypi/FreeRTOS-Kernel>, Raspberry Pi's fork of <https://github.com/FreeRTOS/FreeRTOS-Kernel>.
+<https://github.com/FreeRTOS/FreeRTOS-Kernel>
 
 - Copyright (C) 2021 Amazon.com, Inc. or its affiliates. All Rights Reserved.
 - Linux port: Copyright (C) 2020 Cambridge Consultants Ltd.
-- RP2350 port: Copyright (c) 2021, 2024 Raspberry Pi (Trading) Ltd., partly under BSD-3-Clause ([text](licenses/pico-sdk-BSD-3-Clause.txt))
+- Copyright 2025-2026 Arm Limited and/or its affiliates
 
 ## QuickJS-ng
 
@@ -64,7 +62,7 @@ Versions are those of the submodules in `3rdparty/`. A Linux binary also uses th
 
 ## lwIP
 
-<https://github.com/lwip-tcpip/lwip> (the Pico 2 uses the Pico SDK's copy). All under the same BSD-3-Clause text:
+<https://github.com/lwip-tcpip/lwip>. All under the same BSD-3-Clause text:
 
 - Copyright (c) 2001-2004 Swedish Institute of Computer Science
 - Copyright (c) 2001-2004 Leon Woestenberg and Axon Digital Design B.V., The Netherlands
@@ -87,19 +85,7 @@ libgcc, the compiler's support library, is GPL-3.0 with the GCC Runtime Library 
 
 ## Arm CMSIS
 
-<https://github.com/ARM-software/CMSIS_5>, vendored in `portable/frdm-k64f/sdk/CMSIS/`; the Pico 2 uses the Pico SDK's copy. Copyright (c) 2009-2023 Arm Limited. All rights reserved.
-
-## Raspberry Pi Pico SDK
-
-<https://github.com/raspberrypi/pico-sdk>. Copyright 2020 (c) 2020 Raspberry Pi (Trading) Ltd. Its `printf` is Copyright (c) 2014-2019 Marco Paland, PALANDesign Hannover, Germany, under MIT.
-
-## TinyUSB
-
-<https://github.com/hathach/tinyusb>, through the Pico SDK. isère's USB descriptors and configuration for the Pico 2 come from its examples. All under the same MIT text:
-
-- Copyright (c) 2018-2019 hathach, Ha Thach (tinyusb.org)
-- USB networking (`dhserver.c`, `rndis_reports.c`): Copyright (c) 2015 Sergey Fetisov
-- `portable/pico2/src/tusb_lwip_glue.c`: Copyright (c) 2020 Peter Lawrence, modified for the Pico by Floris Bos
+<https://github.com/ARM-software/CMSIS_5>, vendored in `portable/frdm-k64f/sdk/CMSIS/`. Copyright (c) 2009-2023 Arm Limited. All rights reserved.
 
 ## OpenTelemetry export
 

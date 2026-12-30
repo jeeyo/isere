@@ -74,7 +74,7 @@ You can run the suite directly with Node 22 or newer:
 
 ```sh
 ISERE_BUILD_DIR=build-linux-quickjs node --test --test-concurrency=1 'tests/e2e/*.test.mjs'
-ISERE_URL=http://192.168.7.1:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mjs'   # a running board
+ISERE_URL=http://<board ip>:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mjs'   # a running board
 ```
 
 Against the Linux build, each file starts its own `isere` on port 8080 (override it with `ISERE_PORT`) and stops it with SIGINT; a non-zero exit fails the file. Set `ISERE_VALGRIND=0` to skip valgrind.

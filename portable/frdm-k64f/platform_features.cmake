@@ -49,7 +49,7 @@ set(ISERE_BOARD_ENV "" CACHE STRING "Environment variables set at boot")
 # C stack a JS engine may use on the httpd task (ISERE_HTTPD_TASK_STACK_SIZE: 20 KB)
 set(ISERE_JS_STACK_KB 14)
 
-# quickjs-ng assumes a POSIX host (the same settings as the Pico 2): EMSCRIPTEN turns off
+# quickjs-ng assumes a POSIX host: EMSCRIPTEN turns off
 # its pthread and C11 atomics support, _POSIX_MONOTONIC_CLOCK makes newlib declare
 # CLOCK_MONOTONIC, and int32_t is long on arm-none-eabi, so its int/int32_t pointer mixes
 # are errors in GCC 14

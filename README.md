@@ -65,18 +65,16 @@ A board is listed as supported once it passes the same test suite and benchmark 
 
 Licences and notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); include them with any firmware you distribute.
 
-- [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel) (through [Raspberry Pi's fork](https://github.com/raspberrypi/FreeRTOS-Kernel)), the kernel every port runs on
+- [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel), the kernel every port runs on
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs) and [JerryScript](https://github.com/jerryscript-project/jerryscript), the two JavaScript engines
 - [lwIP](https://github.com/lwip-tcpip/lwip), the TCP/IP stack on the boards
 - [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), for HTTPS `fetch` and `crypto.subtle`
 - [dqlite](https://github.com/canonical/dqlite)'s Raft and [littlefs](https://github.com/littlefs-project/littlefs), behind `ISERE_WITH_RAFT`
 - [nanopb](https://github.com/nanopb/nanopb) and [opentelemetry-proto](https://github.com/open-telemetry/opentelemetry-proto), for OpenTelemetry export
-- [pico-sdk](https://github.com/raspberrypi/pico-sdk) and [TinyUSB](https://github.com/hathach/tinyusb), for the Raspberry Pi Pico 2 port (its USB descriptors and config come from TinyUSB's examples)
 - [NXP's MCUXpresso SDK](https://github.com/nxp-mcuxpresso/mcux-sdk) and [Arm CMSIS](https://github.com/ARM-software/CMSIS_5), whose drivers and device files are vendored for the FRDM-K64F
 
 Special thanks to
 
-- [maxnet](https://github.com/maxnet/pico-webserver/) for the TinyUSB RNDIS to lwIP glue for the Raspberry Pi Pico
 - [libuv](https://github.com/libuv/libuv) for [src/internals/uv_poll.c](src/internals/uv_poll.c)
 - [picohttpparser](https://github.com/h2o/picohttpparser), whose stateless design the HTTP parser follows
 - [librdkafka](https://github.com/confluentinc/librdkafka) for OpenTelemetry nanopb encoding
