@@ -28,7 +28,7 @@ isere_add_app(my_app APP_DIRS app)
 ```
 
 ```sh
-cmake -B build-k64f -DISERE_BOARD=frdm-k64f -DJS_RUNTIME=jerryscript && cmake --build build-k64f
+cmake -B build-k64f -DISERE_BOARD=frdm-k64f && cmake --build build-k64f
 ```
 
 Start with our template [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) or check out [`examples`](examples).

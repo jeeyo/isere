@@ -23,8 +23,8 @@ const BOOTS = 5;
 const REQUESTS = 200;
 for (let i = 2; i < process.argv.length; i++) {
   if (process.argv[i] === '--build') {
-    const [runtime, dir] = process.argv[++i].split('=');
-    builds.push({ runtime, dir: path.resolve(dir) });
+    const [engine, dir] = process.argv[++i].split('=');
+    builds.push({ engine, dir: path.resolve(dir) });
   } else if (process.argv[i] === '--md') {
     md = process.argv[++i];
   }
@@ -90,10 +90,10 @@ const variants = [
 const rows = [];
 for (const build of builds) {
   for (const v of variants) {
-    if (v.only && v.only !== build.runtime) continue;
-    process.stderr.write(`[startup] ${build.runtime} ${v.name} ... `);
+    if (v.only && v.only !== build.engine) continue;
+    process.stderr.write(`[startup] ${build.engine} ${v.name} ... `);
     const r = await measure(build, v.env);
-    rows.push({ runtime: build.runtime, variant: v.name, ...r });
+    rows.push({ engine: build.engine, variant: v.name, ...r });
     process.stderr.write(`boot ${r.boot_inside_ms.toFixed(2)} ms, p50 ${r.p50_us.toFixed(0)} us\n`);
   }
 }
@@ -104,7 +104,7 @@ const lines = [
   '|---|---|---|---|---|---:|',
 ];
 for (const r of rows) {
-  lines.push(`| ${r.runtime} | ${r.variant} | ${r.boot_inside_ms.toFixed(2)} ms / ${r.boot_client_ms.toFixed(1)} ms | ` +
+  lines.push(`| ${r.engine} | ${r.variant} | ${r.boot_inside_ms.toFixed(2)} ms / ${r.boot_client_ms.toFixed(1)} ms | ` +
     `${P.slice(0, 4).map((p) => r.boot_phases_us[p]).join(' / ')} | ${P.map((p) => r.request_phases_us[p]).join(' / ')} | ${r.p50_us.toFixed(0)} µs |`);
 }
 const out = lines.join('\n') + '\n';

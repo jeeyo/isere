@@ -56,7 +56,7 @@ async function measure(name, mode, park) {
 const metrics = async () => (await fetch(BASE + '/__metrics?gc=1')).json();
 
 const version = await (await fetch(BASE + '/__version')).json();
-console.log(`${version.name} ${version.version} (${version.build}, ${version.runtime}) at ${BASE}, TLS ${tls}, median of ${RUNS}\n`);
+console.log(`${version.name} ${version.version} (${version.build}, ${version.engine}) at ${BASE}, TLS ${tls}, median of ${RUNS}\n`);
 
 const plain = await measure('new plain connection', 'disable', false);
 const fresh = await measure(`new TLS connection`, tls, false);

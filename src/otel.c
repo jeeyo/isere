@@ -189,7 +189,7 @@ static bool encode_resource_attributes_kv(pb_ostream_t *stream, const pb_field_t
   struct otel_kv_t otel_resource_attrs[] = {
     {"service.name", ISERE_APP_NAME},
     {"service.version", ISERE_APP_VERSION},
-    {"runtime.name", ISERE_RUNTIME_NAME},
+    {"runtime.name", ISERE_ENGINE_NAME},
   };
 
   opentelemetry_proto_common_v1_KeyValue kv = {};

@@ -2,7 +2,7 @@
 # which CMake fixes at project(). Included by isere_import.cmake; apps don't include it.
 #
 #   ISERE_BOARD (or TARGET_PLATFORM)   linux (default), frdm-k64f
-#   JS_RUNTIME                         quickjs (default) or jerryscript
+#   ISERE_JS_ENGINE                    quickjs or jerryscript (default: the board's first)
 #   ISERE_WITH_OTEL, ISERE_OTEL_HOST, ISERE_OTEL_PORT, DEBUG, ISERE_BUILD_ID, ISERE_BOARD_ENV
 #
 # Afterwards: project(), then isere_init(), then isere_add_app() (cmake/isere.cmake).
@@ -56,11 +56,6 @@ if(DEFINED ISERE_CONFIGURED_BOARD AND NOT ISERE_CONFIGURED_BOARD STREQUAL TARGET
 endif()
 set(ISERE_CONFIGURED_BOARD "${TARGET_PLATFORM}" CACHE INTERNAL "")
 
-set(JS_RUNTIME quickjs CACHE STRING "JavaScript runtime: quickjs or jerryscript")
-if(NOT JS_RUNTIME MATCHES "^(quickjs|jerryscript)$")
-  message(FATAL_ERROR "JS_RUNTIME must be quickjs or jerryscript, not '${JS_RUNTIME}'")
-endif()
-
 option(DEBUG "Debug mode" OFF)
 option(ISERE_WITH_OTEL "OpenTelemetry exporter" OFF)
 set(ISERE_OTEL_HOST "127.0.0.1" CACHE STRING "OpenTelemetry Collector OTLP/HTTP host")
@@ -70,5 +65,27 @@ set(ISERE_BUILD_ID "" CACHE STRING "Build identifier served at /__version")
 
 # the board's toolchain and sizes, before project()
 include("${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_features.cmake")
+
+# the engine: one the board can run (ISERE_JS_ENGINES, set above), by default its first
+if(NOT ISERE_JS_ENGINES)
+  message(FATAL_ERROR "portable/${TARGET_PLATFORM}/platform_features.cmake must set ISERE_JS_ENGINES (PORTING.md)")
+endif()
+# its old name still works. It isn't kept, so if it is there it was just given, and wins.
+if(DEFINED JS_RUNTIME)
+  message(NOTICE "JS_RUNTIME is now ISERE_JS_ENGINE, and will go in a later version; using ${JS_RUNTIME}")
+  set(ISERE_JS_ENGINE "${JS_RUNTIME}" CACHE STRING "JavaScript engine: quickjs or jerryscript" FORCE)
+  unset(JS_RUNTIME CACHE)
+  unset(JS_RUNTIME)
+endif()
+list(GET ISERE_JS_ENGINES 0 _default_engine)
+set(ISERE_JS_ENGINE "${_default_engine}" CACHE STRING "JavaScript engine: quickjs or jerryscript")
+if(NOT ISERE_JS_ENGINE IN_LIST ISERE_JS_ENGINES)
+  string(REPLACE ";" " or " _engines "${ISERE_JS_ENGINES}")
+  message(FATAL_ERROR "ISERE_JS_ENGINE must be ${_engines} on ${TARGET_PLATFORM}, not '${ISERE_JS_ENGINE}'")
+endif()
+
+# what the chosen features need, and what the board can't have
+include("${ISERE_DIR}/cmake/features.cmake")
+isere_resolve_features()
 
 include("${ISERE_DIR}/cmake/isere.cmake")
