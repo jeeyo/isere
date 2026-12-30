@@ -17,7 +17,7 @@ export default {
 
 ## Build your own app
 
-An app is a directory: `index.js` handles every request, other files in it are treated as static files and served as they are, and `isere.json` at the project root names the app and gives the handler its `env`.
+An app is a directory: `index.js` handles every request, other files in it are treated as static files and served as they are, and `isere.json` at the project root names the app, gives the handler its `env` and says when its cron jobs run.
 
 ```cmake
 cmake_minimum_required(VERSION 3.19)
@@ -38,6 +38,7 @@ Start with our template [`jeeyo/isere-hello-world`](https://github.com/jeeyo/ise
 - [x] `crypto`
 - [x] `fetch`: HTTP and HTTPS (requires a CA bundle)
 - [x] `URL`
+- [x] Cron triggers: `scheduled()`, with Cloudflare's syntax
 - [x] Server-side WebSockets, with RFC 6455 framing, keepalive and a fuzzed frame parser
 
 The full list of API is in [`AGENTS.md`](AGENTS.md).

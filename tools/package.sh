@@ -21,7 +21,7 @@ mkdir -p "$STAGE"
 git ls-files -z --error-unmatch -- \
   AGENTS.md README.md PORTING.md LICENSE THIRD_PARTY_NOTICES.md licenses \
   cmake include lib portable src types \
-  tools/README.md tools/bundle_app.cmake tools/linux.Dockerfile \
+  tools/README.md tools/bundle_app.cmake tools/cron.cmake tools/linux.Dockerfile \
   tests/postgres/lib.mjs .github/actions/build-app \
   examples/hello-world examples/jwks examples/postgres \
   | while IFS= read -r -d '' f; do

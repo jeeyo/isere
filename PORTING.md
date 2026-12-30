@@ -129,7 +129,8 @@ Every isère module runs on **one task**, the httpd task, around one event loop.
 | `platform_init()` | Board setup before anything else, such as clocks, UART and LEDs. |
 | `platform_exit(code)` | Ends the program after a clean shutdown (Linux: `exit`). Firmware that never exits returns, and the httpd task deletes itself. |
 | `platform_now_us()`, `platform_now_ns()` | A monotonic clock. Timers, deadlines and latency metrics use it. |
-| `platform_time_ms()` | Wall-clock time since the Unix epoch. JWT expiry checks depend on it. |
+| `platform_time_ms()` | Wall-clock time since the Unix epoch. JWT expiry checks and crons depend on it. |
+| `platform_time_is_set()` | Whether that clock has been set, for a board that starts without the time. No cron starts before it has. |
 | `platform_task_cpu_ns()` | CPU time of the calling task, if the platform has it. By default, per-request CPU time uses `platform_now_ns()`: a stretch of request work never blocks, so the time it holds the task is its CPU time. On Linux, `ISERE_CPU_CLOCK=thread` switches to this function. |
 | `platform_busy_cpu_ns()` | CPU time of everything except idle, for the device CPU-utilisation metric. On FreeRTOS: total time minus the idle tasks' run-time counters. |
 | `platform_malloc()`, `platform_free()` | The heap underneath isère's accounting allocator. Use the C library's `malloc` if it's thread-safe, otherwise `pvPortMalloc`. Avoid heap_3's critical sections where they are expensive: on the POSIX port they cost two syscalls per call, which halved QuickJS's throughput. |

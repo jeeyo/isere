@@ -163,10 +163,39 @@ static int __run_with(js_vm_t *vm, isere_request_t *req, isere_request_metrics_t
   return r;
 }
 
+// ends a request that has no answer yet, for a reason of isère's own
+static void __fail(isere_request_t *req, int status, const char *msg)
+{
+  if (req->ended != NULL) {
+    fprintf(stderr, "[cron] \"%s\": %s", req->cron, msg);
+    req->status = status;
+    req->responded = 1;
+  } else {
+    isere_response_simple(req, status, "text/plain", msg, strlen(msg));
+  }
+}
+
+void isere_js_run_ended(uint32_t id, int ok)
+{
+  isere_request_t *req = isere_js_find_request(id);
+  if (req != NULL && req->ended != NULL && !req->responded) {
+    req->status = ok ? 200 : 500;
+    req->responded = 1;
+  }
+}
+
 static int __run(js_vm_t *vm, isere_request_t *req, __work_fn fn, void *arg)
 {
-  uint64_t deadline = req != NULL ? req->deadline_us : platform_now_us() + __e.timeout_ms * 1000;
-  return __run_with(vm, req, req != NULL ? &req->metrics : NULL, deadline, fn, arg);
+  uint64_t deadline = platform_now_us() + __e.timeout_ms * 1000;
+  if (req != NULL && (req->ended == NULL || req->deadline_us < deadline)) {
+    deadline = req->deadline_us;
+  }
+  int r = __run_with(vm, req, req != NULL ? &req->metrics : NULL, deadline, fn, arg);
+  if (req != NULL && req->ended != NULL && !req->responded && platform_now_us() >= deadline) {
+    // interrupted, so what it was doing never settles
+    __fail(req, 504, "scheduled() kept the engine busy for too long\n");
+  }
+  return r;
 }
 
 static js_request_t *__state(isere_request_t *req)
@@ -289,7 +318,12 @@ static void __finalize(js_request_t *st)
 
   isere_metrics_stretch_end();
   req->metrics.phase_us[ISERE_PHASE_TEARDOWN] += (uint32_t)(platform_now_us() - start);
-  isere_request_complete(req);
+  if (req->ended != NULL) {
+    req->metrics.wall_us = platform_now_us() - req->metrics.start_us;
+    req->ended(req);
+  } else {
+    isere_request_complete(req);
+  }
 }
 
 static void __on_deadline(isere_timer_t *timer)
@@ -300,8 +334,7 @@ static void __on_deadline(isere_timer_t *timer)
     return;
   }
   if (!req->responded) {
-    static const char msg[] = "handler timed out\n";
-    isere_response_simple(req, 504, "text/plain", msg, sizeof(msg) - 1);
+    __fail(req, 504, "handler timed out\n");
   }
   __finalize(st);
 }
@@ -350,8 +383,7 @@ static int __after_run(js_vm_t *vm)
       continue;
     }
     if (!st->req->responded) {
-      static const char msg[] = "the JS engine ran out of memory\n";
-      isere_response_simple(st->req, 500, "text/plain", msg, sizeof(msg) - 1);
+      __fail(st->req, 500, "the JS engine ran out of memory\n");
     }
     // finalizing may complete other requests and change the list, so start over
     __finalize(st);
@@ -367,7 +399,8 @@ static int __after_run(js_vm_t *vm)
 
 static int __dispatch(js_vm_t *vm, void *arg)
 {
-  return js_vm_dispatch(vm, (isere_request_t *)arg);
+  isere_request_t *req = (isere_request_t *)arg;
+  return req->ended != NULL ? js_vm_scheduled(vm, req) : js_vm_dispatch(vm, req);
 }
 
 int isere_engine_dispatch(isere_request_t *req)
@@ -378,7 +411,8 @@ int isere_engine_dispatch(isere_request_t *req)
   }
   st->req = req;
   req->engine = st;
-  req->deadline_us = platform_now_us() + __e.timeout_ms * 1000;
+  uint64_t limit_ms = req->ended != NULL ? req->limit_ms : __e.timeout_ms;
+  req->deadline_us = platform_now_us() + limit_ms * 1000;
 
   if (__e.warm == NULL) {
     __e.warm = __new_warm();
@@ -392,7 +426,7 @@ int isere_engine_dispatch(isere_request_t *req)
 
   uv__queue_insert_tail(&__e.inflight, &st->node);
   isere_timer_init(&req->deadline, __on_deadline, req);
-  isere_timer_start(&req->deadline, __e.timeout_ms);
+  isere_timer_start(&req->deadline, limit_ms);
 
   int r = __run(st->vm, req, __dispatch, req);
   if (__after_run(st->vm)) {
@@ -400,11 +434,9 @@ int isere_engine_dispatch(isere_request_t *req)
   }
   if (!req->responded && platform_now_us() >= req->deadline_us) {
     // the handler ran past its deadline and was interrupted
-    static const char msg[] = "handler timed out\n";
-    isere_response_simple(req, 504, "text/plain", msg, sizeof(msg) - 1);
+    __fail(req, 504, "handler timed out\n");
   } else if (!req->responded && r < 0) {
-    static const char msg[] = "handler failed\n";
-    isere_response_simple(req, 500, "text/plain", msg, sizeof(msg) - 1);
+    __fail(req, 500, "handler failed\n");
   }
 
   if (req->responded) {
@@ -593,8 +625,7 @@ void isere_engine_deinit(void)
   while (!uv__queue_empty(&__e.inflight)) {
     js_request_t *st = uv__queue_data(uv__queue_head(&__e.inflight), js_request_t, node);
     if (!st->req->responded) {
-      static const char msg[] = "shutting down\n";
-      isere_response_simple(st->req, 503, "text/plain", msg, sizeof(msg) - 1);
+      __fail(st->req, 503, "shutting down\n");
     }
     __finalize(st);
   }

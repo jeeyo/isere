@@ -27,6 +27,7 @@ struct js_vm {
   JSContext *ctx;
   JSValue dispatch;
   JSValue ws_dispatch;  // __isere_dispatch.ws: socket events
+  JSValue scheduled;    // __isere_dispatch.scheduled: crons
   size_t *resident;     // per app module, measured while loading it
 };
 
@@ -337,6 +338,14 @@ static JSValue __n_respond(JSContext *ctx, JSValueConst this_val, int argc, JSVa
     isere_response_finish(req, NULL, 0);
   }
   return JS_TRUE;
+}
+
+static JSValue __n_run_ended(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+  uint32_t id = 0;
+  JS_ToUint32(ctx, &id, argv[0]);
+  isere_js_run_ended(id, JS_ToBool(ctx, argv[1]));
+  return JS_UNDEFINED;
 }
 
 // wsSend(id, data, isText): data is a string (text) or a Uint8Array; false if the socket is gone
@@ -1085,6 +1094,7 @@ static const JSCFunctionListEntry __natives[] = {
   JS_CFUNC_DEF("part", 1, __n_part),
   JS_CFUNC_DEF("btoa", 1, __n_btoa),
   JS_CFUNC_DEF("respond", 5, __n_respond),
+  JS_CFUNC_DEF("runEnded", 2, __n_run_ended),
   JS_CFUNC_DEF("wsSend", 3, __n_ws_send),
   JS_CFUNC_DEF("wsClose", 3, __n_ws_close),
   JS_CFUNC_DEF("verify", 6, __n_verify),
@@ -1195,6 +1205,7 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   }
   vm->dispatch = JS_UNDEFINED;
   vm->ws_dispatch = JS_UNDEFINED;
+  vm->scheduled = JS_UNDEFINED;
   vm->resident = isere_calloc(isere_app.num_modules + 1, sizeof(size_t));
 
   vm->rt = JS_NewRuntime2(&__mf, NULL);
@@ -1243,7 +1254,8 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
     ok = JS_IsFunction(ctx, vm->dispatch);
     if (ok) {
       vm->ws_dispatch = JS_GetPropertyStr(ctx, vm->dispatch, "ws");
-      ok = JS_IsFunction(ctx, vm->ws_dispatch);
+      vm->scheduled = JS_GetPropertyStr(ctx, vm->dispatch, "scheduled");
+      ok = JS_IsFunction(ctx, vm->ws_dispatch) && JS_IsFunction(ctx, vm->scheduled);
     }
   }
   JSAtom atom = JS_NewAtom(ctx, "__isere");
@@ -1290,6 +1302,7 @@ uint32_t js_vm_free(js_vm_t *vm)
   if (vm->ctx != NULL) {
     JS_FreeValue(vm->ctx, vm->dispatch);
     JS_FreeValue(vm->ctx, vm->ws_dispatch);
+    JS_FreeValue(vm->ctx, vm->scheduled);
     JS_FreeContext(vm->ctx);
   }
   if (vm->rt != NULL) {
@@ -1370,6 +1383,27 @@ int js_vm_dispatch(js_vm_t *vm, isere_request_t *req)
   }
   if (JS_IsException(r)) {
     __dump_exception(ctx, "dispatch");
+    return -1;
+  }
+  JS_FreeValue(ctx, r);
+  return 0;
+}
+
+int js_vm_scheduled(js_vm_t *vm, isere_request_t *req)
+{
+  JSContext *ctx = vm->ctx;
+  JSValue args[4] = {
+    JS_NewInt32(ctx, req->route),
+    JS_NewUint32(ctx, req->id),
+    JS_NewString(ctx, req->cron),
+    JS_NewInt64(ctx, (int64_t)req->scheduled_ms),
+  };
+  JSValue r = JS_Call(ctx, vm->scheduled, JS_UNDEFINED, 4, args);
+  for (int i = 0; i < 4; i++) {
+    JS_FreeValue(ctx, args[i]);
+  }
+  if (JS_IsException(r)) {
+    __dump_exception(ctx, "scheduled");
     return -1;
   }
   JS_FreeValue(ctx, r);

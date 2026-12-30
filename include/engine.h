@@ -29,7 +29,8 @@ void isere_engine_gc(void);
 size_t isere_engine_heap_used(void);
 
 // starts handling a request for index.js; the engine queues a response and calls
-// isere_request_complete() later. Returns <0 if it could not start.
+// isere_request_complete() later, or for a cron's run only req->ended(), which can be before
+// this returns. Returns <0 if it could not start.
 int isere_engine_dispatch(isere_request_t *req);
 
 // ---------------------------------------------------------------------------
@@ -56,6 +57,8 @@ void js_vm_leave(js_vm_t *vm);
 
 // builds the request object and calls the module's handler through the prelude
 int js_vm_dispatch(js_vm_t *vm, isere_request_t *req);
+// calls the handler's scheduled() through the prelude, for a cron's run
+int js_vm_scheduled(js_vm_t *vm, isere_request_t *req);
 // runs one pending promise job: 1 if one ran, 0 if none was pending, <0 on a fatal error
 int js_vm_run_job(js_vm_t *vm);
 int js_vm_call(js_vm_t *vm, js_ref_t fn);
@@ -102,6 +105,9 @@ void isere_js_clear_timer(js_vm_t *vm, uint32_t id);
 isere_request_t *isere_js_current_request(void);
 // looks up a request that is still waiting for its response
 isere_request_t *isere_js_find_request(uint32_t id);
+
+// a cron's run is over: scheduled() and what it gave to waitUntil() have settled
+void isere_js_run_ended(uint32_t id, int ok);
 
 // polled by the bindings' interrupt handlers: stop the running script
 int isere_js_should_interrupt(void);

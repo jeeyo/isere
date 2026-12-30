@@ -52,6 +52,10 @@ int isere_metrics_enabled(void);
 void isere_metrics_record(int route, int status, const char *path, size_t path_len,
   const isere_request_metrics_t *m);
 
+// a cron's run that ended, for the NDJSON stream; /__metrics has isere_cron_stats()
+void isere_metrics_cron(const char *expression, uint64_t scheduled_ms, int status,
+  const isere_request_metrics_t *m);
+
 // boot timing
 void isere_metrics_mark_boot(uint64_t boot_us);
 void isere_metrics_mark_phase_boot(isere_phase_t phase, uint32_t us);

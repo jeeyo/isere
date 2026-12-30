@@ -391,6 +391,14 @@
     }, function (err) { sendError(id, err); });
   };
 
+  // a cron's run, from the binding's js_vm_scheduled() (src/prelude/scheduled.js)
+  var scheduled = null;
+  g.__isere_dispatch.scheduled = function (index, id, cron, time) {
+    if (scheduled === null) scheduled = native.part('scheduled')(g, native, shared);
+    var ns = modules[index];
+    scheduled(ns && ns['default'], id, cron, time, env);
+  };
+
   // a socket event, from the binding's js_vm_ws_event()
   g.__isere_dispatch.ws = function (id, type, data, code) {
     var ws = sockets[id];

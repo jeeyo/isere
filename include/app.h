@@ -8,6 +8,8 @@ extern "C" {
 #include <stddef.h>
 #include <stdint.h>
 
+#include "cron_match.h"
+
 // The application served by isère, embedded at build time from one or more app
 // directories (see tools/bundle_app.cmake): index.js handles every request, the
 // other top-level *.js files are modules it imports, and every other file is
@@ -60,6 +62,9 @@ typedef struct {
   // isere_add_app(... CA_FILE <pem>); NULL without one
   const char *ca_pem;
   uint32_t ca_pem_len;
+  // "triggers": { "crons": [...] } in isere.json
+  const isere_cron_t *crons;
+  uint32_t num_crons;
 } isere_app_t;
 
 extern const isere_app_t isere_app;

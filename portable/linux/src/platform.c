@@ -72,6 +72,11 @@ uint64_t platform_time_ms(void)
   return __clock_ns(CLOCK_REALTIME) / 1000000;
 }
 
+int platform_time_is_set(void)
+{
+  return 1;
+}
+
 uint64_t platform_task_cpu_ns(void)
 {
   // every FreeRTOS task is a pthread in the POSIX port

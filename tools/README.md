@@ -67,6 +67,9 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `ISERE_CONFIG` | JSON merged over `env` from `isere.json`, e.g. `{"jwks_url":"https://…"}` |
 | `ISERE_JS_LAZY=0` | load all of the prelude up front |
 | `ISERE_HANDLER_TIMEOUT_MS` | handler deadline (default 5000) |
+| `ISERE_CRON_LIMIT_MS` | how long a cron's run may take (default 60000) |
+| `ISERE_TEST_SCHEDULED=1` | `GET /__scheduled?cron=<expression>&time=<ms>` starts a run, for whoever can reach the server: for development only |
+| `ISERE_CRON_CLOCK=<start>,<speed>` | for tests: the crons' clock counts from `<start>` (Unix time in ms) at `<speed>` times real time; at 0 no minute comes |
 | `ISERE_HEAD_BUDGET`, `ISERE_BODY_BUDGET` | per-connection budgets (default 8 KB and 16 KB) |
 | `ISERE_MAX_CONNECTIONS` | connection pool (default 12; the FRDM-K64F has 4) |
 | `ISERE_HEAP_SIZE` | heap budget (default 16 MB) |
@@ -88,6 +91,8 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `load.test.mjs` | 1, 2 and 4 concurrent clients over a mix of endpoints, keep-alive and not |
 | `endurance.test.mjs` | 45,000 requests, past where JerryScript used to hang, with the heap ending where it started |
 | `leak.test.mjs` | valgrind: memory errors, and lost or retained memory that grows with the request count |
+
+`tests/cron` tests crons with an app of its own (`tests/cron/app`): `run.mjs` compares when expressions are due with a second reading of the syntax, over four years, and `scheduled.test.mjs` covers `scheduled()` and the scheduler. `tools/linux.sh` runs both.
 
 Test-only endpoints live in `tests/e2e/app/`, which both loops build in. Tests that need the Linux build skip themselves on a board: environment variables, valgrind, server output.
 

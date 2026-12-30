@@ -16,6 +16,8 @@ uint64_t platform_now_ns(void);
 
 // wall-clock time, milliseconds since the Unix epoch
 uint64_t platform_time_ms(void);
+// whether that clock has been set, rather than counting from the start; crons wait for it
+int platform_time_is_set(void);
 
 // CPU time consumed by the calling task, nanoseconds.
 // Linux: the thread's CPU clock. FRDM-K64F: elapsed time, since the httpd task

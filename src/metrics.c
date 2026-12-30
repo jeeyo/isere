@@ -10,6 +10,7 @@
 #include "mem.h"
 #include "engine.h"
 #include "app.h"
+#include "cron.h"
 
 const char *isere_phase_names[ISERE_PHASE_COUNT] = {
   "runtime", "context", "polyfills", "module", "call", "teardown",
@@ -245,6 +246,18 @@ void isere_metrics_record(int route, int status, const char *path, size_t path_l
   }
 }
 
+void isere_metrics_cron(const char *expression, uint64_t scheduled_ms, int status,
+  const isere_request_metrics_t *m)
+{
+  if (__m.ndjson) {
+    printf("{\"t\":\"cron\",\"cron\":\"%s\",\"scheduled_ms\":%" PRIu64 ",\"status\":%d,\"wall_us\":%" PRIu64
+      ",\"cpu_us\":%" PRIu64 ",\"alloc\":%" PRIu64 ",\"peak\":%zu,\"net\":%" PRId64 "}\n",
+      expression, scheduled_ms, status, m->wall_us, m->cpu_ns / 1000, m->mem.allocated, m->mem.peak_in_use,
+      m->mem.net);
+    fflush(stdout);
+  }
+}
+
 void isere_metrics_mark_boot(uint64_t boot_us)
 {
   __m.boot_us = boot_us;
@@ -443,6 +456,21 @@ char *isere_metrics_json(size_t *len)
     __m.ws_events[ISERE_WS_MESSAGE_OUT], __m.ws_bytes_in, __m.ws_bytes_out, calls,
     calls ? (double)__m.ws_handler_cpu_ns / (double)calls / 1000.0 : 0.0, __m.ws_handler_max_wall_us,
     __m.ws_handler_timeouts);
+
+  __append(&b, "\"crons\":[");
+  for (uint32_t i = 0; i < isere_app.num_crons; i++) {
+    const isere_cron_stats_t *c = isere_cron_stats(i);
+    if (c == NULL) {
+      break;
+    }
+    __append(&b, "%s{\"cron\":\"%s\",\"runs\":%" PRIu32 ",\"failed\":%" PRIu32 ",\"timed_out\":%" PRIu32
+      ",\"skipped\":%" PRIu32 ",\"running\":%s,\"last_scheduled_ms\":%" PRIu64 ",\"mean_wall_us\":%" PRIu64
+      ",\"max_wall_us\":%" PRIu64 ",\"mean_cpu_us\":%" PRIu64 "}",
+      i ? "," : "", isere_app.crons[i].expression, c->runs, c->failed, c->timed_out, c->skipped,
+      c->running ? "true" : "false", c->last_scheduled_ms, c->runs ? c->sum_wall_us / c->runs : 0,
+      c->max_wall_us, c->runs ? c->sum_cpu_ns / c->runs / 1000 : 0);
+  }
+  __append(&b, "],");
 
   __append(&b, "\"routes\":[");
   for (uint32_t i = 0; i <= __m.num_routes; i++) {

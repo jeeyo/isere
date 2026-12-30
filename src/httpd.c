@@ -8,6 +8,7 @@
 #include "task.h"
 
 #include "app.h"
+#include "cron.h"
 #include "crypto.h"
 #include "engine.h"
 #include "outbound.h"
@@ -111,6 +112,7 @@ static struct {
   size_t body_budget;
   uint32_t next_request_id;
   isere_timer_t tick;
+  int test_scheduled;     // ISERE_TEST_SCHEDULED: /__scheduled starts crons
   const char **route_methods;
   const char **route_paths;
 } __s;
@@ -453,14 +455,19 @@ static void __reset_request(httpd_conn_t *conn)
   conn->sent_continue = 0;
 }
 
+uint32_t isere_request_next_id(void)
+{
+  if (++__s.next_request_id == 0) {
+    __s.next_request_id = 1;
+  }
+  return __s.next_request_id;
+}
+
 static void __begin_request(httpd_conn_t *conn, int route)
 {
   isere_request_t *req = &conn->req;
   memset(req, 0, sizeof(*req));
-  if (++__s.next_request_id == 0) {
-    __s.next_request_id = 1;
-  }
-  req->id = __s.next_request_id;
+  req->id = isere_request_next_id();
   req->route = route;
   req->buf = conn->buf;
   req->head = &conn->head;
@@ -493,6 +500,54 @@ static void __builtin_version(isere_request_t *req)
     n = snprintf(body, sizeof(body), "{\"build\":\"%s\",\"engine\":\"%s\"}\n", isere_build_id, ISERE_ENGINE_NAME);
   }
   isere_response_simple(req, 200, "application/json", body, n > 0 ? (size_t)n : 0);
+}
+
+static int __hex(char c)
+{
+  if (c >= '0' && c <= '9') return c - '0';
+  c |= 0x20;
+  return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+// GET /__scheduled?cron=<expression>&time=<ms>, only with ISERE_TEST_SCHEDULED=1: starts a run
+// now, as `wrangler dev --test-scheduled` does. cron defaults to the app's first, time to now.
+static void __builtin_scheduled(isere_request_t *req)
+{
+  const char *query = req->buf + req->head->query.off;
+  size_t len = req->head->query.len;
+  char cron[128] = "";
+  uint64_t time = platform_time_ms();
+  for (size_t i = 0; i < len; ) {
+    size_t end = i;
+    while (end < len && query[end] != '&') end++;
+    if (end - i > 5 && memcmp(query + i, "time=", 5) == 0) {
+      time = 0;
+      for (size_t k = i + 5; k < end && query[k] >= '0' && query[k] <= '9'; k++) {
+        time = time * 10 + (uint64_t)(query[k] - '0');
+      }
+    } else if (end - i >= 5 && memcmp(query + i, "cron=", 5) == 0) {
+      size_t n = 0;
+      for (size_t k = i + 5; k < end && n + 1 < sizeof(cron); k++) {
+        if (query[k] == '%' && k + 2 < end && __hex(query[k + 1]) >= 0 && __hex(query[k + 2]) >= 0) {
+          cron[n++] = (char)(__hex(query[k + 1]) << 4 | __hex(query[k + 2]));
+          k += 2;
+        } else {
+          cron[n++] = query[k] == '+' ? ' ' : query[k];
+        }
+      }
+      cron[n] = '\0';
+    }
+    i = end + 1;
+  }
+  for (uint32_t i = 0; i < isere_app.num_crons; i++) {
+    if (cron[0] == '\0' || strcmp(cron, isere_app.crons[i].expression) == 0) {
+      isere_cron_run(i, time);
+      isere_response_simple(req, 202, "text/plain", "started\n", 8);
+      return;
+    }
+  }
+  static const char msg[] = "isere.json has no such cron\n";
+  isere_response_simple(req, 404, "text/plain", msg, sizeof(msg) - 1);
 }
 
 static void __builtin_metrics(isere_request_t *req)
@@ -533,6 +588,13 @@ static void __handle(httpd_conn_t *conn)
       }
       __builtin_metrics(&conn->req);
     }
+    isere_request_complete(&conn->req);
+    return;
+  }
+
+  if (__s.test_scheduled && get && http_span_is(buf, path, "/__scheduled")) {
+    __begin_request(conn, ISERE_METRICS_ROUTE_NONE);
+    __builtin_scheduled(&conn->req);
     isere_request_complete(&conn->req);
     return;
   }
@@ -1512,6 +1574,11 @@ static void __httpd_task(void *param)
   httpd->logger->info(ISERE_HTTPD_LOG_TAG, "%s %s listening on port %d (%s)", isere_app.name,
     isere_app.version, port, ISERE_ENGINE_NAME);
 
+  if (isere_cron_start(httpd->logger) < 0) {
+    httpd->logger->error(ISERE_HTTPD_LOG_TAG, "out of memory for the crons");
+    goto exit;
+  }
+
 #ifdef ISERE_RAFT_TEST
   if (raft_test_node_start(httpd->logger) != 0) {
     goto exit;
@@ -1530,7 +1597,9 @@ exit:
 #ifdef ISERE_RAFT_TEST
   raft_test_node_stop();
 #endif
+  isere_cron_stop();
   isere_engine_deinit();
+  isere_cron_deinit();
 
   while (!uv__queue_empty(&__s.conns)) {
     httpd_conn_t *conn = uv__queue_data(uv__queue_head(&__s.conns), httpd_conn_t, node);
@@ -1580,6 +1649,8 @@ int isere_httpd_init(isere_httpd_t *httpd, isere_logger_t *logger)
     __s.route_methods[i] = isere_app.routes[i].method;
     __s.route_paths[i] = isere_app.routes[i].path;
   }
+  const char *scheduled = getenv("ISERE_TEST_SCHEDULED");
+  __s.test_scheduled = scheduled != NULL && scheduled[0] == '1';
   isere_metrics_init(isere_app.num_routes, __s.route_methods, __s.route_paths);
 
   if (xTaskCreate(__httpd_task, "httpd", ISERE_HTTPD_TASK_STACK_SIZE, NULL, tskIDLE_PRIORITY + 2, &httpd->tsk) != pdPASS) {

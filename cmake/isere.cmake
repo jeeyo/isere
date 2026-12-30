@@ -102,6 +102,8 @@ function(_isere_build_core)
 
   set(ISERE_CORE_SOURCES
     ${ISERE_DIR}/src/outbound.c
+    ${ISERE_DIR}/src/cron.c
+    ${ISERE_DIR}/src/cron_match.c
     ${ISERE_DIR}/src/crypto.c
     ${ISERE_DIR}/src/engine.c
     ${ISERE_DIR}/src/fetch.c
@@ -294,7 +296,7 @@ function(isere_add_app tgt)
   endif()
 
   set(app_dirs)
-  set(app_depends ${ISERE_DIR}/src/prelude.js ${ISERE_DIR}/tools/bundle_app.cmake)
+  set(app_depends ${ISERE_DIR}/src/prelude.js ${ISERE_DIR}/tools/bundle_app.cmake ${ISERE_DIR}/tools/cron.cmake)
   file(GLOB prelude_parts CONFIGURE_DEPENDS ${ISERE_DIR}/src/prelude/*.js)
   list(APPEND app_depends ${prelude_parts})
   file(GLOB libs CONFIGURE_DEPENDS ${ISERE_DIR}/lib/*.js)

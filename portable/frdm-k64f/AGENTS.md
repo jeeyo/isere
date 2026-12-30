@@ -61,7 +61,7 @@ isere: FRDM-K64F, 120 MHz, build <build id>, heap <bytes> bytes
 isere: PHY id 0x0022, MAC 02:xx:xx:xx:xx:xx      MAC derived from the chip's unique ID: stable per board
 isere: link up, 100 full duplex                  (or: link down, when the cable or switch port is the problem)
 isere: ip A.B.C.D                                DHCP answered
-isere: clock set by SNTP                         (or: no SNTP answer, the clock is time since boot; after 10 s)
+isere: clock set by SNTP                         (or: no SNTP answer, the clock is time since boot, and crons wait; after 10 s)
 [httpd] <name> <version> listening on port 8080 (jerryscript)
 ```
 

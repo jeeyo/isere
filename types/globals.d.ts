@@ -14,11 +14,29 @@ interface ExportedHandler<Env = any> {
    * Answers a request. A string is a 200 of `text/plain`; a thrown error or a rejection
    * answers 500, and no answer within 5 seconds 504.
    */
-  fetch(request: Request, env: Env, ctx: ExecutionContext): MaybePromise<Response | string>
+  fetch?(request: Request, env: Env, ctx: ExecutionContext): MaybePromise<Response | string>
+  /**
+   * Runs at the times of `triggers.crons` in isere.json. The run is over when what it returns
+   * and everything given to `ctx.waitUntil()` has settled, or after 60 seconds.
+   */
+  scheduled?(controller: ScheduledController, env: Env, ctx: ExecutionContext): MaybePromise<void>
+}
+
+interface ScheduledController {
+  /** The expression that is due, as written in isere.json. */
+  readonly cron: string
+  /** When it was due, in milliseconds since 1970: the start of a minute. */
+  readonly scheduledTime: number
+  readonly type: 'scheduled'
+  /** Does nothing, as isère repeats no run; there for compatibility. */
+  noRetry(): void
 }
 
 interface ExecutionContext {
-  /** Logs the promise's rejection. It does **not** keep the request alive: work ends with the response. */
+  /**
+   * In `scheduled()`, the run waits for the promise. In `fetch()` it only logs a rejection and
+   * does **not** keep the request alive: work ends with the response.
+   */
   waitUntil(promise: unknown): void
   /** Does nothing; there for compatibility. */
   passThroughOnException(): void

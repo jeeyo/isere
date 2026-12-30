@@ -31,7 +31,17 @@ typedef struct isere_request_s {
   isere_request_metrics_t metrics;
   void *engine;                   // the engine's per-request state
   void *conn;                     // the httpd connection
+
+  // A run of a cron (src/cron.c): a request without a connection or a head, for index.js's
+  // scheduled(). It can't be answered; it ends, with status 200, 500 or 504.
+  void (*ended)(struct isere_request_s *req);  // set for a run only
+  const char *cron;               // its expression
+  uint64_t scheduled_ms;
+  uint64_t limit_ms;              // for all of the run; each stretch of JS has the handler's too
 } isere_request_t;
+
+// an ID no other request has
+uint32_t isere_request_next_id(void);
 
 // Building the response. Header values are written exactly as given, so they are
 // checked for CR, LF and NUL; a bad header is dropped. Headers that describe the
