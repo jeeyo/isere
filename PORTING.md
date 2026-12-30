@@ -40,7 +40,7 @@ isère is built through its CMake API (`cmake/isere.cmake`), for its own firmwar
 Rules for board files:
 - Refer to files through `ISERE_DIR` (isère's root) or `CMAKE_CURRENT_LIST_DIR`, never `CMAKE_SOURCE_DIR` or `CMAKE_CURRENT_SOURCE_DIR`: in an app project those are the app's directories. Inside `isere_platform_target()`, use `CMAKE_CURRENT_FUNCTION_LIST_DIR`.
 - isère's core is an **OBJECT** library, so link-time overrides reach the link: a startup file's vector table, strong interrupt handlers over weak defaults, `syscalls.c` over the C library's stubs.
-- isère creates these targets, so a board or app must not reuse the names: `isere_core`, `isere_quickjs`, `isere_jerry_internal`, `isere_mbedtls`, `jerry-core`, `jerry-ext`, `amalgam`, `lwipcore`, `lwipallapps`, `otelproto`.
+- isère creates these targets, so a board or app must not reuse the names: `isere_core`, `isere_quickjs`, `isere_jerry_internal`, `isere_mbedtls`, `jerry-core`, `jerry-ext`, `amalgam`, `otelproto`. A board may add its own: the FRDM-K64F's lwIP is `lwipcore`, `lwipallapps` and `lwipmbedtls`.
 
 ### `platform_features.cmake`
 
@@ -51,7 +51,6 @@ Rules for board files:
 | `ISERE_JS_STACK_KB` | C stack a JS engine may use, counted from where each stretch of JS work starts. It must be well below the httpd task's stack (see [Stacks](#effective-settings-measure-them)). Deep recursion beyond it raises a `RangeError` instead of overflowing. |
 | `JERRY_GLOBAL_HEAP_SIZE` | JerryScript's arena, in KB. isère keeps one engine instance, so this is allocated once. |
 | `ISERE_QUICKJS_DEFINITIONS`, `ISERE_QUICKJS_OPTIONS` | Compile definitions and options for QuickJS's sources and its binding on this board (see [What each engine needs from a port](#what-each-engine-needs-from-a-port)). |
-| `WITH_LWIP` | Builds isère's own lwIP copy (`3rdparty/lwip`, 2.2.1, whose `contrib/ports/freertos` provides `sys_arch`). The FRDM-K64F uses it. |
 
 ### Optional features
 
@@ -138,6 +137,8 @@ Every isère module runs on **one task**, the httpd task, around one event loop.
 ### `tcp.c`: [`include/tcp.h`](include/tcp.h)
 
 Sockets are non-blocking. A call that would block returns `ISERE_TCP_AGAIN`, and the event loop waits for readiness with `isere_tcp_poll()`.
+
+The network stack is the port's own: its `platform_sources.cmake` and `platform_extras.cmake` add it, as the FRDM-K64F's do with lwIP (`3rdparty/lwip`). `tcp.h` includes `<poll.h>` for `poll()`'s types; where the system has none, the port has one in its `include/`.
 
 | Function | Contract |
 |---|---|

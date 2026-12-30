@@ -10,11 +10,8 @@ extern "C" {
 #include <stdlib.h>
 #include <stdint.h>
 
-#if defined(__linux__)
+// poll() and its types: the system's, or one of the port's (portable/<platform>/include)
 #include <poll.h>
-#elif defined(ISERE_WITH_LWIP)
-#include "lwip/sockets.h"
-#endif
 
 #define ISERE_TCP_LOG_TAG "tcp"
 

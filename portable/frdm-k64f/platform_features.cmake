@@ -33,8 +33,6 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT "${K64F_CPU_FLAGS} --specs=nosys.specs -Wl,--gc-
 # QuickJS builds, but runs out of memory parsing the prelude
 set(ISERE_JS_ENGINES jerryscript)
 
-set(WITH_LWIP ON)
-
 set(ISERE_BOARD_LACKS OTEL)
 
 # JerryScript's fixed arena, in KB, out of a ~215 KB heap. 48 KB ran out on many headers

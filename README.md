@@ -65,7 +65,7 @@ A board is listed as supported once it passes the same test suite and benchmark 
 
 - [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel), the kernel every port runs on
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs) and [JerryScript](https://github.com/jerryscript-project/jerryscript), the two JavaScript engines
-- [lwIP](https://github.com/lwip-tcpip/lwip), the TCP/IP stack on the boards
+- [lwIP](https://github.com/lwip-tcpip/lwip), the TCP/IP stack on the FRDM-K64F
 - [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), for HTTPS `fetch` and `crypto.subtle`
 - [nanopb](https://github.com/nanopb/nanopb) and [opentelemetry-proto](https://github.com/open-telemetry/opentelemetry-proto), for OpenTelemetry export
 - [NXP's MCUXpresso SDK](https://github.com/nxp-mcuxpresso/mcux-sdk) and [Arm CMSIS](https://github.com/ARM-software/CMSIS_5), whose drivers and device files are vendored for the FRDM-K64F
