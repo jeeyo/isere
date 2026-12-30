@@ -9,7 +9,7 @@ isère keeps everything platform-specific in one folder: `portable/<platform>/`.
 | [`portable/linux/`](portable/linux/) | A Linux process, using the FreeRTOS POSIX port. Used for development, tests and CI. |
 | [`portable/frdm-k64f/`](portable/frdm-k64f/) | NXP FRDM-K64F (Cortex-M4F, 256 KB SRAM), using FreeRTOS's `ARM_CM4F` port, lwIP 2.2 over the on-board Ethernet, and NXP's SDK drivers vendored in `sdk/`. Validated on hardware with `tools/hil.sh`. |
 
-You build a port with `cmake -DTARGET_PLATFORM=<platform>`. The value is the folder's name.
+You build a port with `cmake -DISERE_BOARD=<platform>`. The value is the folder's name.
 
 ## What a port contains
 
@@ -46,10 +46,16 @@ Rules for board files:
 
 | Variable | Meaning |
 |---|---|
-| `ISERE_JS_STACK_KB` | C stack a JS engine may use, counted from where each stretch of JS work starts. It must be well below the httpd task's stack (see [Stacks](#stacks)). Deep recursion beyond it raises a `RangeError` instead of overflowing. |
+| `ISERE_JS_ENGINES` | The engines the board can run, `quickjs` and `jerryscript`: `ISERE_JS_ENGINE` must be one of them, and is the first unless given. Required. |
+| `ISERE_BOARD_LACKS` | Optional features ([below](#optional-features)) the board can't have, such as `OTEL`. Asking for one stops the build. |
+| `ISERE_JS_STACK_KB` | C stack a JS engine may use, counted from where each stretch of JS work starts. It must be well below the httpd task's stack (see [Stacks](#effective-settings-measure-them)). Deep recursion beyond it raises a `RangeError` instead of overflowing. |
 | `JERRY_GLOBAL_HEAP_SIZE` | JerryScript's arena, in KB. isère keeps one engine instance, so this is allocated once. |
 | `ISERE_QUICKJS_DEFINITIONS`, `ISERE_QUICKJS_OPTIONS` | Compile definitions and options for QuickJS's sources and its binding on this board (see [What each engine needs from a port](#what-each-engine-needs-from-a-port)). |
 | `WITH_LWIP` | Builds isère's own lwIP copy (`3rdparty/lwip`, 2.2.1, whose `contrib/ports/freertos` provides `sys_arch`). The FRDM-K64F uses it. |
+
+### Optional features
+
+[`cmake/features.cmake`](cmake/features.cmake) lists what a build can add to isère, each turned on by `ISERE_WITH_<ID>`: its name, the features it needs (turned on with it), and whose licence notices it adds. Configuring ends with a summary of what the firmware will have and why. Add a new optional part of isère there, so that a user asks for what they want and gets what it needs. `tests/cmake/features.cmake` tests the rules: `cmake -P tests/cmake/features.cmake`.
 
 ### `isere_config.h`
 
@@ -68,11 +74,11 @@ Further sizes have defaults in the headers and can be overridden here:
 isère runs the same app on either of two engines, chosen when the build is configured:
 
 ```sh
-cmake -B build -DTARGET_PLATFORM=<platform> -DJS_RUNTIME=quickjs       # the default; ISERE_BOARD also works
-cmake -B build -DTARGET_PLATFORM=<platform> -DJS_RUNTIME=jerryscript
+cmake -B build -DISERE_BOARD=<platform>                            # with the board's default engine
+cmake -B build -DISERE_BOARD=<platform> -DISERE_JS_ENGINE=jerryscript
 ```
 
-`JS_RUNTIME` is a top-level option (`CMakeLists.txt`), not something a port sets: one port can build either engine, and a build directory holds one. The scripts take it as `--runtime` (`tools/linux.sh`, `tools/hil.sh`). Both engines go through the same binding interface (`src/runtimes/<engine>/vm.c`), run the same prelude and pass the same test suite; CI builds and tests both on every push.
+`ISERE_JS_ENGINE` chooses among the engines the port lists in `ISERE_JS_ENGINES`; a build directory holds one. The scripts take it as `--engine` (`tools/linux.sh`, `tools/hil.sh`). Both engines go through the same binding interface (`src/runtimes/<engine>/vm.c`), run the same prelude and pass the same test suite; CI builds and tests both on Linux, for every pull request.
 
 Whichever engine, isère keeps one instance of it for the whole process: the prelude and the app are compiled once at boot and every request is a call into them, so the memory below is needed once, not per connection.
 
@@ -109,7 +115,7 @@ isère allocates JerryScript's context and arena itself before `jerry_init()` (`
 
 ### Checking the choice on hardware
 
-`/__version` reports the app (`"name"`, `"version"`, from `isere.json`) and the running engine (`"runtime"`), and the boot log prints them: `[httpd] isere-jwks 0.1.0 listening on port 8080 (jerryscript)`. An engine that can't start logs `unable to start the JS engine` and httpd does not listen. Then run the suite and the benchmark through `tools/hil.sh --runtime <engine>` and compare `heap_min_free`, `js.heap_used` and `httpd_stack_used` at `/__metrics` against the sizes above.
+`/__version` reports the app (`"name"`, `"version"`, from `isere.json`) and the running engine (`"engine"`), and the boot log prints them: `[httpd] isere-jwks 0.1.0 listening on port 8080 (jerryscript)`. An engine that can't start logs `unable to start the JS engine` and httpd does not listen. Then run the suite and the benchmark through `tools/hil.sh --engine <engine>` and compare `heap_min_free`, `js.heap_used` and `httpd_stack_used` at `/__metrics` against the sizes above.
 
 ## Modules to implement
 

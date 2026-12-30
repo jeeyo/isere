@@ -4,16 +4,16 @@
 # on the Linux build: each variant is built, then measured for idle CPU (10 s with
 # no traffic), wrk throughput and p99 at 4 connections, and the time a request
 # takes when it has to wait for a 1 ms timer.
-# Usage: tools/freertos_measure.sh [runtime]   (default quickjs; needs wrk)
+# Usage: tools/freertos_measure.sh [engine]   (default quickjs; needs wrk)
 set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-RUNTIME="${1:-quickjs}"
+ENGINE="${1:-quickjs}"
 URL=http://127.0.0.1:8080
 
 measure() {
   local name="$1" flags="$2" dir="$REPO/build-measure-$1"
   mkdir -p "$dir"
-  ( cd "$dir" && cmake "$REPO" -DJS_RUNTIME="$RUNTIME" -DCMAKE_C_FLAGS="$flags" \
+  ( cd "$dir" && cmake "$REPO" -DISERE_JS_ENGINE="$ENGINE" -DCMAKE_C_FLAGS="$flags" \
       -DISERE_APP_DIRS="$REPO/examples/jwks/app;$REPO/tests/e2e/app" > /dev/null && make -j8 > /dev/null 2>&1 )
   ( cd "$dir" && ISERE_NDJSON=0 exec ./isere ) > /dev/null 2>&1 &
   local pid=$!

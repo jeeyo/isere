@@ -408,8 +408,8 @@ char *isere_metrics_json(size_t *len)
   isere_mem_get_stats(&mem);
   uint64_t now = platform_now_us();
 
-  __append(&b, "{\"build\":\"%s\",\"runtime\":\"%s\",\"metrics_enabled\":%s,",
-    isere_build_id, ISERE_RUNTIME_NAME, __m.enabled ? "true" : "false");
+  __append(&b, "{\"build\":\"%s\",\"engine\":\"%s\",\"metrics_enabled\":%s,",
+    isere_build_id, ISERE_ENGINE_NAME, __m.enabled ? "true" : "false");
   __append(&b, "\"device\":{\"uptime_ms\":%" PRIu64 ",\"cpu_utilisation\":%.4f,\"heap_size\":%zu,"
     "\"heap_free\":%zu,\"heap_min_free\":%zu,\"heap_in_use\":%zu,\"heap_peak\":%zu,\"allocations\":%" PRIu64
     ",\"httpd_stack_used\":%zu},",
