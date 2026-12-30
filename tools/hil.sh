@@ -9,25 +9,22 @@
 # Boards:
 #   frdm-k64f (default)  NXP FRDM-K64F through its OpenSDA USB port (SWD and UART in one
 #                        cable), Ethernet to the LAN; the address comes from its UART log
-#   pico2                Raspberry Pi Pico 2 through a Debug Probe, USB networking
 #
 # Usage: tools/hil.sh [options]
-#   --board NAME          frdm-k64f (default) or pico2
+#   --board NAME          frdm-k64f (default)
 #   --runtime NAME        jerryscript (default on frdm-k64f, where QuickJS does not fit)
-#                         or quickjs (default on pico2)
-#   --skip-build          flash the existing build in build-pico2-<runtime>/
+#                         or quickjs
+#   --skip-build          flash the existing build in build-<board>-<runtime>/
 #   --skip-flash          don't build or flash; test whatever is already running
 #   --bench-duration SEC  wrk duration per concurrency level (default 30)
 #   --bench-conns "N..."  concurrency levels (default "1 2 4")
 #   --no-bench            skip the benchmark
 #
 # Environment overrides:
-#   OPENOCD          openocd to use (pico2: a Raspberry Pi build with target/rp2350.cfg)
+#   OPENOCD          openocd to use (default: the one on PATH)
 #   HIL_SERIAL       the board's UART device (default: the only /dev/cu.usbmodem*)
-#   BOARD_HOST       board address (frdm-k64f: read from the UART, pico2: 192.168.7.1)
+#   BOARD_HOST       board address (frdm-k64f: read from the UART)
 #   BOARD_PORT       board HTTP port (default 8080)
-#   PICO_MAC         host-side MAC of the board's USB interface (default 02:02:84:6a:96:00,
-#                    from tud_network_mac_address); empty skips the interface wait
 #   HIL_RESULTS_DIR  where results go (default <repo>/hil-results)
 #
 # Exit codes: 0 passed, 1 tests failed, 2 build/flash/boot failed.
@@ -44,12 +41,10 @@ BENCH=1
 BENCH_DURATION=30
 BENCH_CONNS="1 2 4"
 
-BOARD_HOST="${BOARD_HOST:-${PICO_HOST:-}}"
-BOARD_PORT="${BOARD_PORT:-${PICO_PORT:-8080}}"
-PICO_MAC="${PICO_MAC-02:02:84:6a:96:00}"
+BOARD_HOST="${BOARD_HOST:-}"
+BOARD_PORT="${BOARD_PORT:-8080}"
 
 FLASH_TIMEOUT=60
-IFACE_TIMEOUT=30
 ADDRESS_TIMEOUT=40
 READY_TIMEOUT=30
 
@@ -62,15 +57,14 @@ while [ $# -gt 0 ]; do
     --bench-duration) BENCH_DURATION="$2"; shift 2 ;;
     --bench-conns) BENCH_CONNS="$2"; shift 2 ;;
     --no-bench) BENCH=0; shift ;;
-    -h|--help) sed -n '3,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
 
 case "$BOARD" in
   frdm-k64f) RUNTIME="${RUNTIME:-jerryscript}" ;;
-  pico2) RUNTIME="${RUNTIME:-quickjs}"; BOARD_HOST="${BOARD_HOST:-192.168.7.1}" ;;
-  *) echo "unknown board: $BOARD (frdm-k64f or pico2)" >&2; exit 2 ;;
+  *) echo "unknown board: $BOARD (frdm-k64f)" >&2; exit 2 ;;
 esac
 
 BASE_URL="http://${BOARD_HOST:-unknown}:${BOARD_PORT}"
@@ -83,13 +77,6 @@ BUILD_DIR="${BUILD_DIR:-${REPO}/build-${BOARD}-${RUNTIME}}"
 
 find_openocd() {
   if [ -n "${OPENOCD:-}" ]; then echo "$OPENOCD"; return 0; fi
-  # Raspberry Pi's openocd as installed by the Pico VS Code extension
-  local c
-  # the FRDM-K64F needs only stock openocd (target/kx.cfg)
-  [ "$BOARD" = pico2 ] || { command -v openocd 2>/dev/null; return 0; }
-  for c in "$HOME"/.pico-sdk/openocd/*/openocd; do
-    [ -x "$c" ] && { echo "$c"; return 0; }
-  done
   command -v openocd 2>/dev/null
 }
 
@@ -100,15 +87,6 @@ find_serial() {
   n=$(printf '%s\n' "$devs" | grep -c .)
   [ "$n" -eq 1 ] && echo "$devs"
 }
-
-# interface whose MAC matches PICO_MAC, from ifconfig on macOS or Linux
-find_iface() {
-  ifconfig 2>/dev/null | awk -v mac="$(echo "$PICO_MAC" | tr 'A-F' 'a-f')" '
-    /^[^ \t]/ { iface = $1; sub(":$", "", iface) }
-    tolower($0) ~ ("ether " mac) { print iface; exit }'
-}
-
-iface_ipv4() { ifconfig "$1" 2>/dev/null | awk '/inet / { sub("addr:", "", $2); print $2; exit }'; }
 
 do_preflight() {
   local tools="curl awk node"
@@ -150,21 +128,11 @@ start_serial() {
 do_flash() {
   local elf="$BUILD_DIR/isere.elf"
   [ -f "$elf" ] || { log "no firmware at $elf"; return 1; }
-  local scripts_args=""
-  # Raspberry Pi's openocd ships its scripts next to the binary
-  [ -d "$(dirname "$OPENOCD_BIN")/scripts" ] && scripts_args="-s $(dirname "$OPENOCD_BIN")/scripts"
-  if [ "$BOARD" = frdm-k64f ]; then
-    # a blank or crashed K64F may be reset-looping: halt it through the MDM-AP first
-    run_with_timeout "$FLASH_TIMEOUT" "$OPENOCD_BIN" \
-      -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg -c "adapter speed 4000" \
-      -c init -c "kinetis mdm halt" -c "program $elf verify" -c "reset run" -c shutdown \
-      > "$RESULTS/openocd.log" 2>&1 && grep -q "Verified OK" "$RESULTS/openocd.log"
-    return
-  fi
-  # shellcheck disable=SC2086
-  run_with_timeout "$FLASH_TIMEOUT" "$OPENOCD_BIN" $scripts_args \
-    -f interface/cmsis-dap.cfg -f target/rp2350.cfg -c "adapter speed 5000" \
-    -c "program $elf verify reset exit" > "$RESULTS/openocd.log" 2>&1
+  # a blank or crashed K64F may be reset-looping: halt it through the MDM-AP first
+  run_with_timeout "$FLASH_TIMEOUT" "$OPENOCD_BIN" \
+    -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg -c "adapter speed 4000" \
+    -c init -c "kinetis mdm halt" -c "program $elf verify" -c "reset run" -c shutdown \
+    > "$RESULTS/openocd.log" 2>&1 && grep -q "Verified OK" "$RESULTS/openocd.log"
 }
 
 # the FRDM-K64F prints "isere: ip A.B.C.D" on its UART once DHCP has answered
@@ -181,23 +149,6 @@ do_wait_address() {
     sleep 1
   done
   log "no \"isere: ip\" line on the UART after ${ADDRESS_TIMEOUT}s"
-  return 1
-}
-
-do_wait_iface() {
-  local deadline=$(( $(date +%s) + IFACE_TIMEOUT )) iface ip
-  while [ "$(date +%s)" -lt "$deadline" ]; do
-    iface="$(find_iface)"
-    if [ -n "$iface" ]; then
-      ip="$(iface_ipv4 "$iface")"
-      if [ -n "$ip" ]; then
-        log "board network up on $iface ($ip)"
-        return 0
-      fi
-    fi
-    sleep 1
-  done
-  log "no interface with MAC $PICO_MAC and an IPv4 address after ${IFACE_TIMEOUT}s"
   return 1
 }
 
@@ -219,12 +170,8 @@ else
   fi
   start_serial
   step flash do_flash || fail 2 flash "openocd could not program the board, see openocd.log"
-  if [ "$BOARD" = frdm-k64f ]; then
-    if [ -z "$BOARD_HOST" ]; then
-      step wait-address do_wait_address || fail 2 wait-address "board did not report a DHCP address, see serial.log"
-    fi
-  elif [ -n "$PICO_MAC" ]; then
-    step wait-interface do_wait_iface || fail 2 wait-interface "board's USB network interface did not come up"
+  if [ -z "$BOARD_HOST" ]; then
+    step wait-address do_wait_address || fail 2 wait-address "board did not report a DHCP address, see serial.log"
   fi
 fi
 

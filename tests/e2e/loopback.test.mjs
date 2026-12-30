@@ -1,6 +1,6 @@
 // Criterion 4: the verifier fetches the JWKS from the same server while it is
 // serving other requests, and doesn't deadlock or run out of connections when the
-// pool is full. The pool is set to the Pico 2's real limit of 4.
+// pool is full. The pool is set to the FRDM-K64F's real limit of 4.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';

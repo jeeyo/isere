@@ -5,7 +5,7 @@ import { startServer, metrics } from './lib/target.mjs';
 import { request, keepAliveAgent } from './lib/http.mjs';
 import { sign } from './lib/jwt.mjs';
 
-// The Pico 2 accepts 4 connections at a time, so load stays within that.
+// The FRDM-K64F accepts 4 connections at a time, so load stays within that.
 const LEVELS = [1, 2, 4];
 const BURST_MS = Number(process.env.ISERE_BURST_MS || 2000);
 

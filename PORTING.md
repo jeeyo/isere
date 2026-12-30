@@ -2,13 +2,12 @@
 
 This guide is for contributors bringing isère to a new board or operating system.
 
-isère keeps everything platform-specific in one folder: `portable/<platform>/`. The rest is shared by every platform: the event loop, HTTP server, JS engines, `fetch`, crypto and metrics. Three ports exist and serve as worked examples:
+isère keeps everything platform-specific in one folder: `portable/<platform>/`. The rest is shared by every platform: the event loop, HTTP server, JS engines, `fetch`, crypto and metrics. Two ports exist and serve as worked examples:
 
 | Port | What it is |
 |---|---|
 | [`portable/linux/`](portable/linux/) | A Linux process, using the FreeRTOS POSIX port. Used for development, tests and CI. |
 | [`portable/frdm-k64f/`](portable/frdm-k64f/) | NXP FRDM-K64F (Cortex-M4F, 256 KB SRAM), using FreeRTOS's `ARM_CM4F` port, lwIP 2.2 over the on-board Ethernet, and NXP's SDK drivers vendored in `sdk/`. Validated on hardware with `tools/hil.sh`. |
-| [`portable/pico2/`](portable/pico2/) | Raspberry Pi Pico 2 (RP2350), using FreeRTOS SMP and lwIP, networked over USB. Not yet run on hardware. |
 
 You build a port with `cmake -DTARGET_PLATFORM=<platform>`. The value is the folder's name.
 
@@ -35,12 +34,12 @@ portable/<platform>/
 isère is built through its CMake API (`cmake/isere.cmake`), for its own firmware and for app projects alike (see [`examples/hello-world`](examples/hello-world)). The board files plug into it:
 
 1. **`platform_features.cmake`** is included by `cmake/isere_init.cmake` before the project's `project()`, at the top level. It chooses the toolchain and sets the variables below.
-2. **`isere_init()`**, after `project()`, builds isère's core once as the target `isere_core`. It includes **`platform_sources.cmake`**, which appends the board's sources to `ISERE_CORE_SOURCES`, then **`platform_extras.cmake`**, which adds the board's include directories, definitions and libraries to `isere_core` (PUBLIC, so they reach every app; INTERFACE for an INTERFACE core).
+2. **`isere_init()`**, after `project()`, builds isère's core once as the target `isere_core`. It includes **`platform_sources.cmake`**, which appends the board's sources to `ISERE_CORE_SOURCES`, then **`platform_extras.cmake`**, which adds the board's include directories, definitions and libraries to `isere_core` (PUBLIC, so they reach every app).
 3. **`isere_add_app(<target> APP_DIRS ...)`** creates each firmware image from `main.c`, the app's bundle and the core, then calls **`isere_platform_target(<target>)`** if `platform_extras.cmake` defines it: the place for per-image steps such as the linker script, map file, output suffix and image conversion (`portable/frdm-k64f/platform_extras.cmake` has an example).
 
 Rules for board files:
 - Refer to files through `ISERE_DIR` (isère's root) or `CMAKE_CURRENT_LIST_DIR`, never `CMAKE_SOURCE_DIR` or `CMAKE_CURRENT_SOURCE_DIR`: in an app project those are the app's directories. Inside `isere_platform_target()`, use `CMAKE_CURRENT_FUNCTION_LIST_DIR`.
-- isère's core is an **OBJECT** library, so link-time overrides reach the link: a startup file's vector table, strong interrupt handlers over weak defaults, `syscalls.c` over the C library's stubs. A board whose SDK resolves its libraries per executable (pico-sdk) sets `ISERE_CORE_KIND` to `INTERFACE`, and isère's sources then compile in each app instead.
+- isère's core is an **OBJECT** library, so link-time overrides reach the link: a startup file's vector table, strong interrupt handlers over weak defaults, `syscalls.c` over the C library's stubs.
 - isère creates these targets, so a board or app must not reuse the names: `isere_core`, `isere_quickjs`, `isere_jerry_internal`, `isere_mbedtls`, `jerry-core`, `jerry-ext`, `amalgam`, `lwipcore`, `lwipallapps`, `otelproto`.
 
 ### `platform_features.cmake`
@@ -49,16 +48,15 @@ Rules for board files:
 |---|---|
 | `ISERE_JS_STACK_KB` | C stack a JS engine may use, counted from where each stretch of JS work starts. It must be well below the httpd task's stack (see [Stacks](#stacks)). Deep recursion beyond it raises a `RangeError` instead of overflowing. |
 | `JERRY_GLOBAL_HEAP_SIZE` | JerryScript's arena, in KB. isère keeps one engine instance, so this is allocated once. |
-| `ISERE_CORE_KIND` | `OBJECT` (default) or `INTERFACE`, see above. |
 | `ISERE_QUICKJS_DEFINITIONS`, `ISERE_QUICKJS_OPTIONS` | Compile definitions and options for QuickJS's sources and its binding on this board (see [What each engine needs from a port](#what-each-engine-needs-from-a-port)). |
-| `WITH_LWIP` | Builds isère's own lwIP copy (`3rdparty/lwip`, 2.2.1, whose `contrib/ports/freertos` provides `sys_arch`). The FRDM-K64F uses it; the Pico 2 uses pico-sdk's instead. |
+| `WITH_LWIP` | Builds isère's own lwIP copy (`3rdparty/lwip`, 2.2.1, whose `contrib/ports/freertos` provides `sys_arch`). The FRDM-K64F uses it. |
 
 ### `isere_config.h`
 
-| Setting | Linux | FRDM-K64F | Pico 2 | Meaning |
-|---|---:|---:|---:|---|
-| `ISERE_TCP_MAX_CONNECTIONS` | 12 | 4 | 4 | Connections from clients. Two more are reserved for connections the server opens to itself (`fetch` to its own endpoints). |
-| `ISERE_HTTPD_TASK_STACK_SIZE` | `configMINIMAL_STACK_SIZE` | 5120 words | 6144 words | The task that runs everything isère does. |
+| Setting | Linux | FRDM-K64F | Meaning |
+|---|---:|---:|---|
+| `ISERE_TCP_MAX_CONNECTIONS` | 12 | 4 | Connections from clients. Two more are reserved for connections the server opens to itself (`fetch` to its own endpoints). |
+| `ISERE_HTTPD_TASK_STACK_SIZE` | `configMINIMAL_STACK_SIZE` | 5120 words | The task that runs everything isère does. |
 
 Further sizes have defaults in the headers and can be overridden here:
 - the per-connection head and body budgets: `ISERE_HTTPD_HEAD_BUDGET` and `ISERE_HTTPD_BODY_BUDGET` in `include/httpd.h`
@@ -96,7 +94,7 @@ Start a new board with **JerryScript** if it has under about 512 KB of RAM, and 
 
 ### What each engine needs from a port
 
-**QuickJS** assumes a POSIX host. On a newlib board, set these through `ISERE_QUICKJS_DEFINITIONS` and `ISERE_QUICKJS_OPTIONS` in `platform_features.cmake` (see `portable/frdm-k64f/` and `portable/pico2/`):
+**QuickJS** assumes a POSIX host. On a newlib board, set these through `ISERE_QUICKJS_DEFINITIONS` and `ISERE_QUICKJS_OPTIONS` in `platform_features.cmake` (see `portable/frdm-k64f/`):
 - compile its sources with `EMSCRIPTEN` (no pthreads or C11 atomics, which newlib lacks; this also turns off computed-goto dispatch) and `_POSIX_MONOTONIC_CLOCK=200112L`, and force-include a small compat header (`include/quickjs_compat.h`) for the `PRId64`-style macros some toolchains hide;
 - provide `clock_gettime()`, which newlib declares only with `_POSIX_TIMERS`: the K64F port implements it on its PIT timer in `src/syscalls.c` and declares it in the compat header;
 - with GCC 14 on arm-none-eabi, add `-Wno-incompatible-pointer-types` for its sources: `int32_t` is `long` there, and quickjs-ng mixes `int *` and `int32_t *`, which GCC 14 makes an error;
@@ -167,7 +165,7 @@ The first port to run on hardware found these. Each is now fixed in shared code 
 
 ### Randomness and TLS
 
-- **Randomness:** mbedTLS needs an entropy source (`include/isere_mbedtls_config.h`). On Linux it reads `/dev/urandom`. On a board, define `MBEDTLS_ENTROPY_HARDWARE_ALT` and implement `mbedtls_hardware_poll()`, for example from the RP2350's TRNG.
+- **Randomness:** mbedTLS needs an entropy source (`include/isere_mbedtls_config.h`). On Linux it reads `/dev/urandom`. On a board, define `MBEDTLS_ENTROPY_HARDWARE_ALT` and implement `mbedtls_hardware_poll()`, for example from the K64F's random number generator (`portable/frdm-k64f/src/platform.c`).
 - **HTTPS:** `fetch` needs CA certificates. Linux reads a file (`ISERE_CA_FILE`); a board needs them embedded.
 
 ## FreeRTOS configuration
@@ -181,7 +179,7 @@ Very little.
 - **A mutex** in the logger.
 - **The heap**, if `platform_malloc` uses `pvPortMalloc`.
 
-Software timers are **not** used: JS timers live on the event loop. The Pico 2 port has more users of the kernel: TinyUSB, lwIP's `tcpip` thread with its FreeRTOS `sys_arch`, and pico-sdk's interop.
+Software timers are **not** used: JS timers live on the event loop. The FRDM-K64F port has more users of the kernel: lwIP's `tcpip` thread with its FreeRTOS `sys_arch`, and the Ethernet receive task.
 
 ### Essential settings
 
@@ -189,20 +187,18 @@ Without these, isère doesn't build or doesn't work.
 
 | Setting | Value | Why |
 |---|---|---|
-| `configUSE_PREEMPTION` | 1 | Required by FreeRTOS. With preemption off, Linux lost 5% throughput, and a request waiting on a 1 ms JS timer took 2.8 ms instead of 1.8 ms. On a board, other tasks (USB, lwIP) must run while JS is busy. |
+| `configUSE_PREEMPTION` | 1 | Required by FreeRTOS. With preemption off, Linux lost 5% throughput, and a request waiting on a 1 ms JS timer took 2.8 ms instead of 1.8 ms. On a board, other tasks (Ethernet, lwIP) must run while JS is busy. |
 | `configUSE_IDLE_HOOK`, `configUSE_TICK_HOOK` | 0 | Required by FreeRTOS. isère has no hooks. |
-| `configMAX_PRIORITIES` | ≥ 4 | The httpd task runs at `tskIDLE_PRIORITY + 2`. Your network stack may need more: lwIP's `tcpip` thread runs at `+4`, so the Pico 2 uses 7. |
+| `configMAX_PRIORITIES` | ≥ 4 | The httpd task runs at `tskIDLE_PRIORITY + 2`. Your network stack may need more: on the FRDM-K64F lwIP's `tcpip` thread runs at `+4` and the Ethernet task at `+5`, so it uses 7. |
 | `configMINIMAL_STACK_SIZE` | per port | Required. It sizes the idle tasks. |
 | `configTICK_TYPE_WIDTH_IN_BITS` | `TICK_TYPE_WIDTH_32_BITS` | FreeRTOS **defaults to 16-bit ticks**, which wrap after 65 s at 1 kHz. |
 | `configUSE_MUTEXES` | 1 | The logger's mutex. |
 | `INCLUDE_vTaskDelay`, `INCLUDE_vTaskDelete` | 1 | The httpd task uses both. |
 | `configASSERT(x)` | `assert(x)` | Kernel misuse fails loudly. It costs nothing measurable. |
-| `configGENERATE_RUN_TIME_STATS`, `INCLUDE_xTaskGetIdleTaskHandle` | 1 | Only if `platform_busy_cpu_ns()` uses the idle tasks' run-time counters, as on the Pico 2. Use a 64-bit `configRUN_TIME_COUNTER_TYPE` with a microsecond counter, so it doesn't wrap after 71 minutes. |
+| `configGENERATE_RUN_TIME_STATS`, `INCLUDE_xTaskGetIdleTaskHandle` | 1 | Only if `platform_busy_cpu_ns()` uses the idle tasks' run-time counters, as on the FRDM-K64F. Use a 64-bit `configRUN_TIME_COUNTER_TYPE` with a microsecond counter, so it doesn't wrap after 71 minutes. |
 
-Your RTOS port and libraries add their own essentials. On the RP2350:
-- **the port:** `configENABLE_FPU` (both JS engines use floating point), `configENABLE_MPU`, `configENABLE_TRUSTZONE`, `configRUN_FREERTOS_SECURE_ONLY`, `configMAX_SYSCALL_INTERRUPT_PRIORITY`
-- **SMP:** `configNUMBER_OF_CORES`, `configTICK_CORE`, `configRUN_MULTIPLE_PRIORITIES`, `configUSE_CORE_AFFINITY`, `configUSE_PASSIVE_IDLE_HOOK`, `portSUPPORT_SMP`
-- **pico-sdk:** `configSUPPORT_PICO_SYNC_INTEROP` and `configSUPPORT_PICO_TIME_INTEROP`
+Your RTOS port and libraries add their own essentials. On the FRDM-K64F:
+- **the port:** `configCPU_CLOCK_HZ`, `configPRIO_BITS`, `configKERNEL_INTERRUPT_PRIORITY`, `configMAX_SYSCALL_INTERRUPT_PRIORITY`, and the CMSIS names of its three interrupt handlers
 - **lwIP's `sys_arch`:** recursive mutexes, counting semaphores, `INCLUDE_vTaskSuspend`
 
 Find yours by grepping the port and the libraries for `config` and `INCLUDE_`.
@@ -219,7 +215,7 @@ These change performance or memory. Choose each value from a measurement taken o
 | **100 Hz** (chosen) | **1.5%** | 94.4k req/s, 79 µs | 1.83 ms |
 | 10000 Hz | 12.0% | 90.8k req/s, 84 µs | 1.71 ms |
 
-If your network stack counts timeouts in ticks, as lwIP does on the Pico 2, the tick rate becomes the resolution of every JS timer and poll timeout. Keep 1000 Hz there. [`tools/freertos_measure.sh`](tools/freertos_measure.sh) produces this table for the Linux build.
+If your network stack counts timeouts in ticks, as lwIP does on the FRDM-K64F, the tick rate becomes the resolution of every JS timer and poll timeout. Keep 1000 Hz there. [`tools/freertos_measure.sh`](tools/freertos_measure.sh) produces this table for the Linux build.
 
 **Stacks.** The httpd task's stack must hold the JS stack budget (`ISERE_JS_STACK_KB`) plus what isère itself uses: about 7 KB on 64-bit Linux, more while mbedTLS performs a handshake. Measure it from `device.httpd_stack_used` at `/__metrics` after exercising the suite; on FreeRTOS hardware that needs `INCLUDE_uxTaskGetStackHighWaterMark`. On 64-bit Linux:
 
@@ -229,18 +225,18 @@ If your network stack counts timeouts in ticks, as lwIP does on the Pico 2, the 
 | RS256 verification with the JWKS fetched over HTTPS | 36.4 KB | 9.7 KB |
 | unbounded recursion, stopped at the 64 KB JS budget | 71.1 KB | 66.4 KB |
 
-A 32-bit board needs less, but likely not half as much. The Pico 2's 24 KB httpd stack with a 16 KB budget is tight for QuickJS and is the first thing to check there. While sizing stacks, `configCHECK_FOR_STACK_OVERFLOW 2` (with a `vApplicationStackOverflowHook`) catches overflows on hardware.
+A 32-bit board needs less, but likely not half as much. The FRDM-K64F has a 20 KB httpd stack with a 14 KB budget. While sizing stacks, `configCHECK_FOR_STACK_OVERFLOW 2` (with a `vApplicationStackOverflowHook`) catches overflows on hardware.
 
 ### How the two existing ports differ, and why
 
 | Difference | Reason |
 |---|---|
-| Tick rate: 100 Hz on Linux, 1000 Hz on the Pico 2 | Linux's `poll()` takes milliseconds; lwIP counts its timeouts in ticks. |
-| `configMAX_PRIORITIES`: 4 vs 7 | lwIP's `tcpip` thread at `+4` exists only on the Pico 2. |
-| Port and SMP settings | Only the RP2350 port has them. |
-| Recursive mutexes, counting semaphores, `vTaskSuspend`, scheduler state | Used by lwIP, TinyUSB and pico-sdk, which only the Pico 2 links. |
+| Tick rate: 100 Hz on Linux, 1000 Hz on the FRDM-K64F | Linux's `poll()` takes milliseconds; lwIP counts its timeouts in ticks. |
+| `configMAX_PRIORITIES`: 4 vs 7 | lwIP's `tcpip` thread at `+4` and the Ethernet task at `+5` exist only on the FRDM-K64F. |
+| Clock and interrupt priority settings | Only the Cortex-M4F port has them. |
+| Recursive mutexes, counting semaphores, `vTaskSuspend`, scheduler state | Used by lwIP, which only the FRDM-K64F links. |
 | Run-time stats | Linux reads the process CPU clock instead. |
-| `configMINIMAL_STACK_SIZE`, `configSTACK_DEPTH_TYPE` | In the POSIX port the pthread stack is what counts. glibc's minimum is 128 KB on aarch64, so the value only sizes the idle task. |
+| `configMINIMAL_STACK_SIZE`, `configSTACK_DEPTH_TYPE` | In the POSIX port the pthread stack is what counts. `platform_init()` sets it to `ISERE_HTTPD_TASK_STACK_SIZE` for every task. |
 
 ## Validating a port
 
@@ -253,44 +249,5 @@ node tools/bench.mjs --url http://<board-ip>:8080
 
 - Build with `-DISERE_APP_DIRS="<repo>/examples/jwks/app;<repo>/tests/e2e/app"`, so the test endpoints are there.
 - Tests that need the Linux build skip themselves; these use environment variables, valgrind or the server's output.
-- [`tools/hil.sh`](tools/hil.sh) wraps build, flash, boot check, the suite and the benchmark for the FRDM-K64F (`--board frdm-k64f`, the default) and the Pico 2 (`--board pico2`, below). Add a case to it for a new board.
+- [`tools/hil.sh`](tools/hil.sh) wraps build, flash, boot check, the suite and the benchmark for the FRDM-K64F (`--board frdm-k64f`, the default). Add a case to it for a new board.
 - After a run, `/__metrics` shows `device.heap_min_free` and `device.httpd_stack_used`. They are the evidence that the heap and stack sizes fit.
-
-### The Pico 2 hardware loop (not yet validated)
-
-The Pico 2 port builds, but has not yet run the suite on hardware. `tools/hil.sh --board pico2` (QuickJS by default; `--runtime jerryscript` for the other engine) is ready for it.
-
-
-One iteration on the Pico 2 (`--board pico2`, QuickJS by default):
-1. builds the firmware with a unique build ID
-2. flashes it over SWD with a Raspberry Pi Debug Probe (no BOOTSEL button, works even if the previous build crashed)
-3. records the board's UART output through the probe
-4. waits for the board's USB network interface (MAC `02:02:84:6a:96:00`) to get an IPv4 address
-5. waits until `http://192.168.7.1:8080/__version` reports the build ID from step 1, so it can't test stale firmware
-6. runs the test suite against the board
-7. benchmarks with `wrk` at 1, 2 and 4 connections, then checks the board still answers
-
-#### Wiring
-
-```
-Mac ──USB── Debug Probe ──"D" (SWD) cable── Pico 2 SWD header (SWCLK / GND / SWDIO)
-                        └─"U" (UART) cable── Pico 2 GP0 (UART0 TX) → probe RX
-                                             Pico 2 GP1 (UART0 RX) ← probe TX
-                                             GND ── GND
-Mac ──USB── Pico 2 (power + CDC-ECM network, 192.168.7.1)
-```
-
-#### Setup on macOS
-
-```zsh
-brew install cmake node wrk
-```
-
-You also need:
-- **ARM toolchain.** Either `brew install --cask gcc-arm-embedded`, or the toolchain the Raspberry Pi Pico VS Code extension installs under `~/.pico-sdk/toolchain/`. If you use the extension's toolchain, set `PICO_TOOLCHAIN_PATH` to it.
-- **openocd with RP2350 support.** That means the Raspberry Pi fork, which the Pico VS Code extension installs under `~/.pico-sdk/openocd/<version>/openocd`. `hil.sh` finds it there automatically. Any other build works if it has `target/rp2350.cfg`; point `OPENOCD` at it. The Homebrew `open-ocd` release may not have RP2350 support yet.
-- **Submodules.** Run `git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/llhttp 3rdparty/libyuarel 3rdparty/pico-sdk`, then `git -C 3rdparty/pico-sdk submodule update --init lib/tinyusb lib/lwip`.
-
-On Apple silicon Macs, macOS may ask "Allow accessory to connect?" the first time each USB device appears. Allow both the probe and the Pico 2.
-
-If more than one `/dev/cu.usbmodem*` device exists, set `HIL_SERIAL` to the probe's UART.

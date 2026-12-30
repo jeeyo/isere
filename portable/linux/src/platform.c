@@ -1,11 +1,19 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE  // pthread_setattr_default_np()
+#endif
+
 #include "platform.h"
 
+#include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#include "FreeRTOS.h"
+#include "httpd.h"
 
 static size_t __heap_size = 16 * 1024 * 1024;
 
@@ -16,6 +24,17 @@ void platform_init() {
   if (heap != NULL && atol(heap) > 0) {
     __heap_size = (size_t)atol(heap);
   }
+
+  // FreeRTOS's POSIX port creates its threads with the default stack size, which
+  // follows `ulimit -s`. The httpd task must have the stack it asked for:
+  // platform_stack_watch() writes to all of it.
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  if (pthread_attr_setstacksize(&attr, ISERE_HTTPD_TASK_STACK_SIZE * sizeof(StackType_t)) != 0
+      || pthread_setattr_default_np(&attr) != 0) {
+    fprintf(stderr, "[platform] could not set the threads' stack size\n");
+  }
+  pthread_attr_destroy(&attr);
 }
 
 static uint64_t __clock_ns(clockid_t id)
