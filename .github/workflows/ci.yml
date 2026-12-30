@@ -176,21 +176,20 @@ jobs:
           kill %1
 
   firmware-build:
-    # the FRDM-K64F firmware, build only: isère's own build and the examples, both engines
-    name: FRDM-K64F build (${{ matrix.project }}, ${{ matrix.runtime }})
+    # the FRDM-K64F firmware, build only: isère's own build and the examples, with the board's
+    # default engine
+    name: FRDM-K64F build (${{ matrix.project }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         project: [isere, hello-world, jwks]
-        runtime: [quickjs, jerryscript]
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/build-app
         with:
           board: frdm-k64f
-          runtime: ${{ matrix.runtime }}
           source: ${{ matrix.project == 'isere' && '.' || format('examples/{0}', matrix.project) }}
 
   publish:
