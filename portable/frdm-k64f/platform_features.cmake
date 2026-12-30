@@ -28,8 +28,6 @@ set(CMAKE_CXX_FLAGS_INIT "${CMAKE_C_FLAGS_INIT}")
 set(CMAKE_ASM_FLAGS_INIT "${K64F_CPU_FLAGS} -x assembler-with-cpp")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "${K64F_CPU_FLAGS} --specs=nosys.specs -Wl,--gc-sections -Wl,--print-memory-usage")
 
-set(WITH_LWIP ON)
-
 if(ISERE_WITH_OTEL)
   set(ISERE_WITH_OTEL OFF)
   message(WARNING "Target 'frdm-k64f' doesn't support OpenTelemetry yet -- disabled")

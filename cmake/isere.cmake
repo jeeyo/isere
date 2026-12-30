@@ -5,7 +5,7 @@
 #
 # <target> is an ordinary executable afterwards. Call both in the top-level CMakeLists.txt.
 # Targets isère creates: isere_core, isere_quickjs, isere_jerry_internal, isere_mbedtls,
-# jerry-core, jerry-ext, amalgam, lwipcore, lwipallapps, otelproto.
+# jerry-core, jerry-ext, amalgam, otelproto. A board may add its own.
 
 include_guard(GLOBAL)
 
@@ -91,13 +91,12 @@ function(_isere_build_core)
   set(QUICKJS_DIR "${ISERE_DIR}/3rdparty/quickjs")
   set(JERRYSCRIPT_DIR "${ISERE_DIR}/3rdparty/jerryscript")
   set(MBEDTLS_DIR "${ISERE_DIR}/3rdparty/mbedtls")
-  set(LWIP_DIR "${ISERE_DIR}/3rdparty/lwip")
   set(NANOPB_DIR "${ISERE_DIR}/3rdparty/nanopb")
   set(OTELPROTO_DIR "${ISERE_DIR}/3rdparty/opentelemetry-proto")
 
   if(NOT EXISTS "${FREERTOS_DIR}/tasks.c")
     message(FATAL_ERROR "isère's submodules are not checked out; run:\n"
-      "  git -C ${ISERE_DIR} submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls 3rdparty/lwip")
+      "  git -C ${ISERE_DIR} submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls")
   endif()
 
   set(ISERE_CORE_SOURCES
@@ -147,17 +146,6 @@ function(_isere_build_core)
   add_library(isere_core OBJECT ${ISERE_CORE_SOURCES})
 
   set(libs)
-
-  if(WITH_LWIP)
-    set(LWIP_INCLUDE_DIRS
-      ${LWIP_DIR}/src/include
-      ${ISERE_DIR}/portable/${TARGET_PLATFORM}/include
-    )
-    include(${LWIP_DIR}/src/Filelists.cmake)
-    target_include_directories(isere_core PUBLIC ${LWIP_DIR}/src/include)
-    target_compile_definitions(isere_core PUBLIC ISERE_WITH_LWIP)
-    list(APPEND libs lwipallapps lwipcore)
-  endif()
 
   # mbedTLS: only the modules isere_mbedtls_config.h enables end up in the binary
   file(GLOB mbedtls_sources ${MBEDTLS_DIR}/library/*.c)
