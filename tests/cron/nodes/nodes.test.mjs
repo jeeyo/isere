@@ -55,19 +55,22 @@ describe('three nodes that share crons', { concurrency: 3 }, () => {
     test(`carry on, and miss none, when the leader is ${how} during a run`, { takes: 600 }, async (c) => {
       const { leader, first } = await begin(c);
       const { minute } = await c.until('a run to begin', () => c.runs.at(-1).end === null && c.runs.at(-1));
-      await stop(c, leader);
       const stopped = Date.now();
+      await stop(c, leader);
       await c.leader(c.others(leader));
       await c.untilDone(minute + 4);
-      // what a node that is cut off had begun it may end, but it begins nothing
-      const late = c.runs.filter((r) => r.node === leader && r.start > stopped + 3 * ELECTION_MS / 10 + 150);
+      // what a node that is cut off had begun it may end, but it begins nothing once it misses
+      // the others' answers
+      const noticed = stopped + 3 * ELECTION_MS / 10 + 150;
+      const late = c.runs.filter((r) => r.node === leader && r.start > noticed);
       assert.deepEqual(late, []);
       await back(c, leader);
       await c.leader();
       const last = c.minute();
       await c.untilDone(last + 2);
-      // only what was going on then may be repeated, and only once the first can't go on
-      c.check(first, last + 2, (r, again) => r.node === leader && r.minute >= minute - 1 && r.minute <= minute + 1
+      // only what was going on then, or ended too late to tell the others, may be repeated, and
+      // only once the first can't go on
+      c.check(first, last + 2, (r, again) => r.node === leader && r.start <= noticed && (r.end ?? Infinity) >= stopped - 200
         && again.node !== leader && again.start >= r.start + LIMIT_MS);
     });
   }
