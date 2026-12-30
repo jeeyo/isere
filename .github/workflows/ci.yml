@@ -53,6 +53,43 @@ jobs:
           report_paths: 'hil-results/*/tests.xml'
           check_name: Tests (${{ matrix.engine }})
 
+  storage:
+    # persistent storage: tools/storage.sh, then isère for both kinds of platform with it
+    name: Storage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out littlefs
+        run: git submodule update --init 3rdparty/littlefs
+
+      - name: Install littlefs's test dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-toml
+
+      - name: tools/storage.sh
+        run: tools/storage.sh
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: storage-logs
+          path: build-storage/logs/
+
+      - name: Build for Linux with ISERE_WITH_STORAGE
+        uses: ./.github/actions/build-app
+        with:
+          storage: "true"
+
+      - name: Build for the FRDM-K64F with ISERE_WITH_STORAGE
+        uses: ./.github/actions/build-app
+        with:
+          board: frdm-k64f
+          build-dir: build-k64f
+          storage: "true"
+
   types:
     # types/: its tests, and the example apps checked with it
     name: Types
@@ -198,7 +235,7 @@ jobs:
     # (the package's settings on npmjs.com, Trusted Publisher: jeeyo/isere, ci.yml).
     name: Publish to npm
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, types, package, package-app, examples, firmware-build]
+    needs: [linux, storage, types, package, package-app, examples, firmware-build]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

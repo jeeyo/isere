@@ -26,7 +26,8 @@ portable/<platform>/
     ├── platform.c            clocks, heap, stack watermark, board setup
     ├── tcp.c                 non-blocking TCP sockets
     ├── logger.c              log output
-    └── rtc.c                 time of day
+    ├── rtc.c                 time of day
+    └── block_device.c       driver for what persistent storage is on (or fs.c, where there is a file system)
 ```
 
 ### How the build uses these files
@@ -40,7 +41,7 @@ isère is built through its CMake API (`cmake/isere.cmake`), for its own firmwar
 Rules for board files:
 - Refer to files through `ISERE_DIR` (isère's root) or `CMAKE_CURRENT_LIST_DIR`, never `CMAKE_SOURCE_DIR` or `CMAKE_CURRENT_SOURCE_DIR`: in an app project those are the app's directories. Inside `isere_platform_target()`, use `CMAKE_CURRENT_FUNCTION_LIST_DIR`.
 - isère's core is an **OBJECT** library, so link-time overrides reach the link: a startup file's vector table, strong interrupt handlers over weak defaults, `syscalls.c` over the C library's stubs.
-- isère creates these targets, so a board or app must not reuse the names: `isere_core`, `isere_quickjs`, `isere_jerry_internal`, `isere_mbedtls`, `jerry-core`, `jerry-ext`, `amalgam`, `otelproto`. A board may add its own: the FRDM-K64F's lwIP is `lwipcore`, `lwipallapps` and `lwipmbedtls`.
+- isère creates these targets, so a board or app must not reuse the names: `isere_core`, `isere_quickjs`, `isere_jerry_internal`, `isere_mbedtls`, `isere_littlefs`, `jerry-core`, `jerry-ext`, `amalgam`, `otelproto`. A board may add its own: the FRDM-K64F's lwIP is `lwipcore`, `lwipallapps` and `lwipmbedtls`.
 
 ### `platform_features.cmake`
 
@@ -51,6 +52,7 @@ Rules for board files:
 | `ISERE_JS_STACK_KB` | C stack a JS engine may use, counted from where each stretch of JS work starts. It must be well below the httpd task's stack (see [Stacks](#effective-settings-measure-them)). Deep recursion beyond it raises a `RangeError` instead of overflowing. |
 | `JERRY_GLOBAL_HEAP_SIZE` | JerryScript's arena, in KB. isère keeps one engine instance, so this is allocated once. |
 | `ISERE_QUICKJS_DEFINITIONS`, `ISERE_QUICKJS_OPTIONS` | Compile definitions and options for QuickJS's sources and its binding on this board (see [What each engine needs from a port](#what-each-engine-needs-from-a-port)). |
+| `ISERE_STORAGE_CACHE_SIZE`, `ISERE_STORAGE_KB` | For [persistent storage](#persistent-storage): the largest block the board's device may have (default 256 bytes), and the default size of its area (64 KB). |
 
 ### Optional features
 
@@ -156,7 +158,62 @@ The network stack is the port's own: its `platform_sources.cmake` and `platform_
 - **logger**: `error`, `warning`, `info` and `debug` with a tag and a format. Serialise output if other tasks also print.
 - **rtc**: get and set the date and time.
 
-There is no file system: the app, its static files and its assets are embedded in flash at build time.
+The app has no file system: it, its static files and its assets are embedded in flash at build time.
+
+### Persistent storage
+
+`ISERE_WITH_STORAGE` (off by default, in development) gives isère's own code a few small named files that survive losing power: [`include/storage.h`](include/storage.h). Nothing uses it yet, and apps can't reach it.
+
+```
+include/storage.h                         what isère calls
+ ├─ portable/<platform>/src/fs.c          a platform with a file system (Linux)
+ └─ src/littlefs.c                        a board: isère brings the file system
+     └─ portable/<board>/src/block_device.c   the board's driver
+```
+
+A port has one of the two files, and the build uses the one it finds:
+
+- **`block_device.c`**, for a board with only something to keep data on: its chip's flash, a flash chip, an SD card, a USB drive. It implements the five functions of [`include/block_device.h`](include/block_device.h).
+- **`fs.c`**, for a platform with a file system that can be trusted when the power goes: it implements `include/storage.h` itself. A file is then replaced whole or not at all, what was synced stays, and storage in use never becomes empty. FAT alone doesn't give that; use `block_device.c` for such a card.
+
+| Function | Contract |
+|---|---|
+| `isere_block_device_init()` | Gets the device ready and fills in its sizes: `write_size`, `sector_size`, and whether it is `foreign`, a card or drive (below). It may wait for the device, a few seconds at most. Called at each open, so again after a failure. |
+| `isere_block_device_read()` | Whole write units, into a buffer of any alignment. |
+| `isere_block_device_write()` | Whole write units, at most `ISERE_STORAGE_CACHE_SIZE` bytes, from aligned RAM. On flash, to a range erased since it was last written. |
+| `isere_block_device_erase()` | Makes one sector of flash writable. Never called on a card or drive, where isère overwrites a sector to blank it. |
+| `isere_block_device_sync()` | Returns once everything before it survives losing power. |
+
+They return `ISERE_BLOCK_DEVICE_OK`, `..._BAD_SECTOR` (of a write or erase: isère uses another sector) or `..._FAILED` (the device is gone or doesn't answer; isère leaves it alone until the storage is opened again). They are called from the httpd task: other tasks run while they wait, but no request is served, so none may wait without a limit.
+
+How that maps to different devices:
+
+| | Chip's flash (FRDM-K64F) | Flash chip (SPI NOR) | SD card | USB drive |
+|---|---|---|---|---|
+| `write_size` | 8 | 256, its page: a smaller one makes writes cross pages, which wrap | 512 | 512 or 4096, as it says |
+| `ISERE_STORAGE_CACHE_SIZE` | 256 (default) | 256 (default) | 512 | its `write_size`, at least 512 |
+| `sector_size` | 4 KB | 4 KB | a group of blocks, such as 4 KB | a group of at least 4 blocks |
+| `erase` | erases | erases, and waits until it isn't busy | never called: return `FAILED` | the same |
+| `sync` | nothing to do | nothing to do, if `write` waits until it isn't busy | the same | empties the drive's cache (SCSI `SYNCHRONIZE CACHE`) |
+| `foreign` | 0 | 0 | 1 | 1 |
+| Gone | can't be | `FAILED`, if it doesn't answer in time | `FAILED` | `FAILED` |
+
+Only the FRDM-K64F's exists; the other columns are how the interface is meant to be used, tested on simulated devices.
+
+- **The area** has `ISERE_STORAGE_SIZE` bytes (`ISERE_STORAGE_KB`, 64 unless the board's `platform_features.cmake` sets another default with `set(ISERE_STORAGE_KB ... CACHE STRING "")`). It must be a whole number of sectors, at least 5, so 128 KB sectors need 640 KB. A file larger than `ISERE_STORAGE_CACHE_SIZE`, or than an eighth of a sector, takes whole sectors of its own, and replacing one needs room for both.
+- **Where it goes:** in the flash the firmware is in, at the end, and the port must keep the firmware out of it, as the FRDM-K64F does in its linker script; flashing new firmware should leave it alone. On a card or drive, in a partition of its own, found by its type and never at a fixed place: the free space of someone's file system looks blank too.
+- **Don't change its size or place once it is in use.** Opening it with another size fails with `ISERE_STORAGE_LAYOUT` and changes nothing, if it still starts or ends in the same place. If both moved, isère can't tell, and a device that isn't `foreign` is set up anew.
+- **`ISERE_STORAGE_CACHE_SIZE`**, set in `platform_features.cmake`, is the largest `write_size` the board may meet. Three buffers of this size are always in RAM.
+- **The board's drivers and libraries** (SPI, a USB host stack) go into its `platform_sources.cmake` and `platform_extras.cmake`, under `if(ISERE_WITH_STORAGE)`.
+- **Flash with error correction (ECC)** may find an error in what was being written when the power went. Return such data as it is, with `OK`, and handle the fault or interrupt the chip raises for it: a read that fails would keep the storage from ever opening again. isère doesn't use what an interrupted write left.
+- **What a file holds isn't checked** when it is read, only littlefs's own structures are: a file that must not be wrong needs a checksum of its own.
+- **`foreign` is 1 for cards and drives**, which may lose part of the last writes, in any order, when the power goes. Such an area is only set up if it is blank (all `0x00` or `0xff`); otherwise opening it fails with `ISERE_STORAGE_FOREIGN` and changes nothing. So a partition with someone's files is safe, and one for isère has to be blanked first.
+- **A replaced card or drive is empty storage.** isère can't tell it from a new board: whatever relies on the storage to remember has to notice that itself.
+- **Storage in use is never formatted**, even if it is damaged. Only an area without isère's mark, which goes into its last sector once it is set up, becomes empty storage.
+- **Writing flash can stop the whole board**, when the code runs from the same flash: no task and no interrupt runs meanwhile, so ticks are lost. On the FRDM-K64F, erasing a sector takes 13 ms, at most 113 ms (data sheet). Whatever isère does then has to run from RAM.
+- littlefs is BSD-3-Clause: firmware built with it must carry its notice (`3rdparty/littlefs/LICENSE.md`).
+
+[`tools/storage.sh`](tools/storage.sh) tests everything but `block_device.c`, on simulated flash, cards and drives: add a new board's geometry to it.
 
 ### Pitfalls the FRDM-K64F port found
 

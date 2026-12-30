@@ -24,6 +24,11 @@ endif()
 function(isere_platform_target tgt)
   set(dir ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
   target_link_options(${tgt} PRIVATE -T${dir}/isere_flash.ld -Wl,-Map=$<TARGET_FILE_DIR:${tgt}>/${tgt}.map)
+  if(ISERE_WITH_STORAGE)
+    math(EXPR storage_size "${ISERE_STORAGE_KB} * 1024")
+    # -u: isère itself doesn't use the storage yet, and the build should show what it takes
+    target_link_options(${tgt} PRIVATE -Wl,--defsym=__storage_size__=${storage_size} -Wl,-u,isere_storage_open)
+  endif()
   set_target_properties(${tgt} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${dir}/isere_flash.ld)
   add_custom_command(TARGET ${tgt} POST_BUILD
     COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:${tgt}> $<TARGET_FILE_DIR:${tgt}>/${tgt}.bin

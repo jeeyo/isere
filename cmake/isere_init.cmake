@@ -3,6 +3,7 @@
 #
 #   ISERE_BOARD (or TARGET_PLATFORM)   linux (default), frdm-k64f
 #   ISERE_JS_ENGINE                    quickjs or jerryscript (default: the board's first)
+#   ISERE_WITH_STORAGE, ISERE_STORAGE_KB
 #   ISERE_WITH_OTEL, ISERE_OTEL_HOST, ISERE_OTEL_PORT, DEBUG, ISERE_BUILD_ID, ISERE_BOARD_ENV
 #
 # Afterwards: project(), then isere_init(), then isere_add_app() (cmake/isere.cmake).
@@ -60,6 +61,7 @@ option(DEBUG "Debug mode" OFF)
 option(ISERE_WITH_OTEL "OpenTelemetry exporter" OFF)
 set(ISERE_OTEL_HOST "127.0.0.1" CACHE STRING "OpenTelemetry Collector OTLP/HTTP host")
 set(ISERE_OTEL_PORT 4318 CACHE STRING "OpenTelemetry Collector OTLP/HTTP port")
+option(ISERE_WITH_STORAGE "Persistent storage for isère itself (include/storage.h; in development)" OFF)
 # empty: computed per app from the app's and isère's git commits (isere_add_app)
 set(ISERE_BUILD_ID "" CACHE STRING "Build identifier served at /__version")
 
@@ -87,5 +89,11 @@ endif()
 # what the chosen features need, and what the board can't have
 include("${ISERE_DIR}/cmake/features.cmake")
 isere_resolve_features()
+
+# unless the board has set its own default
+set(ISERE_STORAGE_KB 64 CACHE STRING "What a board sets aside for it, at least 20 KB")
+if(ISERE_WITH_STORAGE AND (NOT ISERE_STORAGE_KB MATCHES "^[0-9]+$" OR ISERE_STORAGE_KB LESS 20))
+  message(FATAL_ERROR "ISERE_STORAGE_KB must be a number of at least 20, not '${ISERE_STORAGE_KB}'")
+endif()
 
 include("${ISERE_DIR}/cmake/isere.cmake")

@@ -7,19 +7,24 @@
 #   ISERE_FEATURE_<ID>_NOTICES   whose licence notices a firmware with it must carry
 #   ISERE_FEATURE_<ID>_DETAIL    more for the summary; a board or isere.cmake may set it
 #   ISERE_FEATURE_<ID>_UNAVAILABLE   this copy of isère, the npm package, can't build it
+#   ISERE_FEATURE_<ID>_INTERNAL  only other features use it, so it isn't suggested
 #
 # A board that can't have one lists it in ISERE_BOARD_LACKS (platform_features.cmake).
 
 include_guard(GLOBAL)
 
-set(ISERE_FEATURES OTEL)
+set(ISERE_FEATURES OTEL STORAGE)
 
 set(ISERE_FEATURE_OTEL_NAME "OpenTelemetry metrics")
-set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)")
+set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)"
+  "librdkafka (BSD-2-Clause)")
 # isère's npm package leaves out what only this needs, so there it isn't suggested
 if(NOT IS_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../3rdparty/nanopb")
   set(ISERE_FEATURE_OTEL_UNAVAILABLE ON)
 endif()
+
+set(ISERE_FEATURE_STORAGE_NAME "persistent storage")
+set(ISERE_FEATURE_STORAGE_INTERNAL ON)
 
 # Turns on what the chosen features need, and stops if the board can't have it. Sets
 # ISERE_FEATURE_<ID>_FOR to the feature that asked. A macro: it sets the caller's variables.
@@ -86,7 +91,8 @@ function(isere_build_summary app out)
         string(APPEND text " (for ${ISERE_FEATURE_${by}_NAME})")
       endif()
       list(APPEND notices ${ISERE_FEATURE_${id}_NOTICES})
-    elseif(NOT id IN_LIST ISERE_BOARD_LACKS AND NOT ISERE_FEATURE_${id}_UNAVAILABLE)
+    elseif(NOT id IN_LIST ISERE_BOARD_LACKS AND NOT ISERE_FEATURE_${id}_UNAVAILABLE
+           AND NOT ISERE_FEATURE_${id}_INTERNAL)
       string(APPEND more "\n     without     ${ISERE_FEATURE_${id}_NAME} (-DISERE_WITH_${id}=ON)")
     endif()
   endforeach()

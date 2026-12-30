@@ -5,7 +5,7 @@
 #
 # <target> is an ordinary executable afterwards. Call both in the top-level CMakeLists.txt.
 # Targets isère creates: isere_core, isere_quickjs, isere_jerry_internal, isere_mbedtls,
-# jerry-core, jerry-ext, amalgam, otelproto. A board may add its own.
+# jerry-core, jerry-ext, amalgam, otelproto, isere_littlefs. A board may add its own.
 
 include_guard(GLOBAL)
 
@@ -137,6 +137,11 @@ function(_isere_build_core)
   if(ISERE_WITH_OTEL)
     list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/src/otel.c)
   endif()
+  if(ISERE_WITH_STORAGE)
+    include(${ISERE_DIR}/cmake/storage.cmake)
+    isere_storage_sources(${TARGET_PLATFORM} storage_sources)
+    list(APPEND ISERE_CORE_SOURCES ${storage_sources})
+  endif()
 
   # the board's FreeRTOS port, heap, drivers: appended to ISERE_CORE_SOURCES
   include(${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_sources.cmake OPTIONAL)
@@ -219,6 +224,17 @@ function(_isere_build_core)
       ${OTELPROTO_DIR}/opentelemetry/proto/common/v1/common.proto
       ${OTELPROTO_DIR}/opentelemetry/proto/resource/v1/resource.proto)
     list(APPEND libs otelproto)
+  endif()
+
+  if(ISERE_WITH_STORAGE)
+    math(EXPR storage_size "${ISERE_STORAGE_KB} * 1024")
+    target_compile_definitions(isere_core PUBLIC ISERE_WITH_STORAGE ISERE_STORAGE_SIZE=${storage_size})
+    if(ISERE_STORAGE_CACHE_SIZE)
+      target_compile_definitions(isere_core PUBLIC ISERE_STORAGE_CACHE_SIZE=${ISERE_STORAGE_CACHE_SIZE})
+    endif()
+    if(TARGET isere_littlefs)
+      list(APPEND libs isere_littlefs)
+    endif()
   endif()
 
   target_compile_definitions(isere_core PUBLIC
@@ -361,6 +377,12 @@ function(isere_add_app tgt)
     string(STRIP "${app} ${version}" app)
   endif()
   set(ISERE_FEATURE_OTEL_DETAIL "sent to ${ISERE_OTEL_HOST}:${ISERE_OTEL_PORT}")
+  if(TARGET isere_littlefs)
+    set(ISERE_FEATURE_STORAGE_DETAIL "${ISERE_STORAGE_KB} KB set aside")
+    set(ISERE_FEATURE_STORAGE_NOTICES "littlefs (BSD-3-Clause)")
+  else()
+    set(ISERE_FEATURE_STORAGE_DETAIL "in files")
+  endif()
   isere_build_summary("${app}" summary)
   message(STATUS "${summary}")
 endfunction()

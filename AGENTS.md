@@ -242,7 +242,7 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 
   It also lists any optional features, why each is there, and the licence notices they add. A feature the board can't have stops the build.
 - The Linux build runs on Linux only (in Docker on a Mac); the board build works on macOS and Linux.
-- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. `ISERE_WITH_OTEL` needs one: the package leaves out what only it uses.
+- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. `ISERE_WITH_OTEL` and, on a board, `ISERE_WITH_STORAGE` need one: the package leaves out what only they use.
 - The board is chosen per build directory and can't change in one. The `<target>` name is the first argument of `isere_add_app` in `CMakeLists.txt`.
 
 ### Boards

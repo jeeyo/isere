@@ -28,6 +28,9 @@ inputs:
   build-dir:
     description: Where to build
     default: build
+  storage:
+    description: "true builds with ISERE_WITH_STORAGE (in development)"
+    default: "false"
 
 runs:
   using: composite
@@ -36,6 +39,7 @@ runs:
       shell: bash
       env:
         BOARD: ${{ inputs.board }}
+        STORAGE: ${{ inputs.storage }}
       run: |
         modules="3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls"
         case "$BOARD" in
@@ -43,6 +47,7 @@ runs:
           frdm-k64f) modules="$modules 3rdparty/lwip" ;;
           *) echo "::error::build-app doesn't know the board '$BOARD'"; exit 1 ;;
         esac
+        if [ "$STORAGE" = true ]; then modules="$modules 3rdparty/littlefs"; fi
         isere="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
         # the npm package has the libraries in it, and git there would act on the app's repository
         [ -e "$isere/.git" ] || exit 0
@@ -68,8 +73,11 @@ runs:
         ENGINE: ${{ inputs.engine || inputs.runtime }}
         SOURCE: ${{ inputs.source }}
         BUILD: ${{ inputs.build-dir }}
+        STORAGE: ${{ inputs.storage }}
       run: |
-        cmake -S "$SOURCE" -B "$BUILD" -DISERE_BOARD="$BOARD" \
+        storage=OFF
+        if [ "$STORAGE" = true ]; then storage=ON; fi
+        cmake -S "$SOURCE" -B "$BUILD" -DISERE_BOARD="$BOARD" -DISERE_WITH_STORAGE="$storage" \
           ${ENGINE:+-DISERE_JS_ENGINE="$ENGINE"} \
           ${ARM_TOOLCHAIN_PATH:+-DARM_TOOLCHAIN_PATH="$ARM_TOOLCHAIN_PATH"}
         cmake --build "$BUILD" -j"$(nproc)"
