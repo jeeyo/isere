@@ -23,6 +23,8 @@
 
 typedef struct {
   isere_request_t *run;     // NULL when none is going
+  int pending;
+  uint64_t pending_ms;       // first slot queued for the next loop turn
   uint64_t waiting_ms;      // the run that starts when that one has ended; 0 for none
   isere_timer_t next;       // starts it
   isere_cron_stats_t stats;
@@ -32,6 +34,8 @@ static struct {
   isere_logger_t *logger;
   cron_t *crons;
   isere_timer_t tick;
+  isere_timer_t dispatch;
+  uint32_t next_cron;
   int64_t minute;           // the last one looked at; 0 until the clock is set
   uint64_t limit_ms;
   int route;                // index.js's
@@ -88,13 +92,11 @@ static void __on_next(isere_timer_t *timer)
   }
 }
 
-static void __start(uint32_t i, uint64_t scheduled_ms)
+static int __try_start(uint32_t i, uint64_t scheduled_ms)
 {
   cron_t *c = &__c.crons[i];
   if (c->run != NULL) {
-    c->stats.skipped += c->waiting_ms != 0;
-    c->waiting_ms = scheduled_ms;
-    return;
+    return -1;
   }
 
   isere_request_t *req = isere_calloc(1, sizeof(isere_request_t));
@@ -109,7 +111,7 @@ static void __start(uint32_t i, uint64_t scheduled_ms)
     c->run = req;
     c->stats.running = 1;
     if (isere_engine_dispatch(req) == 0) {
-      return;  // it may have ended, and req with it
+      return 0;  // it may have ended, and req with it
     }
     c->run = NULL;
     c->stats.running = 0;
@@ -117,6 +119,49 @@ static void __start(uint32_t i, uint64_t scheduled_ms)
   }
   c->stats.skipped++;
   __c.logger->error(CRON_LOG_TAG, "no memory to run \"%s\"", isere_app.crons[i].expression);
+  return -1;
+}
+
+static int __queue(uint32_t i, uint64_t scheduled_ms)
+{
+  cron_t *c = &__c.crons[i];
+  if (c->run != NULL || c->pending) {
+    return -1;
+  }
+  c->pending = 1;
+  c->pending_ms = scheduled_ms;
+  if (!__c.dispatch.active) {
+    isere_timer_start(&__c.dispatch, 1);
+  }
+  return 0;
+}
+
+static void __dispatch_next(isere_timer_t *timer)
+{
+  for (uint32_t scanned = 0; scanned < isere_app.num_crons; scanned++) {
+    uint32_t i = __c.next_cron;
+    __c.next_cron = (i + 1) % isere_app.num_crons;
+    cron_t *c = &__c.crons[i];
+    if (c->pending) {
+      uint64_t scheduled_ms = c->pending_ms;
+      c->pending = 0;
+      __try_start(i, scheduled_ms);
+      if (c->run == NULL && c->waiting_ms != 0) {
+        isere_timer_start(&c->next, 1);
+      }
+      isere_timer_start(timer, 1);
+      return;
+    }
+  }
+}
+
+static void __start(uint32_t i, uint64_t scheduled_ms)
+{
+  if (__queue(i, scheduled_ms) != 0) {
+    cron_t *c = &__c.crons[i];
+    c->stats.skipped += c->waiting_ms != 0;
+    c->waiting_ms = scheduled_ms;
+  }
 }
 
 int isere_cron_run(uint32_t i, uint64_t scheduled_ms)
@@ -124,6 +169,7 @@ int isere_cron_run(uint32_t i, uint64_t scheduled_ms)
   if (__c.crons == NULL || i >= isere_app.num_crons) {
     return -1;
   }
+  // Manual starts report acceptance even when the requested slot is already busy.
   __start(i, scheduled_ms);
   return 0;
 }
@@ -137,8 +183,8 @@ static void __on_tick(isere_timer_t *timer)
 
   uint64_t now = __now_ms();
   int64_t minute = (int64_t)(now / 60000);
-  if (__c.minute == 0 || minute < __c.minute - 1) {
-    // the first look at the clock, or it was set back: the minute that has begun isn't due
+  if (__c.minute == 0) {
+    // The first look at the clock establishes the starting minute.
     __c.minute = minute;
   }
   if (minute > __c.minute + CATCH_UP_MINUTES) {
@@ -199,6 +245,7 @@ int isere_cron_start(isere_logger_t *logger)
     logger->warning(CRON_LOG_TAG, "the clock isn't set, so no cron starts until it is");
   }
   isere_timer_init(&__c.tick, __on_tick, NULL);
+  isere_timer_init(&__c.dispatch, __dispatch_next, NULL);
   if (__c.clock_speed > 0) {
     isere_timer_start(&__c.tick, 0);
   }
@@ -211,8 +258,10 @@ void isere_cron_stop(void)
     return;
   }
   isere_timer_stop(&__c.tick);
+  isere_timer_stop(&__c.dispatch);
   for (uint32_t i = 0; i < isere_app.num_crons; i++) {
     __c.crons[i].waiting_ms = 0;
+    __c.crons[i].pending = 0;
     isere_timer_stop(&__c.crons[i].next);
   }
 }

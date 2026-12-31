@@ -103,10 +103,10 @@ export default {
 - **Syntax:** minute, hour, day of the month, month and weekday, in **UTC**. Each is `*` or a list of values, ranges and steps (`5`, `1-5`, `*/10`, `8-18/2`), and months and weekdays also go by name (`JAN`, `MON-FRI`). **Weekdays count from 1, Sunday, to 7**, unlike most crons. `L` is the month's last day (`L-3` three before it), `15W` the nearest day from Monday to Friday, `FRIL` the month's last Friday and `MON#1` its first Monday. With both a day and a weekday, either will do. A mistake stops the build. At most 32 crons.
 - **A run is over** when what `scheduled()` returned and everything given to `ctx.waitUntil()` have settled. Then its timers, `fetch`es and sockets are cancelled, as after a response. What it returns is ignored.
 - **Limits:** 60 s for a run. Each stretch without an `await` has the 5 s of a request, because runs share the engine with requests: a busy loop holds up both.
-- **A run that throws, or has a promise reject, isn't repeated.** It is logged and counted under `crons` in `/__metrics`.
+- **A scheduled slot is attempted at most once.** A run that throws or rejects is logged and counted under `crons` in `/__metrics`. On a single device the schedule is tracked in memory while it runs. A backward clock correction during the same boot does not replay slots. On reboot the scheduler starts with the next minute on its clock.
 - **A cron never overlaps itself:** a run that is due while the last is still going starts after it, and of several only the latest. Different crons run at the same time.
 - **Missed runs are not made up for:** those due while the device was off, or before its clock was set. A board sets its clock by SNTP, so without it no cron runs.
-- **To try one** without waiting: run the Linux build with `ISERE_TEST_SCHEDULED=1` and `curl 'http://127.0.0.1:8080/__scheduled?cron=*/5+*+*+*+*'` (`&time=<ms>` for another `scheduledTime`). It answers 202 as the run starts.
+- **To try one** without waiting: run the Linux build with `ISERE_TEST_SCHEDULED=1` and `curl 'http://127.0.0.1:8080/__scheduled?cron=*/5+*+*+*+*'` (`&time=<ms>` for another `scheduledTime`). It answers 202 when the run is accepted.
 
 ## What exists in JS
 

@@ -1454,6 +1454,30 @@ void js_vm_leave(js_vm_t *vm)
   __current = __current_vm != NULL ? __current_vm->context : NULL;
 }
 
+static void __promise_context(jerry_promise_event_type_t event, jerry_value_t object,
+  jerry_value_t value, void *opaque)
+{
+  if (event == JERRY_PROMISE_EVENT_AFTER_REACTION_JOB || event == JERRY_PROMISE_EVENT_ASYNC_AFTER_RESOLVE ||
+      event == JERRY_PROMISE_EVENT_ASYNC_AFTER_REJECT) {
+    isere_js_job_leave();
+    return;
+  }
+  if (!jerry_value_is_object(object)) {
+    return;
+  }
+  jerry_value_t key = jerry_string_sz("isere:job-owner");
+  if (event == JERRY_PROMISE_EVENT_CREATE || event == JERRY_PROMISE_EVENT_ASYNC_AWAIT) {
+    jerry_value_t owner = jerry_number(isere_js_job_owner());
+    jerry_object_set_internal(object, key, owner);
+    jerry_value_free(owner);
+  } else {
+    jerry_value_t owner = jerry_object_get_internal(object, key);
+    isere_js_job_enter(jerry_value_is_number(owner) ? (uint32_t)jerry_value_as_number(owner) : 0);
+    jerry_value_free(owner);
+  }
+  jerry_value_free(key);
+}
+
 js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
 {
   if (!__crypto_ready) {
@@ -1487,6 +1511,8 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   }
   __current = NULL;
   jerry_init(JERRY_INIT_EMPTY);
+  jerry_promise_on_event(JERRY_PROMISE_EVENT_FILTER_CREATE | JERRY_PROMISE_EVENT_FILTER_REACTION_JOB |
+    JERRY_PROMISE_EVENT_FILTER_ASYNC_MAIN | JERRY_PROMISE_EVENT_FILTER_ASYNC_REACTION_JOB, __promise_context, NULL);
   vm->context = __current;
   vm->prev = outer;
   __current_vm = vm;

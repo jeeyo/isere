@@ -7,3 +7,4 @@ To change a library: edit it in `3rdparty/<library>`, then `git -C 3rdparty/<lib
 | Patch | What it fixes |
 |---|---|
 | `jerryscript/0001-release-async-promise-on-abort.patch` | An async function aborted (by the handler deadline) after it has resumed from an `await` kept a reference to its own promise, so the promise and everything its `.then` reactions hold (about 240 B per request in isère) were never freed. `opfunc_resume_executable_object` takes that reference before resuming. It is handed over at `VM_OC_ASYNC_EXIT`, which an abort unwinds past. |
+| `quickjs/0001-carry-request-context-in-promise-reactions.patch` | Carries the isère request or cron ID from the point a promise reaction is registered to the job that executes it, including native `await` continuations. |
