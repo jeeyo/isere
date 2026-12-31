@@ -31,6 +31,8 @@ isere_add_app(my_app APP_DIRS app)
 cmake -B build-k64f -DISERE_BOARD=frdm-k64f && cmake --build build-k64f
 ```
 
+The [Pico 2 port](portable/pico2/AGENTS.md) joins a wired LAN over USB CDC-ECM through a Linux host bridge.
+
 Start with our template [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) or check out [`examples`](examples).
 
 ## Modules

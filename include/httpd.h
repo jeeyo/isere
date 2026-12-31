@@ -8,6 +8,7 @@ extern "C" {
 #include <stdint.h>
 
 #include "logger.h"
+#include "isere_config.h"
 
 #include "FreeRTOS.h"
 #include "task.h"

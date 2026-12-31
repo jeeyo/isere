@@ -1,7 +1,7 @@
 # isère's settings, read before the app's project(): the board decides the toolchain,
 # which CMake fixes at project(). Included by isere_import.cmake; apps don't include it.
 #
-#   ISERE_BOARD (or TARGET_PLATFORM)   linux (default), frdm-k64f
+#   ISERE_BOARD (or TARGET_PLATFORM)   linux (default), frdm-k64f, pico2
 #   ISERE_JS_ENGINE                    quickjs or jerryscript (default: the board's first)
 #   ISERE_NODES_KEY                    needed with "nodes" in isere.json, which turns on
 #                                      ISERE_WITH_RAFT and ISERE_WITH_STORAGE

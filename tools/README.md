@@ -32,8 +32,8 @@ Configuring ends with a summary of what the build will have: the engine, the bui
 
 | CMake option | Values | Default |
 |---|---|---|
-| `ISERE_BOARD` | `linux`, `frdm-k64f`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
-| `ISERE_JS_ENGINE` | `quickjs`, `jerryscript`; the FRDM-K64F runs only `jerryscript` | the board's: `quickjs` on Linux, `jerryscript` on the FRDM-K64F |
+| `ISERE_BOARD` | `linux`, `frdm-k64f`, `pico2`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
+| `ISERE_JS_ENGINE` | `quickjs`, `jerryscript`; the FRDM-K64F and Pico 2 run `jerryscript` | `quickjs` on Linux, `jerryscript` on the boards |
 | `CMAKE_BUILD_TYPE` | CMake's own: `Debug` for debugging, `RelWithDebInfo`, `Release`, `MinSizeRel` | `RelWithDebInfo` |
 
 **Optional features** ([`cmake/features.cmake`](../cmake/features.cmake)):

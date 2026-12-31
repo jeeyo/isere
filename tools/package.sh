@@ -57,7 +57,7 @@ library() {
   echo "| [$name](${url%.git}) | \`$commit\` | $changes |" >> "$STAGE/3rdparty/README.md"
 }
 library FreeRTOS LICENSE.md include croutine.c event_groups.c list.c queue.c stream_buffer.c tasks.c timers.c \
-  portable/MemMang portable/GCC/ARM_CM4F portable/ThirdParty/GCC/Posix
+  portable/MemMang portable/GCC/ARM_CM4F portable/GCC/ARM_CM33_NTZ/non_secure portable/ThirdParty/GCC/Posix
 library quickjs LICENSE ':(glob)*.h' quickjs.c dtoa.c libregexp.c libunicode.c
 library jerryscript LICENSE jerry-core jerry-ext
 library mbedtls LICENSE include library 3rdparty

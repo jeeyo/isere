@@ -8,6 +8,7 @@ isère keeps everything platform-specific in one folder: `portable/<platform>/`.
 |---|---|
 | [`portable/linux/`](portable/linux/) | A Linux process, using the FreeRTOS POSIX port. Used for development, tests and CI. |
 | [`portable/frdm-k64f/`](portable/frdm-k64f/) | NXP FRDM-K64F (Cortex-M4F, 256 KB SRAM), using FreeRTOS's `ARM_CM4F` port, lwIP 2.2 over the on-board Ethernet, and NXP's SDK drivers vendored in `sdk/`. Validated on hardware with `tools/hil.sh`. |
+| [`portable/pico2/`](portable/pico2/) | Raspberry Pi Pico 2 (RP2350 Cortex-M33, 520 KB SRAM), using upstream FreeRTOS and lwIP over TinyUSB CDC-ECM. Hardware validation pending. |
 
 You build a port with `cmake -DISERE_BOARD=<platform>`. The value is the folder's name.
 
@@ -35,7 +36,7 @@ portable/<platform>/
 isère is built through its CMake API (`cmake/isere.cmake`), for its own firmware and for app projects alike (see [`examples/hello-world`](examples/hello-world)). The board files plug into it:
 
 1. **`platform_features.cmake`** is included by `cmake/isere_init.cmake` before the project's `project()`, at the top level. It chooses the toolchain and sets the variables below.
-2. **`isere_init()`**, after `project()`, builds isère's core once as the target `isere_core`. It includes **`platform_sources.cmake`**, which appends the board's sources to `ISERE_CORE_SOURCES`, then **`platform_extras.cmake`**, which adds the board's include directories, definitions and libraries to `isere_core` (PUBLIC, so they reach every app).
+2. **`isere_init()`**, after `project()`, calls the optional `isere_platform_init()` hook for SDK initialization, then builds isère's core once as the target `isere_core`. It includes **`platform_sources.cmake`**, which appends the board's sources to `ISERE_CORE_SOURCES`, then **`platform_extras.cmake`**, which adds the board's include directories, definitions and libraries to `isere_core` (PUBLIC, so they reach every app).
 3. **`isere_add_app(<target> APP_DIRS ...)`** creates each firmware image from `main.c`, the app's bundle and the core, then calls **`isere_platform_target(<target>)`** if `platform_extras.cmake` defines it: the place for per-image steps such as the linker script, map file, output suffix and image conversion (`portable/frdm-k64f/platform_extras.cmake` has an example).
 
 Rules for board files:
@@ -48,6 +49,7 @@ Rules for board files:
 | Variable | Meaning |
 |---|---|
 | `ISERE_JS_ENGINES` | The engines the board can run, `quickjs` and `jerryscript`: `ISERE_JS_ENGINE` must be one of them, and is the first unless given. Required. |
+| `ISERE_BOARD_SUPPORT_DIR` | Shared directory for `logger.c` and `rtc.c` when several ports use the same files. Defaults to the board’s `src/` directory. |
 | `ISERE_BOARD_LACKS` | Optional features ([below](#optional-features)) the board can't have, such as `OTEL`. Asking for one stops the build. |
 | `ISERE_JS_STACK_KB` | C stack a JS engine may use, counted from where each stretch of JS work starts. It must be well below the httpd task's stack (see [Stacks](#effective-settings-measure-them)). Deep recursion beyond it raises a `RangeError` instead of overflowing. |
 | `JERRY_GLOBAL_HEAP_SIZE` | JerryScript's arena, in KB. isère keeps one engine instance, so this is allocated once. |

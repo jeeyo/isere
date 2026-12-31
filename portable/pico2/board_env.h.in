@@ -1,0 +1,2 @@
+#pragma once
+#define ISERE_BOARD_ENV "@PICO2_BOARD_ENV_C@"
