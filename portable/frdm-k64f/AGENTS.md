@@ -34,6 +34,7 @@ cmake --build build-k64f -j
 - The link prints memory use per region (`--print-memory-usage`): `m_text` is flash (1 MB), `m_data_2` is SRAM_U. Flash is the limit to watch as an app grows: isère with JerryScript takes about 600 KB.
 - The board is fixed per build directory (the toolchain is cached); use a new directory for another board.
 - `-DISERE_BOARD_ENV="NAME=value;..."` compiles settings in, applied with `setenv()` at boot: a board has no environment variables (`tools/hil.sh` sets the 1 s test deadline this way).
+- Set `ISERE_NTP_SERVER` in `ISERE_BOARD_ENV` to use a reachable local NTP server on networks that block public NTP. The default is `pool.ntp.org`.
 
 ## Flash and run
 
@@ -61,7 +62,7 @@ isere: FRDM-K64F, 120 MHz, build <build id>, heap <bytes> bytes
 isere: PHY id 0x0022, MAC 02:xx:xx:xx:xx:xx      MAC derived from the chip's unique ID: stable per board
 isere: link up, 100 full duplex                  (or: link down, when the cable or switch port is the problem)
 isere: ip A.B.C.D                                DHCP answered
-isere: clock set by SNTP                         (or: no SNTP answer, the clock is time since boot; after 10 s)
+isere: clock set by SNTP                         (or: no SNTP answer, the clock is time since boot, and crons wait; after 10 s)
 [httpd] <name> <version> listening on port 8080 (jerryscript)
 ```
 
@@ -115,10 +116,28 @@ ISERE_URL=http://<ip>:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mj
 
 `hil.sh` reads the board's address from the `isere: ip` line, and won't test until `/__version` reports the build it just flashed. Results go to `hil-results/<build id>/` ([`tools/README.md`](../../tools/README.md)). To check a firmware's outbound access from the board itself (for example a firewall), the e2e app has `GET /__test/fetch?url=<url>`.
 
+### Flash storage and distributed cron
+
+The flash probe uses the same littlefs port as distributed cron and runs without Ethernet:
+
+```sh
+cmake -S tests/storage/k64f -B build-k64f-storage
+cmake --build build-k64f-storage -j
+```
+
+Flash `build-k64f-storage/isere_k64f_storage_hil.elf` and watch the UART. The probe writes and syncs 500 numbered records to `hil-probe` in the storage reservation. Reset or power-cycle while it is printing `storage probe synced` lines. The next boot checks the entire recovered record before printing `storage probe recovered` and starting another batch. The recovered sequence must be at least as large as the last sequence reported synced.
+
+For a mixed cluster, use the board's DHCP address and two Linux Raft listeners reachable from the board. The two Linux processes may share an IP address if they use distinct Raft and HTTP ports and distinct `ISERE_STORAGE_DIR` directories. Build the same cron app with the same `ISERE_NODES_KEY` for both platforms, and use the same `nodes` list. If the Linux binaries are in a container, publish their Raft ports on the laptop's LAN interface.
+
+Start the board and both Linux peers, and check `/__metrics` on all three for one leader and three voting members. Stop a Linux peer and check that the board and the other Linux peer still share a leader and run crons. Restart the board while both Linux peers are up, then check that it rejoins and the cluster keeps advancing. When exercising replacement, erase only the board's test storage reservation and verify that it catches up before `nodes.voting` turns true.
+
+In a run with one FRDM-K64F and two Linux processes, the board led and completed a cron with one Linux peer stopped. Four concurrent clients completed 506 HTTP requests during the test. The board reported a minimum of 91,109 bytes of C heap free and 4,728 bytes of HTTP task stack used. The Linux peers completed the next cron when the board was halted. After its storage was erased, the board caught up, regained its vote, and helped elect a leader with one Linux peer stopped.
+
 ## Known quirks
 
 - **OpenSDA firmware.** A board still running the 2014 mbed interface firmware can drop off USB after a failed transfer; replug it. DAPLink `k20dx_frdmk64f_0x5000` builds don't start under that firmware's 2014 bootloader (v0201): keep the mbed interface firmware on such a board.
 - **The CPU never sleeps.** There is no idle hook or tickless idle, so FreeRTOS's idle task spins and the board draws about the same power idle as under load.
 - **HTTPS `fetch` fails unless the app embeds a CA:** the board has no file system to read one from. Give `isere_add_app` a `CA_FILE` ([CA certificates](../../AGENTS.md#ca-certificates)); plain HTTP always works.
-- **Persistent storage is unproven here.** `ISERE_WITH_STORAGE` reserves the last 64 KB of flash (`ISERE_STORAGE_KB`) and builds, but `src/block_device.c` has not run on a board yet. While it writes or erases (13 ms a sector, at most 113 ms), the whole board stands still. `program` leaves the area alone; a mass erase empties it.
+- **Persistent storage reserves the last 64 KB of flash by default** (`ISERE_STORAGE_KB`). While the flash driver writes or erases (13 ms a sector, at most 113 ms), the whole board stands still. `program` leaves the reservation alone. The flash probe recovered intact records on hardware after resets during writes.
+- **Cluster builds reserve lwIP sockets for Raft** in addition to the app's four HTTP connections. The reservation is sized from the number of devices in the manifest.
 - **Only 4 connections:** more are queued or answered 503, and a slow client holds one.

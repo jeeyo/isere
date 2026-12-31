@@ -30,6 +30,7 @@ struct js_vm {
   jerry_context_t *context;
   jerry_value_t dispatch;
   jerry_value_t ws_dispatch;  // __isere_dispatch.ws: socket events
+  jerry_value_t scheduled;  // __isere_dispatch.scheduled: crons
   jerry_value_t *modules;   // per app module, once loaded
   jerry_value_t builtin;    // 'isere:sockets', once imported (0 before)
   size_t *resident;         // per app module, measured while loading it
@@ -372,6 +373,12 @@ NATIVE(__n_part)
   jerry_value_t fn = jerry_run(script);
   jerry_value_free(script);
   return fn;
+}
+
+NATIVE(__n_run_ended)
+{
+  isere_js_run_ended(__arg_u32(args, argc, 0), argc > 1 && jerry_value_to_boolean(args[1]));
+  return jerry_undefined();
 }
 
 NATIVE(__n_respond)
@@ -1447,6 +1454,30 @@ void js_vm_leave(js_vm_t *vm)
   __current = __current_vm != NULL ? __current_vm->context : NULL;
 }
 
+static void __promise_context(jerry_promise_event_type_t event, jerry_value_t object,
+  jerry_value_t value, void *opaque)
+{
+  if (event == JERRY_PROMISE_EVENT_AFTER_REACTION_JOB || event == JERRY_PROMISE_EVENT_ASYNC_AFTER_RESOLVE ||
+      event == JERRY_PROMISE_EVENT_ASYNC_AFTER_REJECT) {
+    isere_js_job_leave();
+    return;
+  }
+  if (!jerry_value_is_object(object)) {
+    return;
+  }
+  jerry_value_t key = jerry_string_sz("isere:job-owner");
+  if (event == JERRY_PROMISE_EVENT_CREATE || event == JERRY_PROMISE_EVENT_ASYNC_AWAIT) {
+    jerry_value_t owner = jerry_number(isere_js_job_owner());
+    jerry_object_set_internal(object, key, owner);
+    jerry_value_free(owner);
+  } else {
+    jerry_value_t owner = jerry_object_get_internal(object, key);
+    isere_js_job_enter(jerry_value_is_number(owner) ? (uint32_t)jerry_value_as_number(owner) : 0);
+    jerry_value_free(owner);
+  }
+  jerry_value_free(key);
+}
+
 js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
 {
   if (!__crypto_ready) {
@@ -1480,6 +1511,8 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   }
   __current = NULL;
   jerry_init(JERRY_INIT_EMPTY);
+  jerry_promise_on_event(JERRY_PROMISE_EVENT_FILTER_CREATE | JERRY_PROMISE_EVENT_FILTER_REACTION_JOB |
+    JERRY_PROMISE_EVENT_FILTER_ASYNC_MAIN | JERRY_PROMISE_EVENT_FILTER_ASYNC_REACTION_JOB, __promise_context, NULL);
   vm->context = __current;
   vm->prev = outer;
   __current_vm = vm;
@@ -1504,6 +1537,7 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
   __set_native(natives, "part", __n_part);
   __set_native(natives, "btoa", __n_btoa);
   __set_native(natives, "respond", __n_respond);
+  __set_native(natives, "runEnded", __n_run_ended);
   __set_native(natives, "wsSend", __n_ws_send);
   __set_native(natives, "wsClose", __n_ws_close);
   __set_native(natives, "verify", __n_verify);
@@ -1559,7 +1593,8 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
       ok = jerry_value_is_function(vm->dispatch);
       if (ok) {
         vm->ws_dispatch = jerry_object_get_sz(vm->dispatch, "ws");
-        ok = jerry_value_is_function(vm->ws_dispatch);
+        vm->scheduled = jerry_object_get_sz(vm->dispatch, "scheduled");
+        ok = jerry_value_is_function(vm->ws_dispatch) && jerry_value_is_function(vm->scheduled);
       }
     }
     jerry_value_free(r);
@@ -1619,6 +1654,7 @@ uint32_t js_vm_free(js_vm_t *vm)
   } else {
     jerry_value_free(vm->dispatch);
     jerry_value_free(vm->ws_dispatch);
+    jerry_value_free(vm->scheduled);
     for (uint32_t i = 0; i < isere_app.num_modules; i++) {
       if (vm->modules[i] != 0) {
         jerry_value_free(vm->modules[i]);
@@ -1688,6 +1724,28 @@ static int __dispatch(js_vm_t *vm, isere_request_t *req)
   int ret = 0;
   if (jerry_value_is_exception(r)) {
     __print_exception(r, "dispatch");
+    ret = -1;
+  }
+  jerry_value_free(r);
+  return ret;
+}
+
+static int __scheduled(js_vm_t *vm, isere_request_t *req)
+{
+  jerry_value_t args[4] = {
+    jerry_number(req->route),
+    jerry_number(req->id),
+    jerry_string_sz(req->cron),
+    jerry_number((double)req->scheduled_ms),
+  };
+  jerry_value_t undefined = jerry_undefined();
+  jerry_value_t r = jerry_call(vm->scheduled, undefined, args, 4);
+  for (int i = 0; i < 4; i++) {
+    jerry_value_free(args[i]);
+  }
+  int ret = 0;
+  if (jerry_value_is_exception(r)) {
+    __print_exception(r, "scheduled");
     ret = -1;
   }
   jerry_value_free(r);
@@ -1869,6 +1927,15 @@ int js_vm_dispatch(js_vm_t *vm, isere_request_t *req)
   int r = -1;
   if (!vm->dead) {
     GUARD(vm, r = __dispatch(vm, req), r = -1);
+  }
+  return r;
+}
+
+int js_vm_scheduled(js_vm_t *vm, isere_request_t *req)
+{
+  int r = -1;
+  if (!vm->dead) {
+    GUARD(vm, r = __scheduled(vm, req), r = -1);
   }
   return r;
 }

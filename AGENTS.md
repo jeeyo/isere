@@ -8,7 +8,7 @@ Change the app, not isère: an isère change belongs in isère's own repository,
 
 ```
 CMakeLists.txt        include(node_modules/@jeeyo/isere/cmake/isere_import.cmake) → project() → isere_init() → isere_add_app(<target> APP_DIRS app)
-isere.json            the app's name, description, version and env
+isere.json            the app's name, description, version, env, crons and nodes
 jsconfig.json         types for the editor, from isère
 package.json          the isère version; package-lock.json pins it
 app/index.js          the handler: every request that isn't a file in app/
@@ -31,13 +31,16 @@ At the repository root, next to `CMakeLists.txt` (not in `app/`, where every fil
   "name": "hello-world",
   "description": "A starting point for an isère app",
   "version": "0.1.0",
-  "env": { "greeting": "hello" }
+  "env": { "greeting": "hello" },
+  "triggers": { "crons": ["*/5 * * * *"] }
 }
 ```
 
 - **`env`** reaches the handler as its `env` argument. On the Linux build, the `ISERE_CONFIG` environment variable (JSON) is merged over it.
 - **`name`** (default: the CMake target) and **`version`** (the app's own, in any scheme) are reported at `GET /__version` and in the boot log. They may only use letters, digits and `. _ - @ /` (name) or `. + _ -` (version).
 - **`description`** is embedded, for whoever reads the firmware.
+- **`triggers.crons`** says when to call the handler's `scheduled()`; see [Crons](#crons).
+- **`nodes`** lists the devices that share the crons; see [Crons on several devices](#crons-on-several-devices).
 - Any other key fails the build, so a typo doesn't go unnoticed.
 
 ## What each file in app/ is
@@ -82,7 +85,51 @@ export default {
 - Redirects are ordinary responses: `new Response(null, { status: 302, headers: { location: target } })`.
 - A thrown error or a rejected promise answers **500**; a handler that hasn't answered after **5 s** gets **504**, and a busy loop is interrupted at that deadline.
 - Modules import each other with relative names: `import { verify } from './jwt.js'`. Module-level state (caches, counters) persists across requests; it is lost if the engine instance is replaced after an out-of-memory error.
-- **Work ends with the response.** When a handler responds, isère cancels that request's pending timers and `fetch`es and closes its sockets. `ctx.waitUntil(promise)` exists for compatibility but does not extend the request, so finish everything before responding.
+- **Work ends with the response.** When a handler responds, isère cancels that request's pending timers and `fetch`es and closes its sockets. `ctx.waitUntil(promise)` does not extend a request (only a [cron's run](#crons) waits for it), so finish everything before responding.
+
+## Crons
+
+`triggers.crons` in `isere.json` lists when to run the handler's `scheduled()`, as [on Workers](https://developers.cloudflare.com/workers/configuration/cron-triggers/):
+
+```js
+export default {
+  async fetch(request, env, ctx) { ... },
+  async scheduled(controller, env, ctx) {
+    if (controller.cron === '0 0 * * *') await cleanUp(env)   // the expression as isere.json has it
+    else await poll(env, controller.scheduledTime)            // when it was due, in ms since 1970
+  },
+}
+```
+
+- **Syntax:** minute, hour, day of the month, month and weekday, in **UTC**. Each is `*` or a list of values, ranges and steps (`5`, `1-5`, `*/10`, `8-18/2`), and months and weekdays also go by name (`JAN`, `MON-FRI`). **Weekdays count from 1, Sunday, to 7**, unlike most crons. `L` is the month's last day (`L-3` three before it), `15W` the nearest day from Monday to Friday, `FRIL` the month's last Friday and `MON#1` its first Monday. With both a day and a weekday, either will do. A mistake stops the build. At most 32 crons.
+- **A run is over** when what `scheduled()` returned and everything given to `ctx.waitUntil()` have settled. Then its timers, `fetch`es and sockets are cancelled, as after a response. What it returns is ignored.
+- **Limits:** 60 s for a run. Each stretch without an `await` has the 5 s of a request, because runs share the engine with requests: a busy loop holds up both.
+- **A scheduled slot is attempted at most once.** A run that throws or rejects is logged and counted under `crons` in `/__metrics`. On a single device the schedule is tracked in memory while it runs. A backward clock correction during the same boot does not replay slots. On reboot the scheduler starts with the next minute on its clock.
+- **A cron never overlaps itself on one device.** A run that is due while the last is still going waits, and of several only the latest waits. Different crons can run at the same time.
+- **Missed runs are not made up for:** those due while the device was off, or before its clock was set ([several devices](#crons-on-several-devices) do make up for them). A board sets its clock by SNTP, so without it no cron runs.
+- **To try one** without waiting: run the Linux build with `ISERE_TEST_SCHEDULED=1` and `curl 'http://127.0.0.1:8080/__scheduled?cron=*/5+*+*+*+*'` (`&time=<ms>` for another `scheduledTime`). It answers 202 as the run starts or is queued behind a run of the same cron.
+
+### Crons on several devices
+
+With `nodes`, several devices share the crons: they agree among themselves which of them runs each, and carry on when some are down. No database or other server is involved.
+
+```json
+{
+  "triggers": { "crons": ["*/5 * * * *", "0 0 * * *"] },
+  "nodes": ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
+}
+```
+
+- **All devices get the same build.** Each finds itself in the list by its IPv4 address, so a board needs a fixed one (a DHCP reservation, say). They talk to each other on TCP port 7171, or the one in the list (`192.0.2.11:7000`). Two to seven devices; three can do without one, five without two, two without none, so use an odd number.
+- **They need a key they share**, by which they know each other: `openssl rand -hex 32`, given to every build as `-DISERE_NODES_KEY=<key>` or in the environment. Not in `isere.json`, which is usually public. Without it the build stops. It proves who sent a message but doesn't hide it, and whoever can read a device's flash or binary can read the key.
+- **The leader commits a claim before calling the handler.** The cron expression and scheduled UTC minute identify the slot. Once claimed, the slot stays consumed even if the leader fails before calling `scheduled()` or the handler fails partway through. Later slots can still run.
+- **When the leader fails, another can take over once it wins an election.** It makes up unclaimed runs up to five minutes late one by one, and of older ones only the latest.
+- **Every claim needs a majority.** HTTP works on each device even without a majority. `nodes` in `/__metrics` says what a device sees: the leader, and how many it is `in_touch` with, itself included.
+- **The devices save claims**, on Linux in `ISERE_STORAGE_DIR` and on a board in flash. The build warns when the schedule would wear out the flash within five years. Changing the members creates a fresh cluster, while reordering the list preserves it. At-most-once applies within one cluster while its committed state is recoverable.
+- **Every device needs the time**, and takes part once its clock is set. For a new claim, a majority must report clocks within one minute of the leader's clock and have reached the slot's minute. If a majority advances together and then corrects its clock, previously consumed minutes still stay consumed.
+- **First start** needs every configured device online at once so they can save the same list of founding storage IDs. A replacement with empty storage waits to hear from every peer, then catches up before it votes. The other devices keep running crons if they still have a voting majority. `nodes.voting` in `/__metrics` shows whether a device can vote.
+- **Storage erased during first start** can leave formation waiting indefinitely if no device finished founding. In that case a coordinated reset of storage on all devices starts a fresh cluster. Storage created by the earlier `ISERE_NODES_NEW` prototype has no founding record and requires a fresh cluster.
+- **Tested on Linux and in a mixed cluster** with one FRDM-K64F and two Linux processes. The board led, ran a cron, and regained its vote after its flash storage was erased.
 
 ## What exists in JS
 
@@ -242,7 +289,7 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 
   It also lists any optional features, why each is there, and the licence notices they add. A feature the board can't have stops the build.
 - The Linux build runs on Linux only (in Docker on a Mac); the board build works on macOS and Linux.
-- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. `ISERE_WITH_OTEL`, `ISERE_WITH_RAFT` and, on a board, `ISERE_WITH_STORAGE` need one: the package leaves out what only they use.
+- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. `ISERE_WITH_OTEL` needs one: the package leaves out what only it uses.
 - The board is chosen per build directory and can't change in one. The `<target>` name is the first argument of `isere_add_app` in `CMakeLists.txt`.
 
 ### Boards
@@ -272,7 +319,7 @@ isère's `README.md` and `PORTING.md` (next to this file) have the details behin
 
 isère and its apps must not have to become LGPL or GPL. **Before moving a submodule in `3rdparty/` to another commit, or adding one, compare its licence file at the old and new commits** (`git -C 3rdparty/<name> diff <old> <new> -- 'LICENSE*' 'COPYING*'`), and look for files with a licence of their own among the sources isère compiles. If the terms got stricter, stop and ask the maintainer.
 
-- **dqlite** (`ISERE_WITH_RAFT`) is LGPL-3.0 **with an exception for static linking**. Firmware links it statically, and without the exception whoever distributes it would have to give users the app's object code or source for relinking, so an upgrade that drops or narrows the exception is not acceptable. Compile its files unmodified and keep isère's adaptations in `src/raft/compat`: changes to dqlite's own files must be published under the LGPL.
+- **dqlite** (`ISERE_WITH_RAFT`, which `nodes` in `isere.json` turns on) is LGPL-3.0 **with an exception for static linking**. Firmware links it statically, and without the exception whoever distributes it would have to give users the app's object code or source for relinking, so an upgrade that drops or narrows the exception is not acceptable. Compile its files unmodified and keep isère's adaptations in `src/raft/compat`: changes to dqlite's own files must be published under the LGPL.
 - **Mbed TLS** is Apache-2.0 *or* GPL-2.0-or-later, and isère uses it under Apache-2.0: an upgrade must keep that choice.
 - **NXP's SDK** repository is under NXP's own agreement: only take files marked BSD-3-Clause into `portable/frdm-k64f/sdk/`.
 - The rest are permissive (MIT, BSD, Apache-2.0, ISC, Zlib, Unicode) and ask for their notices to go with the firmware. That includes newlib, which the board toolchain links in: check it when changing the toolchain.

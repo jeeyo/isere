@@ -12,6 +12,14 @@ const handler: ExportedHandler<{ greeting: string }> = {
     return Response.json({ ok: true }, { status: 201, headers: { 'x-a': 'b', 'x-left-out': undefined } })
   },
 }
+const cronOnly: ExportedHandler = {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(fetch(`https://example.com/${controller.scheduledTime}`))
+    if (controller.cron === '0 0 * * *') controller.noRetry()
+    // @ts-expect-error a controller has no request
+    controller.request
+  },
+}
 // @ts-expect-error a handler answers with a Response or a string
 const wrong: ExportedHandler = { fetch: () => ({ hello: 'world' }) }
 

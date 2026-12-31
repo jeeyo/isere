@@ -2,7 +2,7 @@
 
 isère is licensed under [Apache-2.0](LICENSE). A firmware or binary built from it also contains third-party code, listed below. **If you distribute one, include this file and the `licenses/` folder with it.** isère and your app keep their own licences.
 
-Everything here is permissively licensed except dqlite, which is [LGPL-3.0 with a static-linking exception](#dqlite) and only built in with `ISERE_WITH_RAFT`, and [libgcc](#newlib-and-libgcc), whose exception covers ordinary use.
+Everything here is permissively licensed except dqlite, which is [LGPL-3.0 with a static-linking exception](#dqlite) and only built in with `ISERE_WITH_RAFT`, which `nodes` in `isere.json` turns on, and [libgcc](#newlib-and-libgcc), whose exception covers ordinary use.
 
 | Component | In builds | Licence | Text |
 |---|---|---|---|

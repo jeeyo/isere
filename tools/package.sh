@@ -6,8 +6,7 @@
 # The package is staged in build-package/isere: isère's tracked files that an app builds with,
 # and from each library in 3rdparty/ only the parts compiled, at the commits isère pins, with
 # patches/ applied. (Packing the repository itself would drop files: npm follows the libraries'
-# own .gitignore files.) Not in it: what only ISERE_WITH_OTEL, ISERE_WITH_RAFT and, on a board,
-# ISERE_WITH_STORAGE (littlefs) need.
+# own .gitignore files.) Not in it: what only ISERE_WITH_OTEL needs.
 #
 # Needs git, node and npm, and the submodules listed below.
 set -euo pipefail
@@ -21,7 +20,7 @@ mkdir -p "$STAGE"
 git ls-files -z --error-unmatch -- \
   AGENTS.md README.md PORTING.md LICENSE THIRD_PARTY_NOTICES.md licenses \
   cmake include lib portable src types \
-  tools/README.md tools/bundle_app.cmake tools/linux.Dockerfile \
+  tools/README.md tools/bundle_app.cmake tools/cron.cmake tools/linux.Dockerfile \
   tests/postgres/lib.mjs .github/actions/build-app \
   examples/hello-world examples/jwks examples/postgres \
   | while IFS= read -r -d '' f; do
@@ -62,6 +61,9 @@ library FreeRTOS LICENSE.md include croutine.c event_groups.c list.c queue.c str
 library quickjs LICENSE ':(glob)*.h' quickjs.c dtoa.c libregexp.c libunicode.c
 library jerryscript LICENSE jerry-core jerry-ext
 library mbedtls LICENSE include library 3rdparty
+# (unmodified, as its licence asks to say of changes: src/raft/compat has what isère adds)
+library dqlite LICENSE AUTHORS include src/raft.h src/tracing.h src/tracing.c src/utils.h src/lib ':(glob)src/raft/*.h' ':(glob)src/raft/*.c'
+library littlefs LICENSE.md lfs.c lfs.h lfs_util.c lfs_util.h
 # (lwIP's file list configures its Doxygen template even though no documentation is built)
 library lwip COPYING src contrib/ports/freertos doc/doxygen/lwip.Doxyfile.cmake.in
 

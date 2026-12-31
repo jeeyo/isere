@@ -8,6 +8,7 @@
 #include "task.h"
 
 #include "board.h"
+#include "board_env.h"
 #include "app.h"
 
 // heap_5 regions from the linker script: all of SRAM_L, and SRAM_U between
@@ -83,6 +84,11 @@ uint64_t platform_time_ms(void)
 {
   // time since boot until SNTP has answered (tcp.c waits for it before serving)
   return (uint64_t)((int64_t)platform_now_us() + __epoch_offset_us) / 1000;
+}
+
+int platform_time_is_set(void)
+{
+  return board_has_epoch();
 }
 
 uint64_t platform_task_cpu_ns(void)

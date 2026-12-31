@@ -420,16 +420,36 @@ typedef struct {
   int rv;
 } scan_t;
 
+// the index in a log file's name (__log_name()), 0 if it isn't one. Not with sscanf(), which
+// takes 44 KB of a board's flash.
+static raft_index __first_of(const char *name)
+{
+  static const char prefix[] = "raft-log-";
+  if (strncmp(name, prefix, sizeof(prefix) - 1) != 0) {
+    return 0;
+  }
+  const char *digits = name + sizeof(prefix) - 1;
+  raft_index first = 0;
+  int n = 0;
+  for (; digits[n] != '\0'; n++) {
+    char c = digits[n];
+    int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+    if (digit < 0 || n == 16) {
+      return 0;
+    }
+    first = first << 4 | (raft_index)digit;
+  }
+  return n == 16 ? first : 0;
+}
+
 static void __on_file(void *arg, const char *name)
 {
   scan_t *scan = arg;
   isere_raft_store_t *s = scan->store;
-  unsigned long high, low;
-  char extra;
-  if (scan->rv != 0 || sscanf(name, "raft-log-%8lx%8lx%c", &high, &low, &extra) != 2) {
+  raft_index first = __first_of(name);
+  if (scan->rv != 0 || first == 0) {
     return;
   }
-  raft_index first = ((raft_index)high << 32) | low;
   if ((scan->rv = __segment_reserve(s)) != 0) {
     return;
   }
@@ -545,6 +565,11 @@ const char *isere_raft_store_error(const isere_raft_store_t *s)
 int isere_raft_store_is_empty(const isere_raft_store_t *s)
 {
   return s->n_segments == 0 && s->snapshot_index == 0;
+}
+
+raft_term isere_raft_store_term(const isere_raft_store_t *s)
+{
+  return s->term;
 }
 
 int isere_raft_store_load(isere_raft_store_t *s, raft_term *term, raft_id *voted_for,

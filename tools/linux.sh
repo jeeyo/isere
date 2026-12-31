@@ -3,7 +3,7 @@
 # Fast validation loop on the Linux build. Run this until it's green, then tools/hil.sh.
 #
 #   build -> fuzz the HTTP, WebSocket and Postgres parsers -> node:test suite (incl. valgrind)
-#   -> examples/postgres and tests/postgres (skipped without Postgres installed) -> benchmark
+#   -> tests/cron -> examples/postgres and tests/postgres (skipped without Postgres installed) -> benchmark
 #
 # Usage: tools/linux.sh [options]
 #   --engine NAME         quickjs (default) or jerryscript
@@ -89,6 +89,27 @@ run_postgres_tests() {
   return $rc
 }
 
+# cron expressions (tools/cron.cmake), then an app with crons
+CRON_BUILD_DIR="${BUILD_DIR}-cron"
+do_build_cron() {
+  ( cmake -S "$REPO/tests/cron" -B "$CRON_BUILD_DIR/expressions" \
+    && cmake --build "$CRON_BUILD_DIR/expressions" \
+    && cmake -S "$REPO/tests/cron/app" -B "$CRON_BUILD_DIR/app" -DISERE_JS_ENGINE="$ENGINE" -DISERE_BUILD_ID="$BUILD_ID" \
+    && cmake --build "$CRON_BUILD_DIR/app" -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) \
+    > "$RESULTS/build-cron.log" 2>&1
+}
+
+run_cron_tests() {
+  ( cd "$REPO" && node tests/cron/run.mjs "$CRON_BUILD_DIR/expressions/cron_due" \
+    && env ISERE_BUILD_DIR="$CRON_BUILD_DIR/app" ISERE_BINARY=isere_cron ISERE_PORT="$PORT" \
+      node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
+      'tests/cron/*.test.mjs' ) > "$RESULTS/tests-cron.log" 2>&1
+  local rc=$?
+  grep -E '^ℹ (tests|pass|fail|skipped) ' "$RESULTS/tests-cron.log" | sed 's/^/      /' | tee -a "$RESULTS/run.log"
+  [ $rc -eq 0 ] || grep -E '^ *✖|Error' "$RESULTS/tests-cron.log" | head -20 | sed 's/^/      /' | tee -a "$RESULTS/run.log"
+  return $rc
+}
+
 # the test suite starts and stops its own servers; the benchmark needs one of its own
 start_server() {
   ( cd "$BUILD_DIR" && ISERE_NDJSON=0 exec ./isere ) > "$RESULTS/server.log" 2>&1 &
@@ -131,8 +152,10 @@ TEST_ENV="ISERE_BUILD_DIR=$BUILD_DIR ISERE_PORT=$PORT"
 step tests run_tests $TEST_ENV || fail 1 tests "tests failed, see tests.log"
 
 if [ $SKIP_BUILD -eq 0 ]; then
+  step build-cron do_build_cron || fail 2 build-cron "tests/cron did not build, see build-cron.log"
   step build-postgres do_build_postgres || fail 2 build-postgres "examples/postgres did not build, see build-postgres.log"
 fi
+step tests-cron run_cron_tests || fail 1 tests-cron "the cron tests failed, see tests-cron.log"
 step tests-postgres run_postgres_tests || fail 1 tests-postgres "lib/postgres.js tests failed, see tests-postgres.log"
 
 if [ $BENCH -eq 1 ]; then

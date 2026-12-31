@@ -3,8 +3,11 @@
 #         [-DLIB_DIR=lib] -DPRELUDE=file -DOUTPUT=app_bundle.c -P bundle_app.cmake
 #
 # The manifest, isere.json at the project's root (not in an app directory), describes the app:
-#   { "name": "my-app", "description": "...", "version": "1.0.0", "env": { ... } }
-# all optional: name defaults to the target, env (the handler's env) to {}.
+#   { "name": "my-app", "description": "...", "version": "1.0.0", "env": { ... },
+#     "triggers": { "crons": ["*/5 * * * *"] } }
+# all optional: name defaults to the target, env (the handler's env) to {}. The crons are read
+# by tools/cron.cmake; at their times isère calls the default export's scheduled(). "nodes", the
+# devices that share them, is cmake/nodes.cmake's.
 #
 # Every file in an app directory is served or run; what a file is follows from where it is:
 #   index.js             the handler: every request that isn't a static file or a built-in
@@ -24,6 +27,8 @@
 # its index.js.
 
 cmake_minimum_required(VERSION 3.19)
+
+include("${CMAKE_CURRENT_LIST_DIR}/cron.cmake")
 
 # the list arrives |-separated, since ; doesn't survive the custom command
 string(REPLACE "|" ";" APP_DIRS "${APP_DIRS}")
@@ -81,6 +86,41 @@ set(app_name "${APP_TARGET}")
 set(app_description "")
 set(app_version "")
 set(config "{}")
+set(cron_entries "")
+set(num_crons 0)
+
+# "triggers": { "crons": [...] } into cron_entries and num_crons
+macro(read_triggers)
+  string(JSON n_triggers LENGTH "${manifest}" triggers)
+  string(JSON crons_type ERROR_VARIABLE err TYPE "${manifest}" triggers crons)
+  if(err OR NOT crons_type STREQUAL "ARRAY" OR NOT n_triggers EQUAL 1)
+    message(FATAL_ERROR "${MANIFEST}: \"triggers\" takes only \"crons\", an array: { \"crons\": [\"*/5 * * * *\"] }")
+  endif()
+  string(JSON num_crons LENGTH "${manifest}" triggers crons)
+  if(num_crons GREATER 32)
+    message(FATAL_ERROR "${MANIFEST}: ${num_crons} crons, and isère takes at most 32")
+  endif()
+  set(cron_i 0)
+  set(cron_seen "")
+  while(cron_i LESS num_crons)
+    string(JSON cron_type TYPE "${manifest}" triggers crons ${cron_i})
+    string(JSON cron GET "${manifest}" triggers crons ${cron_i})
+    if(NOT cron_type STREQUAL "STRING")
+      message(FATAL_ERROR "${MANIFEST}: a cron must be a string, not ${cron}")
+    endif()
+    isere_cron_compile("${cron}" cron_entry cron_error)
+    if(cron_error)
+      message(FATAL_ERROR "${MANIFEST}: the cron \"${cron}\" is wrong: ${cron_error}")
+    endif()
+    if(cron IN_LIST cron_seen)
+      message(FATAL_ERROR "${MANIFEST}: the cron \"${cron}\" is there twice")
+    endif()
+    list(APPEND cron_seen "${cron}")
+    string(APPEND cron_entries "  ${cron_entry},\n")
+    math(EXPR cron_i "${cron_i} + 1")
+  endwhile()
+endmacro()
+
 if(MANIFEST)
   file(READ "${MANIFEST}" manifest)
   string(JSON type ERROR_VARIABLE err TYPE "${manifest}")
@@ -98,13 +138,17 @@ if(MANIFEST)
           message(FATAL_ERROR "${MANIFEST}: \"env\" must be an object")
         endif()
         string(JSON config GET "${manifest}" env)
+      elseif(key STREQUAL "triggers")
+        read_triggers()
+      elseif(key STREQUAL "nodes")
+        # read by cmake/nodes.cmake, since they decide what is built
       elseif(key MATCHES "^(name|description|version)$")
         if(NOT type STREQUAL "STRING")
           message(FATAL_ERROR "${MANIFEST}: \"${key}\" must be a string")
         endif()
         string(JSON app_${key} GET "${manifest}" "${key}")
       else()
-        message(FATAL_ERROR "${MANIFEST}: unknown key \"${key}\" (isere.json takes name, description, version and env)")
+        message(FATAL_ERROR "${MANIFEST}: unknown key \"${key}\" (isere.json takes name, description, version, env, triggers and nodes)")
       endif()
     endforeach()
   endif()
@@ -174,6 +218,22 @@ if(LIB_DIR)
       endif()
     endforeach()
   endforeach()
+endif()
+
+# a run without a handler would only fail when it is due
+if(num_crons GREATER 0)
+  set(has_scheduled OFF)
+  foreach(path IN LISTS module_paths)
+    file(READ "${path}" source)
+    if(source MATCHES "scheduled")
+      set(has_scheduled ON)
+    endif()
+  endforeach()
+  if(NOT has_scheduled)
+    message(FATAL_ERROR "${MANIFEST} has crons, but index.js has no scheduled(controller, env, ctx) for them to call")
+  endif()
+else()
+  set(cron_entries "  { NULL, 0, 0, 0, 0, 0, 0, 0, 0 },\n")
 endif()
 
 set(arrays "")
@@ -283,6 +343,9 @@ ${part_entries}};
 static const isere_app_module_t __assets[] = {
 ${asset_entries}};
 
+static const isere_cron_t __crons[] = {
+${cron_entries}};
+
 const isere_app_t isere_app = {
   __modules, ${num_modules},
   __routes, ${num_routes},
@@ -292,6 +355,7 @@ const isere_app_t isere_app = {
   __assets, ${num_files},
   ${app_name_c}, ${app_description_c}, ${app_version_c},
   ${ca_entry},
+  __crons, ${num_crons},
 };
 ")
 # only touch the output when it changes, so unrelated edits don't rebuild it

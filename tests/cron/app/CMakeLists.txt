@@ -1,0 +1,6 @@
+# The app tests/cron/scheduled.test.mjs runs (tools/linux.sh builds it)
+cmake_minimum_required(VERSION 3.19)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/isere_import.cmake)
+project(isere_cron C CXX ASM)
+isere_init()
+isere_add_app(isere_cron APP_DIRS app)

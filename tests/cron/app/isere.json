@@ -1,0 +1,5 @@
+{
+  "name": "cron-test",
+  "env": { "greeting": "hello" },
+  "triggers": { "crons": ["* * * * *", "*/2 * * * *", "0 0 L FEB *"] }
+}

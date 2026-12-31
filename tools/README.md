@@ -42,9 +42,25 @@ Configuring ends with a summary of what the build will have: the engine, the bui
 |---|---|---|
 | `ISERE_WITH_OTEL` | OpenTelemetry metrics (Linux only) | `OFF` |
 | `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | where its collector is | `127.0.0.1`, `4318` |
-| `ISERE_WITH_RAFT` | dqlite's Raft core and isère's I/O for it (`src/raft`), for consensus between nodes, in development: only the tests use it yet. Turns on `ISERE_WITH_STORAGE`, and needs `3rdparty/dqlite` | `OFF` |
-| `ISERE_WITH_STORAGE` | persistent storage for isère itself, in development ([PORTING.md](../PORTING.md#persistent-storage)); on its own it does nothing for an app. On a board it needs `3rdparty/littlefs` | `OFF` |
+| `ISERE_WITH_RAFT` | dqlite's Raft core and isère's I/O for it (`src/raft`), for consensus between nodes. Turns on `ISERE_WITH_STORAGE`, and needs `3rdparty/dqlite` | on with `nodes` in `isere.json` |
+| `ISERE_NODES_KEY` | the key the devices in `isere.json`'s `nodes` share ([AGENTS.md](../AGENTS.md#crons-on-several-devices)); also taken from the environment | none, and then `nodes` stops the build |
+| `ISERE_WITH_STORAGE` | persistent storage for isère itself ([PORTING.md](../PORTING.md#persistent-storage)); on its own it does nothing for an app. On a board it needs `3rdparty/littlefs` | on with `nodes` in `isere.json` |
 | `ISERE_STORAGE_KB` | what a board sets aside for it. Don't change it once a board has used it | 64, or the board's own default |
+
+With OpenTelemetry enabled, Linux sends cumulative metrics to `/v1/metrics` over
+OTLP/HTTP. A Git checkout with `3rdparty/nanopb` and `3rdparty/opentelemetry-proto`,
+`protoc`, and Python's protobuf module are required to build it. The environment can
+override `ISERE_OTEL_HOST` and `ISERE_OTEL_PORT`. Set `ISERE_OTEL_INSTANCE_ID` to identify
+an instance explicitly (otherwise it uses hostname and PID) and `ISERE_OTEL_INTERVAL_MS`
+to change the 15-second export interval. `ISERE_METRICS=0` disables request accounting and export.
+
+The exporter includes device, JS, HTTP, connection, WebSocket, configured cron, and
+cluster metrics when those features are present. It reports HTTP processing duration per
+compiled route, event-loop lag sampled every 100 ms, and cron schedule-to-start delay
+per expression as histograms in seconds. HTTP processing duration starts when request
+handling begins and ends before the response is sent. Cron delay includes any wait for
+a claim or dispatch and excludes manually triggered test runs. The last and maximum loop
+lag and per-cron delay summaries are also available in `/__metrics`.
 
 **For isère's own development, tests and unusual setups:**
 
@@ -67,6 +83,13 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `ISERE_CONFIG` | JSON merged over `env` from `isere.json`, e.g. `{"jwks_url":"https://…"}` |
 | `ISERE_JS_LAZY=0` | load all of the prelude up front |
 | `ISERE_HANDLER_TIMEOUT_MS` | handler deadline (default 5000) |
+| `ISERE_CRON_LIMIT_MS` | how long a cron's run may take (default 60000) |
+| `ISERE_TEST_SCHEDULED=1` | `GET /__scheduled?cron=<expression>&time=<ms>` starts a run, for whoever can reach the server: for development only |
+| `ISERE_CRON_CLOCK=<start>,<speed>` | for tests: the crons' clock counts from `<start>` (Unix time in ms) at `<speed>` times real time; at 0 no minute comes |
+| `ISERE_NODE` | which of `nodes` in `isere.json` this one is, where its address doesn't tell |
+| `ISERE_NODES` | `<ip>:<port>,...` in place of `nodes` in `isere.json`, for several on one computer. `=<ip>:<port>` after one says where to reach it, for tests |
+| `ISERE_NODES_ELECTION_MS` | for tests: how long without a leader before a new one is elected (default 10000) |
+| `ISERE_HTTP_PORT` | where the server listens (default 8080), for several on one computer |
 | `ISERE_HEAD_BUDGET`, `ISERE_BODY_BUDGET` | per-connection budgets (default 8 KB and 16 KB) |
 | `ISERE_MAX_CONNECTIONS` | connection pool (default 12; the FRDM-K64F has 4) |
 | `ISERE_HEAP_SIZE` | heap budget (default 16 MB) |
@@ -88,6 +111,12 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `load.test.mjs` | 1, 2 and 4 concurrent clients over a mix of endpoints, keep-alive and not |
 | `endurance.test.mjs` | 45,000 requests, past where JerryScript used to hang, with the heap ending where it started |
 | `leak.test.mjs` | valgrind: memory errors, and lost or retained memory that grows with the request count |
+
+`tests/cron` tests crons with an app of its own (`tests/cron/app`): `run.mjs` compares when expressions are due with a second reading of the syntax, over four years, and `scheduled.test.mjs` covers `scheduled()` and the scheduler. `tools/linux.sh` runs both. `tests/cron/nodes` has crons shared by several nodes; `tools/raft.sh crons` runs it.
+
+`tools/raft.sh` also runs the first-start and storage-loss simulator in `tests/raft/test_join.c`. It uses the real Raft core to check election and log safety under crashes, delayed and dropped messages, partitions and storage erases. It checks that all nodes can vote and commit again when faults stop after formation with a majority's storage intact. A separate run allows erases during formation and loss of a majority and checks safety. To reproduce a failing seed, run `build-raft/raft/raft-join <seed> 1`, with `any` for the second run.
+
+The cron Raft transport tags messages with the founding storage IDs and sends the actual term in a denied pre-vote reply when the sender is ahead. Until a peer confirms that formation finished, erasing one of the prepared disks can leave the other nodes waiting. A replacement in an established cluster waits for all peers to report their terms before it starts catching up. `tools/raft.sh crons` also checks first start and recovery after storage loss on Linux.
 
 Test-only endpoints live in `tests/e2e/app/`, which both loops build in. Tests that need the Linux build skip themselves on a board: environment variables, valgrind, server output.
 
@@ -123,7 +152,7 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 |---|---|
 | [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit, cache miss and a mix, plus what metrics cost. It writes `BENCHMARK.md` tables. |
 | [`startup.mjs`](startup.mjs) | Boot time and per-request phase timings for each engine and mode (criterion 10). |
-| [`raft.sh`](raft.sh) | dqlite's own tests of its Raft core (`ISERE_WITH_RAFT`), on its simulated cluster, with ASan/UBSan, and isère's store for Raft's state (`src/raft/store.c`) on simulated storage that loses power, littlefs on flash and cards included. On Linux or macOS; needs `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. **`raft.sh cluster`** (Linux) runs three isère processes that agree on a log through `src/raft`, kills, pauses and cuts them off from each other, and checks that nothing acknowledged is lost ([`tests/raft/cluster.test.mjs`](../tests/raft/cluster.test.mjs)); it needs Node.js and takes about a minute after the build. |
+| [`raft.sh`](raft.sh) | dqlite's own tests of its Raft core (`ISERE_WITH_RAFT`), on its simulated cluster, with ASan/UBSan, and isère's store for Raft's state (`src/raft/store.c`) on simulated storage that loses power, littlefs on flash and cards included. On Linux or macOS; needs `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. **`raft.sh cluster`** (Linux) runs three isère processes that agree on a log through `src/raft`, kills, pauses and cuts them off from each other, and checks that nothing acknowledged is lost ([`tests/raft/cluster.test.mjs`](../tests/raft/cluster.test.mjs)); it needs Node.js and takes about a minute after the build. **`raft.sh crons`** does the same to three that share crons, and checks that a scheduled slot starts at most once and later runs resume after faults ([`tests/cron/nodes`](../tests/cron/nodes)). |
 | [`package.sh`](package.sh) | Builds the npm package that apps install, into `build-package/`. CI publishes it: [Releasing to npm](#releasing-to-npm). |
 | [`storage.sh`](storage.sh) | Persistent storage (`ISERE_WITH_STORAGE`): `include/storage.h` on files and on simulated flash, cards and drives that lose power ([`tests/storage`](../tests/storage)), and littlefs's own tests with the FRDM-K64F's flash geometry. On Linux or macOS; needs Python's `toml` package (`python3-toml`) or Python 3.15+, and `git submodule update --init 3rdparty/littlefs`. |
 | [`types.sh`](types.sh) | Checks the type declarations in `types/` with TypeScript: `tests/types`, and the example apps with their `jsconfig.json`. Needs only Node. |
