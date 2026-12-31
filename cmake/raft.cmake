@@ -2,7 +2,7 @@
 # Raft core (3rdparty/dqlite), without its libuv I/O, SQLite or anything else of dqlite's; used
 # through struct raft_io. Its state goes into include/storage.h, which the feature turns on.
 #
-# It is compiled from the submodule as it is. tests/raft builds dqlite's own Raft tests from the
+# It is compiled from the vendored sources as they are. tests/raft builds dqlite's own Raft tests from the
 # same source list.
 
 include_guard(GLOBAL)
@@ -10,8 +10,8 @@ include_guard(GLOBAL)
 set(ISERE_DQLITE_DIR "${ISERE_DIR}/3rdparty/dqlite")
 
 if(NOT EXISTS "${ISERE_DQLITE_DIR}/src/raft.h")
-  message(FATAL_ERROR "ISERE_WITH_RAFT needs one more submodule, in a checkout of isère:\n"
-    "  git -C ${ISERE_DIR} submodule update --init 3rdparty/dqlite")
+  message(FATAL_ERROR "ISERE_WITH_RAFT needs dqlite's Raft sources:\n"
+    "  restore the vendored 3rdparty/dqlite sources")
 endif()
 
 # every src/raft/*.c of dqlite's except its libuv I/O (uv*.c, syscall.c) and its test

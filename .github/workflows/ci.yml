@@ -79,8 +79,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check out dqlite and littlefs
-        run: git submodule update --init 3rdparty/dqlite 3rdparty/littlefs
+      - name: Check out littlefs
+        run: git submodule update --init 3rdparty/littlefs
 
       - name: tools/raft.sh
         run: tools/raft.sh
@@ -186,7 +186,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Check out the libraries that go in it
-        run: git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls 3rdparty/lwip 3rdparty/dqlite 3rdparty/littlefs
+        run: git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls 3rdparty/lwip 3rdparty/littlefs
 
       - uses: actions/setup-node@v4
         with:

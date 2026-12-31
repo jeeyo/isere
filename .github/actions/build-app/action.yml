@@ -51,7 +51,6 @@ runs:
           frdm-k64f) modules="$modules 3rdparty/lwip" ;;
           *) echo "::error::build-app doesn't know the board '$BOARD'"; exit 1 ;;
         esac
-        if [ "$RAFT" = true ]; then modules="$modules 3rdparty/dqlite"; fi
         if [ "$STORAGE" = true ] || { [ "$RAFT" = true ] && [ "$BOARD" != linux ]; }; then
           modules="$modules 3rdparty/littlefs"
         fi

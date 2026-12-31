@@ -20,6 +20,8 @@ mkdir -p "$STAGE"
 git ls-files -z --error-unmatch -- \
   AGENTS.md README.md PORTING.md LICENSE THIRD_PARTY_NOTICES.md licenses \
   cmake include lib portable src types \
+  3rdparty/dqlite/LICENSE 3rdparty/dqlite/AUTHORS 3rdparty/dqlite/README.isere.md \
+  3rdparty/dqlite/include 3rdparty/dqlite/src \
   tools/README.md tools/bundle_app.cmake tools/cron.cmake tools/linux.Dockerfile \
   tests/postgres/lib.mjs .github/actions/build-app \
   examples/hello-world examples/jwks examples/postgres \
@@ -62,7 +64,7 @@ library quickjs LICENSE ':(glob)*.h' quickjs.c dtoa.c libregexp.c libunicode.c
 library jerryscript LICENSE jerry-core jerry-ext
 library mbedtls LICENSE include library 3rdparty
 # (unmodified, as its licence asks to say of changes: src/raft/compat has what isère adds)
-library dqlite LICENSE AUTHORS include src/raft.h src/tracing.h src/tracing.c src/utils.h src/lib ':(glob)src/raft/*.h' ':(glob)src/raft/*.c'
+echo '| [dqlite](https://github.com/canonical/dqlite) | `15a911c0c43cff9cf6c915d292243e08c3eeef95` | none |' >> "$STAGE/3rdparty/README.md"
 library littlefs LICENSE.md lfs.c lfs.h lfs_util.c lfs_util.h
 # (lwIP's file list configures its Doxygen template even though no documentation is built)
 library lwip COPYING src contrib/ports/freertos doc/doxygen/lwip.Doxyfile.cmake.in

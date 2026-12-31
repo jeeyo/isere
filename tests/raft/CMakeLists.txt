@@ -1,4 +1,4 @@
-# dqlite's own tests for the Raft core isère uses, built from the submodule without libuv
+# dqlite's own tests for the Raft core isère uses, built from vendored sources without libuv
 # or SQLite: every core test of its Makefile.am except test_compress.c and
 # test_encoding_limits.c, which test files isère leaves out. Run by tools/raft.sh.
 cmake_minimum_required(VERSION 3.19)
