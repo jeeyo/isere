@@ -13,7 +13,7 @@
 
 include_guard(GLOBAL)
 
-set(ISERE_FEATURES OTEL RAFT STORAGE)
+set(ISERE_FEATURES OTEL NODES RAFT STORAGE)
 
 set(ISERE_FEATURE_OTEL_NAME "OpenTelemetry metrics")
 set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)"
@@ -22,6 +22,11 @@ set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)
 if(NOT IS_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../3rdparty/nanopb")
   set(ISERE_FEATURE_OTEL_UNAVAILABLE ON)
 endif()
+
+# turned on by "nodes" in isere.json (cmake/nodes.cmake)
+set(ISERE_FEATURE_NODES_NAME "crons shared by several devices")
+set(ISERE_FEATURE_NODES_INTERNAL ON)
+set(ISERE_FEATURE_NODES_NEEDS RAFT)
 
 set(ISERE_FEATURE_RAFT_NAME "Raft")
 set(ISERE_FEATURE_RAFT_INTERNAL ON)

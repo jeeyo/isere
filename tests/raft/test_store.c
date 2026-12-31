@@ -415,6 +415,56 @@ static int change(isere_raft_store_t *s, raft_index *cut)
   return isere_raft_store_snapshot_put(s, trailing, &snap);
 }
 
+#ifdef DEVICE_SIM
+static void cron_capacity(void)
+{
+  static model_t m;
+  // A full batch of 32 claims and a snapshot with both current and previous firmware's crons.
+  unsigned char command[4 + 12 * 32] = { 1, 32 };
+  unsigned char state[4 + 12 * 64] = { 1, 64 };
+  struct raft_buffer buf = { .base = state, .len = sizeof(state) };
+  struct raft_snapshot snap = { .term = 2, .configuration = conf, .configuration_index = 1,
+    .bufs = &buf, .n_bufs = 1 };
+  struct raft_entry entry = { .type = RAFT_COMMAND, .term = 2,
+    .buf = { .base = command, .len = sizeof(command) } };
+  isere_raft_store_t *s = fresh(&m);
+  CHECK(isere_raft_store_set_term(s, 2) == 0);
+  raft_index last = 1;
+  for (unsigned cycle = 0; cycle < 20; cycle++) {
+    for (unsigned i = 0; i < 8; i++) {
+      command[4]++;
+      CHECK(isere_raft_store_append(s, &entry, 1) == 0);
+      last++;
+    }
+    snap.index = last;
+    state[4]++;
+    CHECK(isere_raft_store_snapshot_put(s, 2, &snap) == 0);
+    isere_raft_store_close(s);
+    power_cut();
+    CHECK(open_store(&s) == 0);
+    struct raft_snapshot *loaded;
+    struct raft_entry *entries;
+    raft_index start;
+    raft_term term;
+    raft_id vote;
+    size_t n;
+    CHECK(isere_raft_store_load(s, &term, &vote, &loaded, &start, &entries, &n) == 0);
+    CHECK(term == 2 && loaded != NULL && loaded->index == last);
+    CHECK(loaded->bufs[0].len == sizeof(state) && memcmp(loaded->bufs[0].base, state, sizeof(state)) == 0);
+    CHECK(n == 2 && start + n - 1 == last);
+    raft_free(loaded->bufs[0].base);
+    raft_free(loaded->bufs);
+    raft_configuration_close(&loaded->configuration);
+    raft_free(loaded);
+    raft_free(entries[0].batch);
+    raft_free(entries);
+  }
+  isere_raft_store_close(s);
+  isere_storage_close();
+  puts("32 co-due crons: 20 snapshots and restarts on 64 KiB flash");
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #ifdef DEVICE_SIM
@@ -426,7 +476,8 @@ int main(int argc, char **argv)
   argc -= 4;
   argv += 4;
 #endif
-  if (argc > 1) seed = (unsigned)atoi(argv[1]);
+  int capacity = argc > 1 && strcmp(argv[1], "cron-capacity") == 0;
+  if (argc > 1 && !capacity) seed = (unsigned)atoi(argv[1]);
   unsigned rounds = argc > 2 ? (unsigned)atoi(argv[2]) : 60000;
 
   raft_configuration_init(&conf);
@@ -435,6 +486,14 @@ int main(int argc, char **argv)
     snprintf(address, sizeof(address), "%u", (unsigned)id);
     if (raft_configuration_add(&conf, id, address, RAFT_VOTER) != 0) abort();
   }
+
+#ifdef DEVICE_SIM
+  if (capacity) {
+    cron_capacity();
+    raft_configuration_close(&conf);
+    return 0;
+  }
+#endif
 
   static model_t m;
   isere_raft_store_t *s = fresh(&m);

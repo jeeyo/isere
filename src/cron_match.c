@@ -74,16 +74,14 @@ static int __weekday_matches(const isere_cron_t *c, const cron_date_t *d)
   }
 }
 
-int isere_cron_matches(const isere_cron_t *c, int64_t minute)
+static int __time_matches(const isere_cron_t *c, int of_day)
 {
-  if (minute < 0) {
-    return 0;
-  }
-  int of_day = (int)(minute % 1440);
-  if (!(c->minutes >> (of_day % 60) & 1) || !(c->hours >> (of_day / 60) & 1)) {
-    return 0;
-  }
-  cron_date_t d = __date(minute / 1440);
+  return (c->minutes >> (of_day % 60) & 1) && (c->hours >> (of_day / 60) & 1);
+}
+
+static int __date_matches(const isere_cron_t *c, int64_t day)
+{
+  cron_date_t d = __date(day);
   if (!(c->months >> d.month & 1)) {
     return 0;
   }
@@ -92,4 +90,40 @@ int isere_cron_matches(const isere_cron_t *c, int64_t minute)
     return __day_matches(c, &d) || __weekday_matches(c, &d);
   }
   return __day_matches(c, &d) && __weekday_matches(c, &d);
+}
+
+int isere_cron_matches(const isere_cron_t *c, int64_t minute)
+{
+  return minute >= 0 && __time_matches(c, (int)(minute % 1440)) && __date_matches(c, minute / 1440);
+}
+
+// by days, so that a cron due once a year takes 365 steps and not half a million
+int64_t isere_cron_first(const isere_cron_t *c, int64_t after, int64_t until)
+{
+  for (int64_t minute = after + 1; minute <= until; minute = (minute / 1440 + 1) * 1440) {
+    if (!__date_matches(c, minute / 1440)) {
+      continue;
+    }
+    for (int64_t m = minute; m <= until && m / 1440 == minute / 1440; m++) {
+      if (__time_matches(c, (int)(m % 1440))) {
+        return m;
+      }
+    }
+  }
+  return -1;
+}
+
+int64_t isere_cron_last(const isere_cron_t *c, int64_t after, int64_t until)
+{
+  for (int64_t minute = until; minute > after; minute = minute / 1440 * 1440 - 1) {
+    if (!__date_matches(c, minute / 1440)) {
+      continue;
+    }
+    for (int64_t m = minute; m > after && m / 1440 == minute / 1440; m--) {
+      if (__time_matches(c, (int)(m % 1440))) {
+        return m;
+      }
+    }
+  }
+  return -1;
 }

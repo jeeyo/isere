@@ -6,7 +6,8 @@
 #   { "name": "my-app", "description": "...", "version": "1.0.0", "env": { ... },
 #     "triggers": { "crons": ["*/5 * * * *"] } }
 # all optional: name defaults to the target, env (the handler's env) to {}. The crons are read
-# by tools/cron.cmake; at their times isère calls the default export's scheduled().
+# by tools/cron.cmake; at their times isère calls the default export's scheduled(). "nodes", the
+# devices that share them, is cmake/nodes.cmake's.
 #
 # Every file in an app directory is served or run; what a file is follows from where it is:
 #   index.js             the handler: every request that isn't a static file or a built-in
@@ -139,13 +140,15 @@ if(MANIFEST)
         string(JSON config GET "${manifest}" env)
       elseif(key STREQUAL "triggers")
         read_triggers()
+      elseif(key STREQUAL "nodes")
+        # read by cmake/nodes.cmake, since they decide what is built
       elseif(key MATCHES "^(name|description|version)$")
         if(NOT type STREQUAL "STRING")
           message(FATAL_ERROR "${MANIFEST}: \"${key}\" must be a string")
         endif()
         string(JSON app_${key} GET "${manifest}" "${key}")
       else()
-        message(FATAL_ERROR "${MANIFEST}: unknown key \"${key}\" (isere.json takes name, description, version, env and triggers)")
+        message(FATAL_ERROR "${MANIFEST}: unknown key \"${key}\" (isere.json takes name, description, version, env, triggers and nodes)")
       endif()
     endforeach()
   endif()

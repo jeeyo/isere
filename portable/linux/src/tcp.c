@@ -9,6 +9,7 @@
 #include <netdb.h>
 #include <poll.h>
 #include <signal.h>
+#include <ifaddrs.h>
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -179,6 +180,22 @@ int isere_tcp_local_port(int fd)
     return -1;
   }
   return ntohs(addr.sin_port);
+}
+
+int isere_tcp_is_local(const char *ip_addr)
+{
+  struct in_addr wanted;
+  struct ifaddrs *all;
+  if (inet_pton(AF_INET, ip_addr, &wanted) != 1 || getifaddrs(&all) != 0) {
+    return 0;
+  }
+  int found = 0;
+  for (const struct ifaddrs *a = all; a != NULL && !found; a = a->ifa_next) {
+    found = a->ifa_addr != NULL && a->ifa_addr->sa_family == AF_INET &&
+      ((const struct sockaddr_in *)a->ifa_addr)->sin_addr.s_addr == wanted.s_addr;
+  }
+  freeifaddrs(all);
+  return found;
 }
 
 int isere_tcp_resolve(const char *host, char *ip_addr, size_t ip_addr_len)

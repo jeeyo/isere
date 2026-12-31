@@ -39,6 +39,10 @@ typedef struct {
 
 // whether a cron is due in this minute (Unix time / 60)
 int isere_cron_matches(const isere_cron_t *cron, int64_t minute);
+// the first and the last minute after `after`, up to and including `until`, in which it is due;
+// -1 if there is none. Both are 0 or more.
+int64_t isere_cron_first(const isere_cron_t *cron, int64_t after, int64_t until);
+int64_t isere_cron_last(const isere_cron_t *cron, int64_t after, int64_t until);
 
 #ifdef __cplusplus
 }

@@ -48,7 +48,9 @@ Settings come from the environment (the full list is in [`tools/README.md`](../.
 | `ISERE_HANDLER_TIMEOUT_MS` | the handler deadline (default 5000) |
 | `ISERE_TEST_SCHEDULED=1` | start crons by hand at `/__scheduled` ([Crons](../../AGENTS.md#crons)) |
 | `ISERE_HEAP_SIZE`, `ISERE_MAX_CONNECTIONS` | budget memory and connections like a board, e.g. `ISERE_HEAP_SIZE=217000 ISERE_MAX_CONNECTIONS=4` for an FRDM-K64F-sized run |
-| `ISERE_STORAGE_DIR` | the directory for persistent storage, in builds with `ISERE_WITH_STORAGE` (nothing uses it yet) |
+| `ISERE_STORAGE_DIR` | the directory for persistent storage, in builds with `nodes` in `isere.json` |
+| `ISERE_NODE` | which of `nodes` this one is, where its address doesn't tell (NAT, a container): `192.0.2.11` or, with several at one address, `192.0.2.11:7171` ([Crons on several devices](../../AGENTS.md#crons-on-several-devices)) |
+| `ISERE_HTTP_PORT` | another port than 8080 |
 | `ISERE_CA_FILE` | the CA bundle for HTTPS `fetch`, over the one the app embeds (`CA_FILE`) and the system's |
 | `ISERE_NDJSON=0`, `ISERE_METRICS=0` | quiet the per-request log, or turn metrics off |
 

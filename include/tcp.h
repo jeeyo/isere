@@ -40,6 +40,8 @@ int isere_tcp_accept(int fd, char *ip_addr, uint16_t *port);
 ssize_t isere_tcp_recv(int fd, char *buf, size_t len);
 ssize_t isere_tcp_write(int fd, const char *buf, size_t len);
 int isere_tcp_local_port(int fd);
+// whether this device has that IPv4 address
+int isere_tcp_is_local(const char *ip_addr);
 // resolves a host name to a dotted IPv4 address (blocking); returns 0 or -1
 int isere_tcp_resolve(const char *host, char *ip_addr, size_t ip_addr_len);
 int isere_tcp_poll(struct pollfd *fds, unsigned int nfds, int timeout);

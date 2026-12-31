@@ -1,6 +1,7 @@
 #include "tcp.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "FreeRTOS.h"
@@ -191,6 +192,18 @@ int isere_tcp_local_port(int fd)
   return lwip_ntohs(addr.sin_port);
 }
 
+int isere_tcp_is_local(const char *ip_addr)
+{
+  ip4_addr_t wanted;
+  if (!ip4addr_aton(ip_addr, &wanted)) {
+    return 0;
+  }
+  LOCK_TCPIP_CORE();
+  int found = ip4_addr_cmp(&wanted, netif_ip4_addr(&__netif)) != 0;
+  UNLOCK_TCPIP_CORE();
+  return found;
+}
+
 int isere_tcp_resolve(const char *host, char *ip_addr, size_t ip_addr_len)
 {
   struct hostent *he = lwip_gethostbyname(host);
@@ -248,7 +261,8 @@ static void __net_task(void *param)
 
   LOCK_TCPIP_CORE();
   sntp_setoperatingmode(SNTP_OPMODE_POLL);
-  sntp_setservername(0, "pool.ntp.org");
+  const char *ntp_server = getenv("ISERE_NTP_SERVER");
+  sntp_setservername(0, ntp_server != NULL && ntp_server[0] != '\0' ? ntp_server : "pool.ntp.org");
   sntp_init();
   UNLOCK_TCPIP_CORE();
   // JWT expiry needs the time of day; serve without it after 10 s rather than never

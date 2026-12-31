@@ -112,6 +112,7 @@ static struct {
   size_t body_budget;
   uint32_t next_request_id;
   isere_timer_t tick;
+  isere_timer_t lag_sample;
   int test_scheduled;     // ISERE_TEST_SCHEDULED: /__scheduled starts crons
   const char **route_methods;
   const char **route_paths;
@@ -1523,6 +1524,13 @@ static void __on_tick(isere_timer_t *timer)
   isere_timer_start(timer, 1000);
 }
 
+static void __sample_loop_lag(isere_timer_t *timer)
+{
+  uint64_t now = platform_now_us();
+  isere_metrics_loop_lag(now > timer->deadline_us ? now - timer->deadline_us : 0);
+  isere_timer_start(timer, 100);
+}
+
 static size_t __env_size(const char *name, size_t fallback)
 {
   const char *v = getenv(name);
@@ -1533,10 +1541,8 @@ static void __httpd_task(void *param)
 {
   isere_httpd_t *httpd = __s.httpd;
   uint16_t port = ISERE_HTTPD_PORT;
-#ifdef ISERE_RAFT_TEST
   // several nodes on one computer
   port = (uint16_t)__env_size("ISERE_HTTP_PORT", port);
-#endif
   int failed = 1;
 
   // measures how much of its stack this task uses (reported at /__metrics)
@@ -1570,6 +1576,10 @@ static void __httpd_task(void *param)
 
   isere_timer_init(&__s.tick, __on_tick, NULL);
   isere_timer_start(&__s.tick, 1000);
+  if (isere_metrics_enabled()) {
+    isere_timer_init(&__s.lag_sample, __sample_loop_lag, NULL);
+    isere_timer_start(&__s.lag_sample, 100);
+  }
 
   httpd->logger->info(ISERE_HTTPD_LOG_TAG, "%s %s listening on port %d (%s)", isere_app.name,
     isere_app.version, port, ISERE_ENGINE_NAME);
@@ -1611,6 +1621,7 @@ exit:
     isere_tcp_close(__s.serverfd);
   }
   isere_timer_stop(&__s.tick);
+  isere_timer_stop(&__s.lag_sample);
   // sockets before fetch: fetch's deinit frees the TLS configuration both use
   isere_socket_deinit();
   isere_fetch_deinit();

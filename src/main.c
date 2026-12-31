@@ -14,6 +14,7 @@
 #include "mem.h"
 #include "metrics.h"
 #include "otel.h"
+#include "rtc.h"
 #include "httpd.h"
 #include "platform.h"
 #include "tcp.h"
@@ -25,21 +26,12 @@ static isere_logger_t logger;
 static isere_rtc_t rtc;
 static isere_tcp_t tcp;
 
-#ifdef ISERE_WITH_OTEL
-static isere_otel_t *__otel = NULL;
-#endif /* ISERE_WITH_OTEL */
-
 #ifdef __linux__
 static void on_signal(int signum)
 {
   // only async-signal-safe work here: the httpd task notices the flag and shuts down
   (void)signum;
   httpd.should_exit = 1;
-#ifdef ISERE_WITH_OTEL
-  if (__otel != NULL) {
-    __otel->should_exit = 1;
-  }
-#endif /* ISERE_WITH_OTEL */
 }
 #endif
 
@@ -68,14 +60,10 @@ int main(void)
   }
 
 #ifdef ISERE_WITH_OTEL
-  static isere_otel_t otel;
-  memset(&otel, 0, sizeof(isere_otel_t));
-  if (isere_otel_init(&otel, &logger, &rtc) < 0) {
-    logger.error(ISERE_LOG_TAG, "Unable to initialize otel module");
-    return EXIT_FAILURE;
+  if (isere_otel_init() < 0) {
+    logger.warning(ISERE_LOG_TAG, "Unable to initialize OpenTelemetry metrics");
   }
-  __otel = &otel;
-#endif /* ISERE_WITH_OTEL */
+#endif
 
   memset(&httpd, 0, sizeof(isere_httpd_t));
   if (isere_httpd_init(&httpd, &logger) < 0) {
