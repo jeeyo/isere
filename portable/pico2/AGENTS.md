@@ -1,6 +1,6 @@
 # Raspberry Pi Pico 2
 
-The RP2350 port runs JerryScript, upstream FreeRTOS on Arm core 0, and lwIP over TinyUSB CDC-ECM on the Pico's USB device port. The Pico runs its own IPv4 DHCP client and gets its address, subnet, gateway and DNS from the attached network. It can receive HTTP connections on port 8080 and initiate connections with `fetch()` and `isere:sockets`. The firmware builds in CI. USB and network behavior still need validation on hardware.
+The RP2350 port runs JerryScript, upstream FreeRTOS on Arm core 0, and lwIP over TinyUSB CDC-NCM on the Pico's USB device port. The Pico runs its own IPv4 DHCP client and gets its address, subnet, gateway and DNS from the attached network. It can receive HTTP connections on port 8080 and initiate connections with `fetch()` and `isere:sockets`. The firmware builds in CI. USB and network behavior still need validation on hardware.
 
 ## Build
 
@@ -30,7 +30,7 @@ The UART runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DH
 
 ## Attach to an existing LAN
 
-Use a Linux USB host with the `cdc_ether` driver and a wired uplink on the desired LAN. Put the Pico's CDC-ECM interface and the wired uplink in the same Linux bridge. This forwards Ethernet frames and DHCP broadcasts, so the Pico uses the LAN's existing DHCP server. Keep any host IP configuration on the bridge. Each Pico derives a separate device MAC and host-facing adapter MAC from its flash ID.
+Use a Linux USB host with the `cdc_ncm` driver and a wired uplink on the desired LAN. Put the Pico's CDC-NCM interface and the wired uplink in the same Linux bridge. This forwards Ethernet frames and DHCP broadcasts, so the Pico uses the LAN's existing DHCP server. Keep any host IP configuration on the bridge. Each Pico derives a separate device MAC and host-facing adapter MAC from its flash ID.
 
 For example, on a NetworkManager test host, use a dedicated wired NIC or work from the local console because moving a live uplink changes the host's network connection. Find the two names with `nmcli device status` and confirm the USB device's driver with `ethtool -i <usb-ifname>`. Substitute the actual names below.
 
@@ -53,3 +53,4 @@ A standard Wi-Fi station uplink generally cannot bridge a second MAC onto the ac
 2. From another LAN machine, run `curl -fsS http://<pico-ip>:8080/__version` and `curl -fsS http://<pico-ip>:8080/__metrics`.
 3. In an isère checkout, build with `'-DISERE_APP_DIRS=examples/jwks/app;tests/e2e/app'` for outbound smoke tests. Request `/__test/fetch` with `curl -fsS --get --data-urlencode 'url=http://<lan-hostname>:8000/' http://<pico-ip>:8080/__test/fetch`. Serve a known response on a separate LAN machine and check that the Pico returns its status and body. Repeat via a server beyond the LAN gateway to exercise default routing and DNS. For HTTPS, use an app with the server's trust root embedded via `CA_FILE`.
 4. Keep the board powered, disconnect and reconnect the USB data link, then check the lease and repeat both traffic directions. Also test powering up without a USB link and attaching it after boot.
+5. On Windows 11, verify that Device Manager loads `UsbNcm.sys` and that the USB adapter has no device error. On a Windows host bridged to the test LAN, repeat the DHCP and HTTP checks.

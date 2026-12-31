@@ -4,9 +4,9 @@
 #include "tusb.h"
 
 enum { STRING_LANGUAGE, STRING_MANUFACTURER, STRING_PRODUCT, STRING_SERIAL, STRING_MAC };
-enum { INTERFACE_ECM, INTERFACE_DATA, INTERFACE_COUNT };
+enum { INTERFACE_NCM, INTERFACE_DATA, INTERFACE_COUNT };
 
-/* TinyUSB's example VID/PID for CDC-ECM. A distributed USB product needs its own IDs. */
+/* Development VID/PID for CDC-NCM, distinct from the previous ECM device. A distributed USB product needs its own IDs. */
 static const tusb_desc_device_t device = {
   .bLength = sizeof(tusb_desc_device_t),
   .bDescriptorType = TUSB_DESC_DEVICE,
@@ -16,7 +16,7 @@ static const tusb_desc_device_t device = {
   .bDeviceProtocol = MISC_PROTOCOL_IAD,
   .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
   .idVendor = 0xcafe,
-  .idProduct = 0x4020,
+  .idProduct = 0x40a0,
   .bcdDevice = 0x0100,
   .iManufacturer = STRING_MANUFACTURER,
   .iProduct = STRING_PRODUCT,
@@ -24,10 +24,10 @@ static const tusb_desc_device_t device = {
   .bNumConfigurations = 1,
 };
 
-#define CONFIG_SIZE (TUD_CONFIG_DESC_LEN + TUD_CDC_ECM_DESC_LEN)
+#define CONFIG_SIZE (TUD_CONFIG_DESC_LEN + TUD_CDC_NCM_DESC_LEN)
 static const uint8_t config[] = {
   TUD_CONFIG_DESCRIPTOR(1, INTERFACE_COUNT, 0, CONFIG_SIZE, 0, 100),
-  TUD_CDC_ECM_DESCRIPTOR(INTERFACE_ECM, 0, STRING_MAC, 0x81, 16, 0x02, 0x82, 64, CFG_TUD_NET_MTU),
+  TUD_CDC_NCM_DESCRIPTOR(INTERFACE_NCM, 0, STRING_MAC, 0x81, 16, 0x02, 0x82, CFG_TUD_NET_ENDPOINT_SIZE, CFG_TUD_NET_MTU),
 };
 
 uint8_t const *tud_descriptor_device_cb(void)

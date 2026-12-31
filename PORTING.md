@@ -8,7 +8,7 @@ isère keeps everything platform-specific in one folder: `portable/<platform>/`.
 |---|---|
 | [`portable/linux/`](portable/linux/) | A Linux process, using the FreeRTOS POSIX port. Used for development, tests and CI. |
 | [`portable/frdm-k64f/`](portable/frdm-k64f/) | NXP FRDM-K64F (Cortex-M4F, 256 KB SRAM), using FreeRTOS's `ARM_CM4F` port, lwIP 2.2 over the on-board Ethernet, and NXP's SDK drivers vendored in `sdk/`. Validated on hardware with `tools/hil.sh`. |
-| [`portable/pico2/`](portable/pico2/) | Raspberry Pi Pico 2 (RP2350 Cortex-M33, 520 KB SRAM), using upstream FreeRTOS and lwIP over TinyUSB CDC-ECM. Hardware validation pending. |
+| [`portable/pico2/`](portable/pico2/) | Raspberry Pi Pico 2 (RP2350 Cortex-M33, 520 KB SRAM), using upstream FreeRTOS and lwIP over TinyUSB CDC-NCM. Hardware validation pending. |
 
 You build a port with `cmake -DISERE_BOARD=<platform>`. The value is the folder's name.
 

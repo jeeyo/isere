@@ -60,6 +60,12 @@
 #include "ncm.h"
 #include "net_device.h"
 
+/* isère's changes for the Pico 2: data-interface notifications, NTB bounds
+ * and buffer recycling, plus class requests for host interoperability. */
+TU_ATTR_WEAK void tud_network_ncm_link_cb(bool active) {
+  (void) active;
+}
+
 // Level where CFG_TUSB_DEBUG must be at least for this driver is logged
 #ifndef CFG_TUD_NCM_LOG_LEVEL
   #define CFG_TUD_NCM_LOG_LEVEL   CFG_TUD_LOG_LEVEL
@@ -69,6 +75,7 @@
 
 // Alignment must be 4
 #define TUD_NCM_ALIGNMENT   4
+TU_VERIFY_STATIC(CFG_TUD_NCM_IN_NTB_MAX_SIZE == 2048, "isère advertises a fixed IN NTB size");
 // calculate alignment of xmit datagrams within an NTB
 #define XMIT_ALIGN_OFFSET(x) ((TUD_NCM_ALIGNMENT - ((x) & (TUD_NCM_ALIGNMENT - 1))) & (TUD_NCM_ALIGNMENT - 1))
 
@@ -100,6 +107,7 @@ typedef struct {
   xmit_ntb_t *xmit_ready_ntb[XMIT_NTB_N];               // NTBs waiting for transmission to TinyUSB
   xmit_ntb_t *xmit_tinyusb_ntb;                         // buffer for the running transfer driver -> TinyUSB
   xmit_ntb_t *xmit_glue_ntb;                            // buffer for the running transfer glue logic -> driver
+  uint32_t requested_ntb_size;                          // control OUT data stage
   uint16_t xmit_sequence;                               // NTB sequence counter
   uint16_t xmit_glue_ntb_datagram_ndx;                  // index into \a xmit_glue_ntb_datagram
 
@@ -141,12 +149,12 @@ TU_ATTR_ALIGNED(4) static const ntb_parameters_t ntb_parameters = {
   .wLength                  = sizeof(ntb_parameters_t),
   .bmNtbFormatsSupported    = 0x01,// 16-bit NTB supported
   .dwNtbInMaxSize           = CFG_TUD_NCM_IN_NTB_MAX_SIZE,
-  .wNdbInDivisor            = 1,
-  .wNdbInPayloadRemainder   = 0,
+  .wNdbInDivisor            = TUD_NCM_ALIGNMENT,
+  .wNdbInPayloadRemainder   = 2, // the payload follows a 14-byte Ethernet header
   .wNdbInAlignment          = TUD_NCM_ALIGNMENT,
   .wReserved                = 0,
   .dwNtbOutMaxSize          = CFG_TUD_NCM_OUT_NTB_MAX_SIZE,
-  .wNdbOutDivisor           = 1,
+  .wNdbOutDivisor           = TUD_NCM_ALIGNMENT,
   .wNdbOutPayloadRemainder  = 0,
   .wNdbOutAlignment         = TUD_NCM_ALIGNMENT,
   .wNtbOutMaxDatagrams      = CFG_TUD_NCM_OUT_MAX_DATAGRAMS_PER_NTB,
@@ -323,7 +331,7 @@ static bool xmit_insert_required_zlp(uint8_t rhport, uint32_t xferred_bytes) {
     return false;
   }
 
-  TU_ASSERT(ncm_interface.itf_data_alt == 1, false);
+  TU_VERIFY(ncm_interface.itf_data_alt == 1, false);
   TU_ASSERT(!usbd_edpt_busy(rhport, ncm_interface.ep_in), false);
 
   TU_LOG_DRV("xmit_insert_required_zlp! (%u)\n", (unsigned) xferred_bytes);
@@ -366,7 +374,7 @@ static void xmit_start_if_possible(uint8_t rhport) {
   #if CFG_TUD_NCM_LOG_LEVEL >= 3
   {
     uint16_t len = ncm_interface.xmit_tinyusb_ntb->nth.wBlockLength;
-    TU_LOG_BUF(3, ncm_interface.xmit_tinyusb_ntb->data[i], len);
+    TU_LOG_BUF(3, ncm_interface.xmit_tinyusb_ntb->data, len);
   }
   #endif
 
@@ -390,7 +398,7 @@ static bool xmit_requested_datagram_fits_into_current_ntb(uint16_t datagram_size
   if (ncm_interface.xmit_glue_ntb_datagram_ndx >= CFG_TUD_NCM_IN_MAX_DATAGRAMS_PER_NTB) {
     return false;
   }
-  if (ncm_interface.xmit_glue_ntb->nth.wBlockLength + datagram_size + XMIT_ALIGN_OFFSET(datagram_size) > CFG_TUD_NCM_OUT_NTB_MAX_SIZE) {
+  if (ncm_interface.xmit_glue_ntb->nth.wBlockLength + datagram_size + XMIT_ALIGN_OFFSET(datagram_size) > CFG_TUD_NCM_IN_NTB_MAX_SIZE) {
     return false;
   }
   return true;
@@ -539,83 +547,42 @@ static void recv_try_to_start_new_reception(uint8_t rhport) {
  *    \a ndp16->wNextNdpIndex != 0 is not supported
  */
 static bool recv_validate_datagram(const recv_ntb_t *ntb, uint32_t len) {
-  const nth16_t *nth16 = &(ntb->nth);
-
-  TU_LOG_DRV("recv_validate_datagram(%p, %d)\n", ntb, (int) len);
-
-  // check header
-  if (nth16->wHeaderLength != sizeof(nth16_t)) {
-    TU_LOG_DRV("(EE) ill nth16 length: %d\n", nth16->wHeaderLength);
-    return false;
-  }
-  if (nth16->dwSignature != NTH16_SIGNATURE) {
-    TU_LOG_DRV("(EE) ill signature: 0x%08x\n", (unsigned) nth16->dwSignature);
-    return false;
-  }
-  if (len < sizeof(nth16_t) + sizeof(ndp16_t) + 2 * sizeof(ndp16_datagram_t)) {
-    TU_LOG_DRV("(EE) ill min len: %lu\n", len);
-    return false;
-  }
-  if (nth16->wBlockLength > len) {
-    TU_LOG_DRV("(EE) ill block length: %d > %lu\n", nth16->wBlockLength, len);
-    return false;
-  }
-  if (nth16->wBlockLength > CFG_TUD_NCM_OUT_NTB_MAX_SIZE) {
-    TU_LOG_DRV("(EE) ill block length2: %d > %d\n", nth16->wBlockLength, CFG_TUD_NCM_OUT_NTB_MAX_SIZE);
-    return false;
-  }
-  if (nth16->wNdpIndex < sizeof(nth16) || nth16->wNdpIndex > len - (sizeof(ndp16_t) + 2 * sizeof(ndp16_datagram_t))) {
-    TU_LOG_DRV("(EE) ill position of first ndp: %d (%lu)\n", nth16->wNdpIndex, len);
+  const size_t min_ndp_size = sizeof(ndp16_t) + 2 * sizeof(ndp16_datagram_t);
+  if (ntb == NULL || len < sizeof(nth16_t) + min_ndp_size || len > sizeof(ntb->data)) {
     return false;
   }
 
-  // check (first) NDP(16)
-  const ndp16_t *ndp16 = (const ndp16_t *) (ntb->data + nth16->wNdpIndex);
-
-  if (ndp16->wLength < sizeof(ndp16_t) + 2 * sizeof(ndp16_datagram_t)) {
-    TU_LOG_DRV("(EE) ill ndp16 length: %d\n", ndp16->wLength);
-    return false;
-  }
-  if (ndp16->dwSignature != NDP16_SIGNATURE_NCM0 && ndp16->dwSignature != NDP16_SIGNATURE_NCM1) {
-    TU_LOG_DRV("(EE) ill signature: 0x%08x\n", (unsigned) ndp16->dwSignature);
-    return false;
-  }
-  if (ndp16->wNextNdpIndex != 0) {
-    TU_LOG_DRV("(EE) cannot handle wNextNdpIndex!=0 (%d)\n", ndp16->wNextNdpIndex);
+  const nth16_t *nth = &ntb->nth;
+  // A zero block length means the whole short-packet-terminated USB transfer.
+  const size_t block_size = nth->wBlockLength ? nth->wBlockLength : len;
+  const size_t ndp_offset = nth->wNdpIndex;
+  if (nth->dwSignature != NTH16_SIGNATURE || nth->wHeaderLength != sizeof(*nth) ||
+      block_size < sizeof(*nth) + min_ndp_size || block_size > len ||
+      ndp_offset < sizeof(*nth) || ndp_offset % TUD_NCM_ALIGNMENT ||
+      ndp_offset > block_size - min_ndp_size) {
     return false;
   }
 
-  const ndp16_datagram_t *ndp16_datagram = (const ndp16_datagram_t *) (ntb->data + nth16->wNdpIndex + sizeof(ndp16_t));
-  int ndx = 0;
-  uint16_t max_ndx = (uint16_t) ((ndp16->wLength - sizeof(ndp16_t)) / sizeof(ndp16_datagram_t));
-
-  if (max_ndx > 2) { // number of datagrams in NTB > 1
-    TU_LOG_DRV("<< %d (%d)\n", max_ndx - 1, ntb->nth.wBlockLength);
-  }
-  if (ndp16_datagram[max_ndx - 1].wDatagramIndex != 0 || ndp16_datagram[max_ndx - 1].wDatagramLength != 0) {
-    TU_LOG_DRV("  max_ndx != 0\n");
+  const ndp16_t *ndp = (const ndp16_t *)(ntb->data + ndp_offset);
+  if (ndp->dwSignature != NDP16_SIGNATURE_NCM0 || ndp->wNextNdpIndex ||
+      ndp->wLength < min_ndp_size || ndp->wLength > block_size - ndp_offset ||
+      (ndp->wLength - sizeof(*ndp)) % sizeof(ndp16_datagram_t)) {
     return false;
   }
-  while (ndp16_datagram[ndx].wDatagramIndex != 0 && ndp16_datagram[ndx].wDatagramLength != 0) {
-    TU_LOG_DRV("  << %d %d\n", ndp16_datagram[ndx].wDatagramIndex, ndp16_datagram[ndx].wDatagramLength);
-    if (ndp16_datagram[ndx].wDatagramIndex > len) {
-      TU_LOG_DRV("(EE) ill start of datagram[%d]: %d (%lu)\n", ndx, ndp16_datagram[ndx].wDatagramIndex, len);
+
+  const ndp16_datagram_t *datagrams = (const ndp16_datagram_t *)(ndp + 1);
+  const size_t count = (ndp->wLength - sizeof(*ndp)) / sizeof(*datagrams);
+  for (size_t i = 0; i < count; ++i) {
+    const size_t offset = datagrams[i].wDatagramIndex;
+    const size_t size = datagrams[i].wDatagramLength;
+    if (!offset || !size) {
+      return i != 0 && !offset && !size;
+    }
+    if (offset < sizeof(*nth) || offset > block_size || size > block_size - offset) {
       return false;
     }
-    if (ndp16_datagram[ndx].wDatagramIndex + ndp16_datagram[ndx].wDatagramLength > len) {
-      TU_LOG_DRV("(EE) ill end of datagram[%d]: %d (%lu)\n", ndx, ndp16_datagram[ndx].wDatagramIndex + ndp16_datagram[ndx].wDatagramLength, len);
-      return false;
-    }
-    ++ndx;
   }
-
-  #if CFG_TUD_NCM_LOG_LEVEL >= 3
-  TU_LOG_BUF(3, ntb->data[i], len);
-  #endif
-
-  // -> ntb contains a valid packet structure
-  //    ok... I did not check for garbage within the datagram indices...
-  return true;
+  return false; // an NDP ends with a zero offset and length
 } // recv_validate_datagram
 
 /**
@@ -674,7 +641,9 @@ static void recv_transfer_datagram_to_glue_logic(void) {
 bool tud_network_can_xmit(uint16_t size) {
   TU_LOG_DRV("tud_network_can_xmit(%d)\n", size);
 
-  TU_ASSERT(size <= CFG_TUD_NCM_OUT_NTB_MAX_SIZE - (sizeof(nth16_t) + sizeof(ndp16_t) + 2 * sizeof(ndp16_datagram_t)), false);
+  TU_VERIFY(ncm_interface.itf_data_alt == 1, false);
+  TU_VERIFY(sizeof(nth16_t) + sizeof(ndp16_t) + sizeof(((xmit_ntb_t *)0)->ndp_datagram) +
+            size + XMIT_ALIGN_OFFSET(size) <= CFG_TUD_NCM_IN_NTB_MAX_SIZE, false);
 
   if (xmit_requested_datagram_fits_into_current_ntb(size) || xmit_setup_next_glue_ntb()) {
     // -> everything is fine
@@ -709,7 +678,7 @@ void tud_network_xmit(void *ref, uint16_t arg) {
 
   ntb->nth.wBlockLength += (uint16_t) (size + XMIT_ALIGN_OFFSET(size));
 
-  if (ntb->nth.wBlockLength > CFG_TUD_NCM_OUT_NTB_MAX_SIZE) {
+  if (ntb->nth.wBlockLength > CFG_TUD_NCM_IN_NTB_MAX_SIZE) {
     TU_LOG_DRV("(EE) tud_network_xmit: buffer overflow\n"); // must not happen (really)
     return;
   }
@@ -848,16 +817,13 @@ uint16_t netd_open(uint8_t rhport, tusb_desc_interface_t const *itf_desc, uint16
  * Handle TinyUSB requests to process transfer events.
  */
 bool netd_xfer_cb(uint8_t rhport, uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes) {
-  (void) result;
-
   if (ep_addr == ncm_interface.ep_out) {
     // new NTB received
     // - make the NTB valid
     // - if ready transfer datagrams to the glue logic for further processing
     // - if there is a free receive buffer, initiate reception
-    if (!recv_validate_datagram(ncm_interface.recv_tinyusb_ntb, xferred_bytes)) {
-      // verification failed: ignore NTB and return it to free
-      TU_LOG_DRV("(EE) VALIDATION FAILED. WHAT CAN WE DO IN THIS CASE?\n");
+    if (result != XFER_RESULT_SUCCESS || !recv_validate_datagram(ncm_interface.recv_tinyusb_ntb, xferred_bytes)) {
+      recv_put_ntb_into_free_list(ncm_interface.recv_tinyusb_ntb);
     } else {
       // packet ok -> put it into ready list
       recv_put_ntb_into_ready_list(ncm_interface.recv_tinyusb_ntb);
@@ -888,6 +854,11 @@ bool netd_xfer_cb(uint8_t rhport, uint8_t ep_addr, xfer_result_t result, uint32_
  */
 bool netd_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_request_t const *request) {
   if (stage != CONTROL_STAGE_SETUP) {
+    if (stage == CONTROL_STAGE_DATA && request->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS &&
+        request->bRequest == NCM_SET_NTB_INPUT_SIZE) {
+      // Our advertised maximum is also NCM's minimum supported IN NTB size.
+      return ncm_interface.requested_ntb_size == CFG_TUD_NCM_IN_NTB_MAX_SIZE;
+    }
     return true;
   }
 
@@ -909,7 +880,10 @@ bool netd_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_request_t 
           if (ncm_interface.itf_data_alt == 1) {
             tud_network_recv_renew_r(rhport);
             notification_xmit(rhport, false);
+          } else {
+            ncm_interface.notification_xmit_state = NOTIFICATION_SPEED;
           }
+          tud_network_ncm_link_cb(ncm_interface.itf_data_alt == 1);
           tud_control_status(rhport, request);
         } break;
 
@@ -923,9 +897,26 @@ bool netd_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_request_t 
       TU_VERIFY(ncm_interface.itf_num == request->wIndex, false);
       switch (request->bRequest) {
         case NCM_GET_NTB_PARAMETERS: {
-          // transfer NTB parameters to host.
-          tud_control_xfer(rhport, request, (void *) (uintptr_t) &ntb_parameters, sizeof(ntb_parameters));
-        } break;
+          TU_VERIFY(request->bmRequestType_bit.direction == TUSB_DIR_IN, false);
+          return tud_control_xfer(rhport, request, (void *)(uintptr_t)&ntb_parameters, sizeof(ntb_parameters));
+        }
+        case NCM_GET_NTB_INPUT_SIZE: {
+          TU_VERIFY(request->bmRequestType_bit.direction == TUSB_DIR_IN, false);
+          uint32_t size = CFG_TUD_NCM_IN_NTB_MAX_SIZE;
+          return tud_control_xfer(rhport, request, &size, sizeof(size));
+        }
+        case NCM_SET_NTB_INPUT_SIZE: {
+          TU_VERIFY(request->bmRequestType_bit.direction == TUSB_DIR_OUT &&
+                    request->wLength == sizeof(ncm_interface.requested_ntb_size) &&
+                    ncm_interface.itf_data_alt == 0, false);
+          ncm_interface.requested_ntb_size = 0;
+          return tud_control_xfer(rhport, request, &ncm_interface.requested_ntb_size,
+                                  sizeof(ncm_interface.requested_ntb_size));
+        }
+        case NCM_SET_ETHERNET_PACKET_FILTER:
+          // Some hosts send this even without the optional filter capability.
+          TU_VERIFY(request->bmRequestType_bit.direction == TUSB_DIR_OUT && request->wLength == 0, false);
+          return tud_control_status(rhport, request);
 
           // unsupported request
         default:

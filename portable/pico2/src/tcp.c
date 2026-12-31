@@ -14,6 +14,7 @@
 #include "lwip/tcpip.h"
 #include "pico/unique_id.h"
 #include "tusb.h"
+#include "class/net/ncm.h"
 
 #include "platform.h"
 
@@ -22,10 +23,11 @@ static struct dhcp usb_dhcp;
 static QueueHandle_t tx_queue;
 static volatile bool initialized;
 
-// TinyUSB exposes the host-side MAC in the ECM descriptor. lwIP has a separate MAC.
+// TinyUSB exposes the host-side MAC in the NCM descriptor. lwIP has a separate MAC.
 uint8_t tud_network_mac_address[6];
-static bool ecm_ready;
+static bool ncm_ready;
 static unsigned usb_generation;
+enum { USB_TX_QUEUE_LEN = 8 };
 
 struct tx_frame {
   uint16_t length;
@@ -86,23 +88,25 @@ void tud_mount_cb(void)
 {
   // A USB reset can be followed by configuration before tud_task_ext returns.
   ++usb_generation;
-  ecm_ready = false;
+  ncm_ready = false;
 }
 
 void tud_umount_cb(void)
 {
-  ecm_ready = false;
+  ncm_ready = false;
 }
 
-void tud_network_init_cb(void)
+void tud_network_ncm_link_cb(bool active)
 {
-  // The ECM data endpoints become available when the host selects alternate setting 1.
-  ecm_ready = true;
+  if (ncm_ready && !active) {
+    ++usb_generation;
+  }
+  ncm_ready = active;
 }
 
 bool tud_network_recv_cb(const uint8_t *src, uint16_t size)
 {
-  if (size >= SIZEOF_ETH_HDR && size <= CFG_TUD_NET_MTU) {
+  if (ncm_ready && size >= SIZEOF_ETH_HDR && size <= CFG_TUD_NET_MTU) {
     struct pbuf *p = pbuf_alloc(PBUF_RAW, size, PBUF_POOL);
     if (p && (pbuf_take(p, src, size) != ERR_OK || tcpip_input(p, &usb_netif) != ERR_OK)) {
       pbuf_free(p);
@@ -157,7 +161,7 @@ static void usb_task(void *arg)
 
   for (;;) {
     tud_task_ext(0, false);
-    bool connected = ecm_ready && tud_mounted();
+    bool connected = ncm_ready && tud_mounted();
     if (link_up && (!connected || generation != usb_generation)) {
       LOCK_TCPIP_CORE();
       sntp_stop();
@@ -196,7 +200,9 @@ static void usb_task(void *arg)
     }
     if (link_up) {
       struct tx_frame *frame;
-      if (tud_ready() && xQueuePeek(tx_queue, &frame, 0) == pdPASS && tud_network_can_xmit(frame->length)) {
+      // A pending USB transfer gives the next block time to aggregate frames.
+      for (unsigned i = 0; i < USB_TX_QUEUE_LEN && tud_ready() &&
+           xQueuePeek(tx_queue, &frame, 0) == pdPASS && tud_network_can_xmit(frame->length); ++i) {
         xQueueReceive(tx_queue, &frame, 0);
         tud_network_xmit(frame, 0);
         vPortFree(frame);
@@ -237,7 +243,7 @@ static void usb_task(void *arg)
 int isere_tcp_init(isere_tcp_t *tcp)
 {
   (void)tcp;
-  tx_queue = xQueueCreate(8, sizeof(struct tx_frame *));
+  tx_queue = xQueueCreate(USB_TX_QUEUE_LEN, sizeof(struct tx_frame *));
   SemaphoreHandle_t ready = xSemaphoreCreateBinary();
   if (tx_queue && ready && xTaskCreate(usb_task, "usb", 1536, ready, tskIDLE_PRIORITY + 3, NULL) == pdPASS) {
     return 0;
