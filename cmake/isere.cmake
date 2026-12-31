@@ -435,7 +435,7 @@ function(isere_add_app tgt)
     isere_cron_storage_years("${manifest}" ${ISERE_STORAGE_KB} ${ISERE_STORAGE_SECTOR_KB} ${ISERE_STORAGE_ERASES} years)
     if(years LESS 5)
       math(EXPR years "${years} + 1")
-      message(WARNING "The end of each run is written to flash on every device, and with these crons "
+      message(WARNING "A claim for each run is written to flash on every device, and with these crons "
         "${ISERE_STORAGE_KB} KB of it may wear out in less than ${years} years. Raise ISERE_STORAGE_KB, or run them less often.")
     endif()
   endif()

@@ -53,11 +53,6 @@ uint64_t isere_cron_now_ms(void)
   return now;
 }
 
-uint64_t isere_cron_limit_ms(void)
-{
-  return __c.limit_ms;
-}
-
 static void __on_ended(isere_request_t *req)
 {
   uint32_t i = 0;
@@ -77,7 +72,7 @@ static void __on_ended(isere_request_t *req)
   }
   isere_metrics_cron(req->cron, req->scheduled_ms, req->status, &req->metrics);
 #ifdef ISERE_WITH_NODES
-  isere_cron_nodes_ended(i, req->scheduled_ms, req->status);
+  isere_cron_nodes_ended(i, req->scheduled_ms);
 #endif
   isere_free(req);
 
@@ -156,8 +151,8 @@ static void __on_tick(isere_timer_t *timer)
 
   uint64_t now = isere_cron_now_ms();
   int64_t minute = (int64_t)(now / 60000);
-  if (__c.minute == 0 || minute < __c.minute - 1) {
-    // the first look at the clock, or it was set back: the minute that has begun isn't due
+  if (__c.minute == 0) {
+    // The first look at the clock establishes the starting minute.
     __c.minute = minute;
   }
   if (minute > __c.minute + CATCH_UP_MINUTES) {

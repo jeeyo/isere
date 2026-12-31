@@ -94,22 +94,20 @@ export class CronCluster extends Cluster {
     return this.until(`the run of minute ${minute}`, () => this.done(EVERY, minute), timeoutMs);
   }
 
-  // Every run due from minute `first` to `last` ended on some node. Two of the same never went on
-  // at once, and one was repeated only if `excuse(run, again)` says why.
-  check(first, last, excuse = () => false) {
+  // Every expected run finished. An interrupted run may be absent, and no slot can start twice.
+  check(first, last, canMiss = () => false) {
     for (let minute = first; minute <= last; minute++) {
       for (const cron of minute % 3 === 0 ? [EVERY, THIRD] : [EVERY]) {
-        if (!this.done(cron, minute)) throw new Error(`"${cron}" never ran for minute ${minute}\n${this.history()}`);
+        if (!this.done(cron, minute) && !canMiss(cron, minute)) throw new Error(`"${cron}" never ran for minute ${minute}\n${this.history()}`);
       }
     }
+    const seen = new Set();
     for (const r of this.runs) {
       if (r.cron === THIRD && r.minute % 3 !== 0) throw new Error(`"${THIRD}" ran for minute ${r.minute}`);
       if (r.start < this.beginsAt(r.minute) - 5) throw new Error(`minute ${r.minute} ran early`);
-      const again = this.runs.find((o) => o !== r && o.cron === r.cron && o.minute === r.minute && o.start >= r.start
-        && this.runs.indexOf(o) > this.runs.indexOf(r));
-      if (again && !excuse(r, again)) {
-        throw new Error(`"${r.cron}" ran twice for minute ${r.minute}: ${JSON.stringify([r, again])}\n${this.history()}`);
-      }
+      const slot = `${r.cron}:${r.minute}`;
+      if (seen.has(slot)) throw new Error(`"${r.cron}" ran twice for minute ${r.minute}\n${this.history()}`);
+      seen.add(slot);
     }
   }
 
