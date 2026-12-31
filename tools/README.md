@@ -72,7 +72,6 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `ISERE_TEST_SCHEDULED=1` | `GET /__scheduled?cron=<expression>&time=<ms>` starts a run, for whoever can reach the server: for development only |
 | `ISERE_CRON_CLOCK=<start>,<speed>` | for tests: the crons' clock counts from `<start>` (Unix time in ms) at `<speed>` times real time; at 0 no minute comes |
 | `ISERE_NODE` | which of `nodes` in `isere.json` this one is, where its address doesn't tell |
-| `ISERE_NODES_NEW=1` | a device that takes part for the first time |
 | `ISERE_NODES` | `<ip>:<port>,...` in place of `nodes` in `isere.json`, for several on one computer. `=<ip>:<port>` after one says where to reach it, for tests |
 | `ISERE_NODES_ELECTION_MS` | for tests: how long without a leader before a new one is elected (default 10000) |
 | `ISERE_HTTP_PORT` | where the server listens (default 8080), for several on one computer |
@@ -99,6 +98,10 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `leak.test.mjs` | valgrind: memory errors, and lost or retained memory that grows with the request count |
 
 `tests/cron` tests crons with an app of its own (`tests/cron/app`): `run.mjs` compares when expressions are due with a second reading of the syntax, over four years, and `scheduled.test.mjs` covers `scheduled()` and the scheduler. `tools/linux.sh` runs both. `tests/cron/nodes` has crons shared by several nodes; `tools/raft.sh crons` runs it.
+
+`tools/raft.sh` also runs the first-start and storage-loss simulator in `tests/raft/test_join.c`. It uses the real Raft core to check election and log safety under crashes, delayed and dropped messages, partitions and storage erases. It checks that all nodes can vote and commit again when faults stop after formation with a majority's storage intact. A separate run allows erases during formation and loss of a majority and checks safety. To reproduce a failing seed, run `build-raft/raft/raft-join <seed> 1`, with `any` for the second run.
+
+The cron Raft transport tags messages with the founding storage IDs and sends the actual term in a denied pre-vote reply when the sender is ahead. Until a peer confirms that formation finished, erasing one of the prepared disks can leave the other nodes waiting. A replacement in an established cluster waits for all peers to report their terms before it starts catching up. `tools/raft.sh crons` also checks first start and recovery after storage loss on Linux.
 
 Test-only endpoints live in `tests/e2e/app/`, which both loops build in. Tests that need the Linux build skip themselves on a board: environment variables, valgrind, server output.
 

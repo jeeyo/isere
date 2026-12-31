@@ -15,7 +15,7 @@ export const THIRD = '*/3 * * * *';
 
 export class CronCluster extends Cluster {
   static binary = 'isere_cron_nodes';
-  static newEnv = { ISERE_NODES_NEW: '1' };
+  static newEnv = {};
 
   static async start({ takes = 100, speed = 60, ...options } = {}) {
     const recorder = http.createServer();

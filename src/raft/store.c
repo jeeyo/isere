@@ -567,6 +567,11 @@ int isere_raft_store_is_empty(const isere_raft_store_t *s)
   return s->n_segments == 0 && s->snapshot_index == 0;
 }
 
+raft_term isere_raft_store_term(const isere_raft_store_t *s)
+{
+  return s->term;
+}
+
 int isere_raft_store_load(isere_raft_store_t *s, raft_term *term, raft_id *voted_for,
   struct raft_snapshot **snapshot, raft_index *start_index, struct raft_entry **entries, size_t *n)
 {

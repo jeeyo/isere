@@ -43,6 +43,15 @@ set(K64F_INCLUDE_DIRS
 )
 set(K64F_DEFINITIONS CPU_MK64FN1M0VLL12 __STARTUP_CLEAR_BSS)
 
+if(ISERE_WITH_NODES)
+  string(REPLACE "," ";" _k64f_nodes "${ISERE_NODES}")
+  list(LENGTH _k64f_nodes _k64f_node_count)
+  # One socket in each direction per peer, plus room to replace an inbound
+  # connection that is still open when the peer reconnects.
+  math(EXPR _k64f_raft_sockets "2 * (${_k64f_node_count} - 1) + 1")
+  list(APPEND K64F_DEFINITIONS ISERE_K64F_RAFT_SOCKETS=${_k64f_raft_sockets})
+endif()
+
 # lwIP's libraries are built from its own Filelists.cmake (platform_extras.cmake) with these
 set(LWIP_INCLUDE_DIRS ${K64F_INCLUDE_DIRS})
 set(LWIP_DEFINITIONS ${K64F_DEFINITIONS})

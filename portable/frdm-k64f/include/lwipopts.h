@@ -44,10 +44,19 @@
 #define MEM_ALIGNMENT                   4
 #define MEM_SIZE                        (10 * 1024)
 #define PBUF_POOL_SIZE                  8
+#ifdef ISERE_K64F_RAFT_SOCKETS
+/* Preserve the app's HTTP and outbound socket budget when Raft has its own
+ * listener and peer sockets. Keep the small pools for builds without nodes. */
+#define MEMP_NUM_TCP_PCB                (8 + ISERE_K64F_RAFT_SOCKETS)
+#define MEMP_NUM_TCP_PCB_LISTEN         3
+#define MEMP_NUM_TCP_SEG                (24 + 2 * ISERE_K64F_RAFT_SOCKETS)
+#define MEMP_NUM_NETCONN                (9 + ISERE_K64F_RAFT_SOCKETS)
+#else
 #define MEMP_NUM_TCP_PCB                8
 #define MEMP_NUM_TCP_PCB_LISTEN         2
 #define MEMP_NUM_TCP_SEG                24
 #define MEMP_NUM_NETCONN                8
+#endif
 #define MEMP_NUM_NETBUF                 4
 #define MEMP_NUM_UDP_PCB                4
 #define MEMP_NUM_ARP_QUEUE              8

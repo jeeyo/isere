@@ -3,6 +3,7 @@
 # Tests dqlite's Raft core (ISERE_WITH_RAFT, 3rdparty/dqlite) with its own tests, on its
 # simulated cluster, and isère's store for its state (src/raft/store.c) on storage that loses
 # power: the worst that include/storage.h allows, and littlefs on simulated flash and cards.
+# Also exercises cluster formation and replacement after storage loss with a simulated transport.
 # The storage itself is tested by tools/storage.sh.
 # Runs on Linux and macOS; needs cmake, make, a C compiler and 3rdparty/littlefs.
 #
@@ -73,6 +74,8 @@ for t in unit integration fuzzy; do
   echo "raft-$t $BUILD/raft/raft-$t" >> "$LOGS/plan"
 done
 echo "raft-store $BUILD/raft/raft-store" >> "$LOGS/plan"
+echo "raft-join $BUILD/raft/raft-join 1 1000" >> "$LOGS/plan"
+echo "raft-join-any-loss $BUILD/raft/raft-join 1 1000 any" >> "$LOGS/plan"
 # cache size, kind, write size, sector size, sectors: the FRDM-K64F, serial NOR flash, an SD card
 for device in "256 flash 8 4096 16" "256 flash 256 4096 64" "512 block 512 4096 64"; do
   for seed in 1 2; do

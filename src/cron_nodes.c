@@ -14,6 +14,7 @@
 #include "raft/io.h"
 
 #include "src/raft/byte.h"
+#include "src/raft/log.h"
 
 #define TAG "nodes"
 
@@ -57,7 +58,7 @@ typedef struct {
   int caught_up;        // since this node leads
 } cron_t;
 
-typedef enum { NODES_OFF = 0, NODES_WAITING, NODES_ON, NODES_FAILED } nodes_state_t;
+typedef enum { NODES_OFF = 0, NODES_WAITING, NODES_FORMING, NODES_ON, NODES_FAILED } nodes_state_t;
 
 static struct {
   isere_logger_t *logger;
@@ -73,6 +74,8 @@ static struct {
   struct raft_io io;
   struct raft_fsm fsm;
   struct raft raft;
+  isere_join_t join;
+  uint64_t next_probe;
   int storage_open, started, closing, closed;
   unsigned election_ms;
   raft_id leader;           // the last one logged
@@ -496,6 +499,7 @@ static int __identify(isere_raft_io_config_t *config)
 // whose state the storage holds
 #define IDENTITY_NAME "nodes"
 #define IDENTITY_MAGIC 0x4f4e5349u   // "ISNO"
+#define JOIN_NAME "raft-join"
 
 typedef struct {
   uint32_t magic;
@@ -593,6 +597,86 @@ static int __bootstrap(void)
   return rv;
 }
 
+static int __save_join(void)
+{
+  const isere_join_state_t *state = &__n.join.state;
+  uint32_t crc = byteCrc32(state, sizeof(*state), 0);
+  isere_storage_part_t parts[] = { { .base = state, .len = sizeof(*state) }, { .base = &crc, .len = sizeof(crc) } };
+  int rv = isere_storage_write(JOIN_NAME, parts, 2);
+  if (rv == 0) {
+    rv = isere_storage_sync();
+  }
+  return rv == 0 ? 0 : __storage_failed(rv);
+}
+
+static int __random_id(uint64_t *id)
+{
+  if (isere_crypto_random((uint8_t *)id, sizeof(*id)) < 0 || *id == 0) {
+    __n.logger->error(TAG, "can't generate a random node ID");
+    return -1;
+  }
+  return 0;
+}
+
+static int __load_join(void)
+{
+  isere_join_state_t state = { 0 };
+  uint64_t boot = 0;
+  if (__random_id(&boot) != 0) {
+    return -1;
+  }
+  uint32_t crc;
+  int rv = isere_storage_read(JOIN_NAME, 0, &state, sizeof(state));
+  if (rv == ISERE_STORAGE_NOT_FOUND) {
+    if (!isere_raft_store_is_empty(__n.store) || isere_raft_store_term(__n.store) != 0) {
+      __n.logger->error(TAG, "Raft storage has no founding record");
+      return -1;
+    }
+    state.phase = ISERE_JOIN_BLANK;
+    state.node = (uint32_t)__n.self;
+    if (__random_id(&state.storage) != 0) {
+      return -1;
+    }
+    isere_join_init(&__n.join, __n.n_nodes, (unsigned)__n.self - 1, &state, boot);
+    return __save_join();
+  }
+  if (rv != 0 || isere_storage_read(JOIN_NAME, sizeof(state), &crc, sizeof(crc)) != 0 ||
+      crc != byteCrc32(&state, sizeof(state), 0) || state.storage == 0 ||
+      state.node != __n.self || state.phase < ISERE_JOIN_BLANK || state.phase > ISERE_JOIN_MEMBER) {
+    __n.logger->error(TAG, "the founding record is damaged");
+    return -1;
+  }
+  raft_term stored_term = isere_raft_store_term(__n.store);
+  if ((state.phase < ISERE_JOIN_JOINING && (stored_term != 0 || !isere_raft_store_is_empty(__n.store))) ||
+      (state.phase == ISERE_JOIN_MEMBER && state.term != 0 &&
+        (stored_term < state.term || isere_raft_store_is_empty(__n.store)))) {
+    __n.logger->error(TAG, "the Raft storage does not match the founding record");
+    return -1;
+  }
+  isere_join_init(&__n.join, __n.n_nodes, (unsigned)__n.self - 1, &state, boot);
+  return 0;
+}
+
+static int __start_raft(void)
+{
+  const isere_join_state_t *state = &__n.join.state;
+  int rv = 0;
+  if (state->phase == ISERE_JOIN_JOINING && isere_raft_store_term(__n.store) < state->term) {
+    rv = isere_raft_store_set_term(__n.store, state->term);
+  } else if (state->phase == ISERE_JOIN_MEMBER && state->term == 0 && isere_raft_store_is_empty(__n.store)) {
+    rv = __bootstrap();
+  }
+  if (rv == 0) {
+    rv = raft_start(&__n.raft);
+  }
+  if (rv != 0) {
+    __n.logger->error(TAG, "can't start Raft: %s", __n.io.errmsg[0] != '\0' ? __n.io.errmsg : raft_strerror(rv));
+    return -1;
+  }
+  __n.state = NODES_ON;
+  return 0;
+}
+
 static int __take_part(void)
 {
   // static: too large for the stack of a board's task
@@ -601,6 +685,7 @@ static int __take_part(void)
   config.id = __n.self;
   config.port = __n.nodes[__n.self - 1].port;
   config.max_message = MAX_MESSAGE;
+  config.join = &__n.join;
   for (unsigned i = 0; i < __n.n_nodes; i++) {
     if (i + 1 != __n.self) {
       isere_raft_peer_t *p = &config.peers[config.n_peers++];
@@ -619,9 +704,7 @@ static int __take_part(void)
       __n.store != NULL ? isere_raft_store_error(__n.store) : raft_strerror(rv));
     return -1;
   }
-  int is_new = isere_raft_store_is_empty(__n.store);
-  if (is_new && atoi(__env("ISERE_NODES_NEW", "0")) != 1) {
-    __n.logger->error(TAG, "the storage is empty: set ISERE_NODES_NEW=1 if this device never took part");
+  if (__load_join() != 0) {
     return -1;
   }
 
@@ -642,10 +725,15 @@ static int __take_part(void)
   raft_set_pre_vote(&__n.raft, true);
   raft_set_snapshot_threshold(&__n.raft, SNAPSHOT_ENTRIES);
   raft_set_snapshot_trailing(&__n.raft, SNAPSHOT_TRAILING);
-  if ((is_new && (rv = __bootstrap()) != 0) || (rv = raft_start(&__n.raft)) != 0) {
-    __n.logger->error(TAG, "can't start: %s", __n.io.errmsg[0] != '\0' ? __n.io.errmsg : raft_strerror(rv));
+  if (__n.join.state.phase >= ISERE_JOIN_JOINING) {
+    return __start_raft();
+  }
+  rv = isere_raft_io_listen(&__n.io);
+  if (rv != 0) {
+    __n.logger->error(TAG, "%s", __n.io.errmsg);
     return -1;
   }
+  __n.state = NODES_FORMING;
   return 0;
 }
 
@@ -691,14 +779,39 @@ static void __on_timer(isere_timer_t *timer)
       __leave(NODES_FAILED);
       return;
     }
-    __n.state = NODES_ON;
     __n.logger->info(TAG, "%s:%u, one of %u", __n.nodes[__n.self - 1].ip, __n.nodes[__n.self - 1].port, __n.n_nodes);
+  }
+
+  if (__n.state == NODES_FORMING) {
+    if (isere_join_decide(&__n.join) &&
+        (__save_join() != 0 || (__n.join.state.phase >= ISERE_JOIN_JOINING && __start_raft() != 0))) {
+      __leave(NODES_FAILED);
+      return;
+    }
+    if (__n.state == NODES_FORMING) {
+      if (__mono_ms() >= __n.next_probe) {
+        isere_raft_io_probe(&__n.io);
+        __n.next_probe = __mono_ms() + 200;
+      }
+      isere_timer_start(timer, 100);
+      return;
+    }
   }
 
   if (isere_raft_io_failed(&__n.io) != 0) {
     __n.logger->error(TAG, "storage failed, so this device runs no more crons: %s", __n.io.errmsg);
     __leave(NODES_FAILED);
     return;
+  }
+  if (__n.join.state.phase == ISERE_JOIN_JOINING) {
+    raft_index last = __n.raft.last_applied;
+    if (isere_join_caught_up(&__n.join, last > 0 ? logTermOf(__n.raft.log, last) : 0)) {
+      if (__save_join() != 0) {
+        __leave(NODES_FAILED);
+        return;
+      }
+      __n.logger->info(TAG, "caught up, voting again");
+    }
   }
   isere_timer_start(timer, __n.election_ms / 10);
 
@@ -764,7 +877,7 @@ void isere_cron_nodes_stop(void)
 int isere_cron_nodes_json(char *buf, size_t size)
 {
   static const char *raft_states[] = { "unavailable", "follower", "candidate", "leader" };
-  static const char *states[] = { "off", "waiting", "on", "failed" };
+  static const char *states[] = { "off", "waiting", "forming", "on", "failed" };
   int on = __n.state == NODES_ON;
   char self[24] = "", leader[24] = "";
   if (__n.self != 0) {
@@ -778,8 +891,9 @@ int isere_cron_nodes_json(char *buf, size_t size)
   if (id != 0) {
     snprintf(leader, sizeof(leader), "%s:%u", __n.nodes[id - 1].ip, __n.nodes[id - 1].port);
   }
-  return snprintf(buf, size, "{\"self\":\"%s\",\"state\":\"%s\",\"leader\":\"%s\",\"term\":%lu,\"in_touch\":%u,\"of\":%u}",
+  return snprintf(buf, size, "{\"self\":\"%s\",\"state\":\"%s\",\"leader\":\"%s\",\"term\":%lu,\"in_touch\":%u,\"of\":%u,\"voting\":%s}",
     self, on ? raft_states[raft_state(&__n.raft)] : states[__n.state], leader,
     on ? (unsigned long)__n.raft.current_term : 0ul,
-    on ? isere_raft_io_in_touch(&__n.io, 3 * (__n.election_ms / 10)) + 1 : 0, __n.n_nodes);
+    on ? isere_raft_io_in_touch(&__n.io, 3 * (__n.election_ms / 10)) + 1 : 0, __n.n_nodes,
+    on && __n.join.state.phase == ISERE_JOIN_MEMBER ? "true" : "false");
 }

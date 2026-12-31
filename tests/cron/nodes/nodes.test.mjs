@@ -5,6 +5,7 @@
 //   RAFT_CHAOS_SEED     repeats its choices (their timing still varies)
 
 import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
 import { CronCluster, ELECTION_MS, EVERY, LIMIT_MS, sleep } from './cluster.mjs';
@@ -33,6 +34,45 @@ async function begin(c) {
 }
 
 describe('three nodes that share crons', { concurrency: 3 }, () => {
+  test('wait for every device on first start', { initiallyRunning: 2 }, async (c) => {
+    await sleep(4 * ELECTION_MS);
+    for (const id of [1, 2]) {
+      const state = await c.status(id);
+      assert.equal(state.state, 'forming');
+      assert.equal(state.voting, false);
+    }
+    assert.deepEqual(c.runs, []);
+    await c.startNode(3);
+    await begin(c);
+    for (const id of [1, 2, 3]) {
+      assert.equal((await c.status(id)).voting, true);
+    }
+  });
+
+  test('a device with erased storage votes only after catching up', {}, async (c) => {
+    const { leader, first } = await begin(c);
+    const [erased, offline] = c.others(leader);
+    await c.untilDone(first + 2);
+    await Promise.all([c.stop(erased), c.stop(offline)]);
+    await rm(c.node(erased).dir, { recursive: true, force: true });
+    await c.startNode(erased);
+    await sleep(4 * ELECTION_MS);
+    const waiting = await c.status(erased);
+    assert.equal(waiting.state, 'forming');
+    assert.equal(waiting.voting, false);
+    await c.startNode(offline);
+    await c.until('the erased device to vote again', async () => (await c.status(erased))?.voting);
+    await c.stop(erased);
+    await c.startNode(erased);
+    assert.equal((await c.status(erased)).voting, true);
+    const elected = await c.leader();
+    const backup = c.others(elected).find((id) => id !== erased);
+    await c.stop(backup ?? offline);
+    const after = c.minute();
+    await c.untilDone(after + 2);
+    assert.equal(c.runs.filter((run) => run.cron === EVERY && run.minute === first).length, 1);
+  });
+
   test('run each once, on the leader', {}, async (c) => {
     const { leader, first } = await begin(c);
     await c.untilDone(first + 7);
@@ -123,7 +163,7 @@ describe('three nodes that share crons', { concurrency: 3 }, () => {
 
     await c.stop(id);
     const fewer = reversed.split(',').filter((a) => !a.startsWith(c.address(other))).join(',');
-    await c.startNode(id, { ISERE_NODES: fewer, ISERE_NODES_NEW: '1' });
+    await c.startNode(id, { ISERE_NODES: fewer });
     assert.match(c.node(id).output, /other nodes than before/);
     await sleep(1500);
     const s = await c.status(id);

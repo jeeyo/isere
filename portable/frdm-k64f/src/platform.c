@@ -8,6 +8,7 @@
 #include "task.h"
 
 #include "board.h"
+#include "board_env.h"
 #include "app.h"
 
 // heap_5 regions from the linker script: all of SRAM_L, and SRAM_U between
