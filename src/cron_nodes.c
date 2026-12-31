@@ -3,6 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 #include "app.h"
 #include "cron.h"
@@ -26,9 +30,12 @@
 #define CATCH_UP_MINUTES 5
 // how late they may get meanwhile, if they take long
 #define CATCH_UP_LATEST 10
-// The log must be cut well before a board's storage is full of it, at 60 entries in 64 KB.
-#define SNAPSHOT_ENTRIES 32
-#define SNAPSHOT_TRAILING 8
+#define MAX_CLOCK_SKEW_MS 60000
+// Boards select smaller limits from their storage budget at configure time.
+#ifndef ISERE_CRON_SNAPSHOT_ENTRIES
+#define ISERE_CRON_SNAPSHOT_ENTRIES 32
+#define ISERE_CRON_SNAPSHOT_TRAILING 8
+#endif
 #define MAX_MESSAGE 4096
 #define MAX_CRONS 32       // tools/bundle_app.cmake
 #define MAX_CLAIMED 64    // the crons of this firmware, and of the one before it
@@ -64,7 +71,7 @@ static struct {
   unsigned n_nodes;
   raft_id self;
   uint64_t cluster;         // the list, as a number
-  int said_no_clock, said_no_address;
+  int said_no_clock, said_no_address, said_clock_skew;
 
   isere_raft_store_t *store;
   struct raft_io io;
@@ -100,11 +107,6 @@ static struct {
 static uint64_t __mono_ms(void)
 {
   return platform_now_us() / 1000;
-}
-
-static uint32_t __minute(void)
-{
-  return (uint32_t)(isere_cron_now_ms() / 60000);
 }
 
 static uint64_t __hash(const char *s)
@@ -228,6 +230,18 @@ static void __on_claimed(struct raft_apply *req, int status)
 {
   __n.claim.pending = 0;
   __n.claim.committed = status == 0;
+#ifdef __linux__
+  const char *pause_file = getenv("ISERE_TEST_CRON_CLAIM_PAUSE");
+  if (status == 0 && pause_file != NULL && access(pause_file, F_OK) == 0) {
+    for (uint32_t i = 0; i < isere_app.num_crons; i++) {
+      if (__n.claim.minutes[i] != 0) {
+        __n.logger->info(TAG, "test paused after committing cron minute %lu", (unsigned long)__n.claim.minutes[i]);
+        raise(SIGSTOP);
+        break;
+      }
+    }
+  }
+#endif
 }
 
 // the minute cron i should run for now, or 0
@@ -303,7 +317,6 @@ static void __claim_due(uint32_t now)
 
 static void __lead(void)
 {
-  uint32_t now = __minute();
   if (__n.lead.term != __n.raft.current_term) {
     __n.claim.committed = 0;
     if (__n.barrier_pending || raft_barrier(&__n.raft, &__n.barrier, __on_barrier) != 0) {
@@ -312,7 +325,6 @@ static void __lead(void)
     __n.barrier_pending = 1;
     memset(&__n.lead, 0, sizeof(__n.lead));
     __n.lead.term = __n.raft.current_term;
-    __n.lead.from = now > CATCH_UP_MINUTES ? now - CATCH_UP_MINUTES : 0;
     for (uint32_t i = 0; i < isere_app.num_crons; i++) {
       __n.crons[i].nothing_at = 0;
       __n.crons[i].caught_up = 0;
@@ -330,12 +342,26 @@ static void __lead(void)
         uint32_t minute = __n.claim.minutes[i];
         if (minute != 0) {
           __n.crons[i].running = minute;
-          if (isere_cron_try(i, (uint64_t)minute * 60000) != 0) {
+          if (isere_cron_queue(i, (uint64_t)minute * 60000) != 0) {
             __n.crons[i].running = 0;
           }
         }
       }
     }
+  }
+  uint64_t cutoff = isere_raft_io_clock_cutoff(&__n.io, isere_cron_now_ms(),
+    __n.election_ms, MAX_CLOCK_SKEW_MS);
+  if (cutoff == 0) {
+    if (!__n.said_clock_skew) {
+      __n.logger->warning(TAG, "waiting for a majority with clocks within one minute");
+      __n.said_clock_skew = 1;
+    }
+    return;
+  }
+  __n.said_clock_skew = 0;
+  uint32_t now = (uint32_t)(cutoff / 60000);
+  if (__n.lead.from == 0 && now > CATCH_UP_MINUTES) {
+    __n.lead.from = now - CATCH_UP_MINUTES;
   }
   __claim_due(now);
 }
@@ -652,6 +678,7 @@ static int __take_part(void)
   config.port = __n.nodes[__n.self - 1].port;
   config.max_message = MAX_MESSAGE;
   config.join = &__n.join;
+  config.wall_ms = isere_cron_now_ms;
   for (unsigned i = 0; i < __n.n_nodes; i++) {
     if (i + 1 != __n.self) {
       isere_raft_peer_t *p = &config.peers[config.n_peers++];
@@ -689,8 +716,8 @@ static int __take_part(void)
   raft_set_election_timeout(&__n.raft, __n.election_ms);
   raft_set_heartbeat_timeout(&__n.raft, __n.election_ms / 10);
   raft_set_pre_vote(&__n.raft, true);
-  raft_set_snapshot_threshold(&__n.raft, SNAPSHOT_ENTRIES);
-  raft_set_snapshot_trailing(&__n.raft, SNAPSHOT_TRAILING);
+  raft_set_snapshot_threshold(&__n.raft, ISERE_CRON_SNAPSHOT_ENTRIES);
+  raft_set_snapshot_trailing(&__n.raft, ISERE_CRON_SNAPSHOT_TRAILING);
   if (__n.join.state.phase >= ISERE_JOIN_JOINING) {
     return __start_raft();
   }

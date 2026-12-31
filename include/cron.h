@@ -27,8 +27,8 @@ int isere_cron_run(uint32_t i, uint64_t scheduled_ms);
 
 // The clock crons go by (Unix time in ms). Tests can change its pace.
 uint64_t isere_cron_now_ms(void);
-// starts a run of cron i now; -1 if one is going, or for lack of memory
-int isere_cron_try(uint32_t i, uint64_t scheduled_ms);
+// queues a run of cron i; -1 if that cron already has a run queued or going
+int isere_cron_queue(uint32_t i, uint64_t scheduled_ms);
 
 typedef struct {
   uint32_t runs;                // that have ended

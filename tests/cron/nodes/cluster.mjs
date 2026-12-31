@@ -3,6 +3,7 @@
 // it whatever happens to the links between the nodes.
 
 import http from 'node:http';
+import { join } from 'node:path';
 
 import { Cluster, sleep } from '../../raft/cluster.mjs';
 
@@ -46,6 +47,8 @@ export class CronCluster extends Cluster {
 
   address(id) { return `127.0.0.1:${this.node(id).raftPort}`; }
 
+  claimPauseFile(id) { return join(this.node(id).dir, 'pause-after-claim'); }
+
   nodeEnv(n) {
     return {
       ISERE_NODES: this.nodes.map((m) => (m === n ? this.address(m.id)
@@ -53,6 +56,7 @@ export class CronCluster extends Cluster {
       ISERE_NODE: this.address(n.id),
       ISERE_NODES_ELECTION_MS: String(ELECTION_MS),
       ISERE_CRON_LIMIT_MS: String(LIMIT_MS),
+      ISERE_TEST_CRON_CLAIM_PAUSE: this.claimPauseFile(n.id),
       ISERE_CRON_CLOCK: `${this.clockStart},${this.speed}`,
       ISERE_CONFIG: JSON.stringify({ recorder: `http://127.0.0.1:${this.recorder.address().port}`, node: n.id, takes: this.takes }),
       ISERE_NDJSON: '0',

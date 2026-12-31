@@ -39,6 +39,8 @@ set(ISERE_BOARD_LACKS OTEL)
 # (data sheet, rev. 7: 10,000 times, typically 50,000)
 set(ISERE_STORAGE_SECTOR_KB 4)
 set(ISERE_STORAGE_ERASES 10000)
+# Keep a full 32-cron command (including Raft headers) in littlefs metadata.
+set(ISERE_CRON_STORAGE_CACHE_SIZE 512)
 
 # JerryScript's fixed arena, in KB, out of a ~215 KB heap. 48 KB ran out on many headers
 # and on bodies at the 16 KB budget; 96 KB left too little heap for connection buffers

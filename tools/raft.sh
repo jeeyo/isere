@@ -74,6 +74,7 @@ for t in unit integration fuzzy; do
   echo "raft-$t $BUILD/raft/raft-$t" >> "$LOGS/plan"
 done
 echo "raft-store $BUILD/raft/raft-store" >> "$LOGS/plan"
+echo "raft-cron-capacity $BUILD/raft/raft-store-device-512 flash 8 4096 16 cron-capacity" >> "$LOGS/plan"
 echo "raft-join $BUILD/raft/raft-join 1 1000" >> "$LOGS/plan"
 echo "raft-join-any-loss $BUILD/raft/raft-join 1 1000 any" >> "$LOGS/plan"
 # cache size, kind, write size, sector size, sectors: the FRDM-K64F, serial NOR flash, an SD card

@@ -12,6 +12,7 @@
 #include "src/raft/uv_encoding.h"
 
 #define FRAME_MAGIC 0x46415249u   // "IRAF"
+#define CLOCK_FRAME_MAGIC 0x43415249u // "IRAC"
 #define HELLO_MAGIC 0x48415249u   // "IRAH"
 #define MAC_LEN 32
 #define DEFAULT_MAX_MESSAGE (1024 * 1024)
@@ -53,6 +54,8 @@ typedef struct {
   uv__io_t w;
   uint64_t since;         // when it entered this state
   uint64_t waiting;       // since when messages to it are unconfirmed, 0 if none are
+  uint64_t clock_ms;
+  uint64_t clock_heard;
   uint64_t confirmed;     // when it last confirmed one, 0 if it never did
   frame_t *head, *tail;
   unsigned n_queued;
@@ -469,7 +472,7 @@ static int __encode(io_t *io, const peer_t *p, const struct raft_message *messag
 {
   struct raft_message m = *message;
   const isere_join_t *join = io->config.join;
-  size_t prefix = join == NULL ? 0 : sizeof(join->state.founders);
+  size_t prefix = join == NULL ? 0 : sizeof(join->state.founders) + sizeof(uint64_t);
   m.server_id = 0;
   if (join != NULL && m.type == RAFT_IO_REQUEST_VOTE_RESULT &&
       m.request_vote_result.pre_vote && !m.request_vote_result.vote_granted) {
@@ -516,7 +519,9 @@ static int __encode(io_t *io, const peer_t *p, const struct raft_message *messag
   f->len = sizeof(frame_head_t) + len;
   uint8_t *at = f->data + sizeof(frame_head_t);
   if (join != NULL) {
-    memcpy(at, join->state.founders, prefix);
+    uint64_t clock = io->config.wall_ms();
+    memcpy(at, join->state.founders, sizeof(join->state.founders));
+    memcpy(at + sizeof(join->state.founders), &clock, sizeof(clock));
     at += prefix;
   }
   for (unsigned i = 0; i < n_bufs; i++) {
@@ -525,7 +530,7 @@ static int __encode(io_t *io, const peer_t *p, const struct raft_message *messag
     }
     at += PAD8(bufs[i].len);
   }
-  if (!__sign(io, p, f, FRAME_MAGIC)) {
+  if (!__sign(io, p, f, join == NULL ? FRAME_MAGIC : CLOCK_FRAME_MAGIC)) {
     raft_free(f);
     f = NULL;
     rv = RAFT_ERROR;
@@ -767,12 +772,15 @@ static int __on_frame(inbound_t *c)
     return 1;
   }
   if (join != NULL) {
-    size_t prefix = sizeof(join->state.founders);
-    if (io->recv_cb == NULL || len < prefix || memcmp(message, join->state.founders, prefix) != 0) {
+    size_t prefix = sizeof(join->state.founders) + sizeof(uint64_t);
+    if (io->recv_cb == NULL || len < prefix ||
+        memcmp(message, join->state.founders, sizeof(join->state.founders)) != 0) {
       // The peer may need to exchange hellos on this same socket before it can take part.
       isere_tcp_write(c->fd, "\1", 1);
       return 1;
     }
+    memcpy(&c->peer->clock_ms, message + sizeof(join->state.founders), sizeof(uint64_t));
+    c->peer->clock_heard = __now();
     message += prefix;
     len -= prefix;
   }
@@ -806,7 +814,9 @@ static void __on_inbound(uv_loop_t *loop, uv__io_t *w, unsigned int events)
     }
 
     if (in_head) {
-      if ((c->head.magic != FRAME_MAGIC && !(c->head.magic == HELLO_MAGIC && io->config.join != NULL)) ||
+      int joining = io->config.join != NULL;
+      uint32_t magic = joining ? CLOCK_FRAME_MAGIC : FRAME_MAGIC;
+      if ((c->head.magic != magic && !(joining && c->head.magic == HELLO_MAGIC)) ||
           c->head.to != io->config.id || c->head.len == 0 ||
           c->head.len > io->config.max_message) {
         goto reject;
@@ -1064,4 +1074,32 @@ unsigned isere_raft_io_in_touch(const struct raft_io *raft, unsigned within_ms)
     n += p->state == PEER_UP && p->confirmed != 0 && now - p->confirmed <= within_ms;
   }
   return n;
+}
+
+uint64_t isere_raft_io_clock_cutoff(const struct raft_io *raft, uint64_t now, unsigned within_ms,
+  uint64_t max_skew_ms)
+{
+  const io_t *io = raft->impl;
+  uint64_t sampled_at = __now();
+  uint64_t clocks[ISERE_RAFT_MAX_PEERS + 1] = { now };
+  unsigned n = 1;
+  for (unsigned i = 0; i < io->config.n_peers; i++) {
+    const peer_t *p = &io->peers[i];
+    uint64_t skew = p->clock_ms > now ? p->clock_ms - now : now - p->clock_ms;
+    if (p->state != PEER_UP || p->clock_heard == 0 ||
+        sampled_at - p->clock_heard > within_ms || skew > max_skew_ms) {
+      continue;
+    }
+    unsigned at = n++;
+    while (at != 0 && clocks[at - 1] < p->clock_ms) {
+      clocks[at] = clocks[at - 1];
+      at--;
+    }
+    clocks[at] = p->clock_ms;
+  }
+  unsigned quorum_index = (io->config.n_peers + 1) / 2;
+  if (n <= quorum_index) {
+    return 0;
+  }
+  return clocks[quorum_index] < now ? clocks[quorum_index] : now;
 }

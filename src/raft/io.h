@@ -41,6 +41,7 @@ typedef struct {
   size_t max_message;
   // Optional founding and rejoin state. Its lifetime is that of the I/O.
   isere_join_t *join;
+  uint64_t (*wall_ms)(void);  // clock used to admit cron claims
 } isere_raft_io_config_t;
 
 typedef struct {
@@ -64,5 +65,10 @@ int isere_raft_io_failed(const struct raft_io *io);
 void isere_raft_io_stats(const struct raft_io *io, isere_raft_io_stats_t *stats);
 // how many peers confirmed a message in the last `within_ms`
 unsigned isere_raft_io_in_touch(const struct raft_io *io, unsigned within_ms);
+
+// Return the time a majority of recently heard clocks within max_skew_ms have reached,
+// capped at the local time, or zero if there is no such majority.
+uint64_t isere_raft_io_clock_cutoff(const struct raft_io *io, uint64_t now, unsigned within_ms,
+  uint64_t max_skew_ms);
 
 #endif /* ISERE_RAFT_IO_H_ */

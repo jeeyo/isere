@@ -5,7 +5,7 @@
 //   RAFT_CHAOS_SEED     repeats its choices (their timing still varies)
 
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
 import { CronCluster, ELECTION_MS, EVERY, sleep } from './cluster.mjs';
@@ -83,6 +83,39 @@ describe('three nodes that share crons', { concurrency: 3 }, () => {
       assert.deepEqual([m.nodes.self, m.nodes.leader, m.nodes.of], [c.address(id), c.address(leader), 3]);
       assert.equal(m.crons[0].runs > 0, id === leader);
     }
+  });
+
+  test('does not start a slot if the claimant dies before dispatch', {}, async (c) => {
+    const { leader, first } = await begin(c);
+    const pauseFile = c.claimPauseFile(leader);
+    await writeFile(pauseFile, '');
+    const match = await c.until('the leader to commit a claim and pause',
+      () => c.node(leader).output.match(/test paused after committing cron minute (\d+)/));
+    const claimed = Number(match[1]);
+    await c.kill(leader);
+    await rm(pauseFile);
+    await c.leader(c.others(leader));
+    await c.untilDone(claimed + 3);
+    assert.equal(c.runs.some((r) => r.minute === claimed), false);
+    c.check(first, claimed + 3, (_, minute) => Math.abs(minute - claimed) <= 1);
+  });
+
+  test('a fast leader cannot commit future minutes', { speed: 30 }, async (c) => {
+    const { first } = await begin(c);
+    await Promise.all([1, 2, 3].map((id) => c.stop(id)));
+    const start = c.clockStart - Math.round(30 * 60000 / (c.speed - 1));
+    await c.startNode(1, { ISERE_CRON_CLOCK: `${start},${c.speed}`, ISERE_NODES_ELECTION_MS: '250' });
+    for (const id of [2, 3]) await c.startNode(id, { ISERE_NODES_ELECTION_MS: '1800' });
+    assert.equal(await c.leader(), 1);
+    await c.until('the fast leader to refuse new claims',
+      () => c.node(1).output.includes('waiting for a majority with clocks within one minute'));
+    await sleep(1200);
+    assert.equal(c.runs.some((r) => r.minute > c.minute()), false);
+    await c.kill(1);
+    await c.leader([2, 3]);
+    const back = c.minute();
+    await c.untilDone(back + 2);
+    c.check(first, back + 2, (_, minute) => minute > first && minute <= back);
   });
 
   for (const [how, stop, back] of [
