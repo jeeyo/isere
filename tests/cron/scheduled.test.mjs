@@ -231,11 +231,14 @@ describe('the scheduler', { skip }, () => {
 
   it('shuts down cleanly in the middle of a run', async () => {
     const t = await helpers({ ISERE_TEST_SCHEDULED: '1' });
-    await t.job('never');
-    await t.run(1);
-    await t.run(2);
-    assert.equal((await t.stats()).running, true);
-    const { code, hung } = await t.server.stop();
-    assert.deepEqual({ code, hung }, { code: 0, hung: false });
+    try {
+      await t.job('never');
+      await t.run(1);
+      await t.run(2);
+      assert.equal((await t.stats()).running, true);
+    } finally {
+      const { code, hung } = await t.server.stop();
+      assert.deepEqual({ code, hung }, { code: 0, hung: false });
+    }
   });
 });

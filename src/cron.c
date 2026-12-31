@@ -177,8 +177,13 @@ int isere_cron_run(uint32_t i, uint64_t scheduled_ms)
   if (__c.crons == NULL || i >= isere_app.num_crons) {
     return -1;
   }
-  // Manual starts report acceptance even when the requested slot is already busy.
-  __start(i, scheduled_ms);
+  // The test route starts a run immediately unless this cron is already busy.
+  cron_t *c = &__c.crons[i];
+  if (c->run == NULL && !c->pending) {
+    __try_start(i, scheduled_ms);
+  } else {
+    __start(i, scheduled_ms);
+  }
   return 0;
 }
 

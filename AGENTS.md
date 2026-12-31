@@ -107,7 +107,7 @@ export default {
 - **A scheduled slot is attempted at most once.** A run that throws or rejects is logged and counted under `crons` in `/__metrics`. On a single device the schedule is tracked in memory while it runs. A backward clock correction during the same boot does not replay slots. On reboot the scheduler starts with the next minute on its clock.
 - **A cron never overlaps itself:** a run that is due while the last is still going starts after it, and of several only the latest. Different crons run at the same time.
 - **Missed runs are not made up for:** those due while the device was off, or before its clock was set ([several devices](#crons-on-several-devices) do make up for them). A board sets its clock by SNTP, so without it no cron runs.
-- **To try one** without waiting: run the Linux build with `ISERE_TEST_SCHEDULED=1` and `curl 'http://127.0.0.1:8080/__scheduled?cron=*/5+*+*+*+*'` (`&time=<ms>` for another `scheduledTime`). It answers 202 when the run is accepted.
+- **To try one** without waiting: run the Linux build with `ISERE_TEST_SCHEDULED=1` and `curl 'http://127.0.0.1:8080/__scheduled?cron=*/5+*+*+*+*'` (`&time=<ms>` for another `scheduledTime`). It answers 202 as the run starts or is queued behind a run of the same cron.
 
 ### Crons on several devices
 
