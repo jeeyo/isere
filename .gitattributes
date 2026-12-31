@@ -1,0 +1,2 @@
+# Keep upstream Pico SDK and TinyUSB files verbatim.
+portable/pico2/sdk/** linguist-vendored -whitespace

@@ -4,20 +4,17 @@ The RP2350 port runs JerryScript, upstream FreeRTOS on Arm core 0, and lwIP over
 
 ## Build
 
-Use CMake, Arm GNU Toolchain 14.2.Rel1 (`arm-none-eabi-gcc`), and [Pico SDK 2.2.0](https://github.com/raspberrypi/pico-sdk/tree/2.2.0) with its pinned TinyUSB submodule. Install the SDK beside your project or point `PICO_SDK_PATH` to an existing copy.
+Use CMake, Python 3 and Arm GNU Toolchain 14.2.Rel1 (`arm-none-eabi-gcc`). The [vendored SDK and TinyUSB files](sdk/README.md) are included in isère source checkouts and the npm package.
 
 ```sh
-git clone --branch 2.2.0 --depth 1 https://github.com/raspberrypi/pico-sdk.git ../pico-sdk
-git -C ../pico-sdk submodule update --init lib/tinyusb
-
 # From an isère source checkout. An npm app already has these libraries.
 git submodule update --init 3rdparty/FreeRTOS 3rdparty/jerryscript 3rdparty/lwip 3rdparty/mbedtls
 
-cmake -S . -B build-pico2 -DISERE_BOARD=pico2 -DPICO_SDK_PATH=../pico-sdk
+cmake -S . -B build-pico2 -DISERE_BOARD=pico2
 cmake --build build-pico2 -j
 ```
 
-Put the compiler on `PATH` or set `-DARM_TOOLCHAIN_PATH=/path/to/toolchain/bin`. Builds produce `isere.elf` and `isere.bin` (or the app's target name). SWD builds work without picotool. Set `-DPICO_NO_PICOTOOL=OFF` to enable the SDK's UF2 output.
+Put the compiler on `PATH` or set `-DARM_TOOLCHAIN_PATH=/path/to/toolchain/bin`. Builds produce `isere.elf` and `isere.bin` (or the app's target name). SWD builds work without picotool. With [picotool](https://github.com/raspberrypi/picotool) 2.1.1 or later installed, set `-DPICO_NO_PICOTOOL=OFF` to enable UF2 output.
 
 ## Flash and read the log
 

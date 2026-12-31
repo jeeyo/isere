@@ -73,18 +73,6 @@ runs:
         tar -xf "$RUNNER_TEMP/gcc.tar.xz" -C "$RUNNER_TEMP"
         echo "ARM_TOOLCHAIN_PATH=$RUNNER_TEMP/$ARM_GCC/bin" >> "$GITHUB_ENV"
 
-    - name: Install Raspberry Pi Pico SDK 2.2.0 and TinyUSB
-      if: inputs.board == 'pico2'
-      shell: bash
-      run: |
-        sdk="$RUNNER_TEMP/isere-pico-sdk"
-        git init "$sdk"
-        git -C "$sdk" remote add origin https://github.com/raspberrypi/pico-sdk.git
-        git -C "$sdk" fetch --depth 1 origin a1438dff1d38bd9c65dbd693f0e5db4b9ae91779
-        git -C "$sdk" checkout --detach FETCH_HEAD
-        git -C "$sdk" submodule update --init --depth 1 lib/tinyusb
-        echo "PICO_SDK_PATH=$sdk" >> "$GITHUB_ENV"
-
     - name: Build
       shell: bash
       env:

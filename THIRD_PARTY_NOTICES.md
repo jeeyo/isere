@@ -87,7 +87,7 @@ libgcc, the compiler's support library, is GPL-3.0 with the GCC Runtime Library 
 
 ## Pico 2 USB
 
-[Raspberry Pi Pico SDK 2.2.0](https://github.com/raspberrypi/pico-sdk/tree/2.2.0), copyright Raspberry Pi (Trading) Ltd. The SDK pins the [TinyUSB revision](https://github.com/hathach/tinyusb/tree/86ad6e56c1700e85f1c5678607a762cfe3aa2f47) used for the CDC-ECM device.
+[Raspberry Pi Pico SDK 2.2.0](https://github.com/raspberrypi/pico-sdk/tree/2.2.0), copyright Raspberry Pi (Trading) Ltd. The SDK pins the [TinyUSB revision](https://github.com/hathach/tinyusb/tree/86ad6e56c1700e85f1c5678607a762cfe3aa2f47) used for the CDC-ECM device. The files used by the Pico 2 firmware build are vendored under [`portable/pico2/sdk/`](portable/pico2/sdk/README.md).
 
 ## Arm CMSIS
 

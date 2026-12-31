@@ -3,8 +3,20 @@ The MIT License (MIT)
 Copyright (c) 2015 by Sergey Fetisov <fsenok@gmail.com>
 Copyright (c) 2018, hathach (tinyusb.org)
 Copyright (c) 2019 Ha Thach (tinyusb.org)
+Copyright (c) 2019 Nathan Conrad
+Copyright (c) 2019 Sylvain Munaut <tnt@246tNt.com>
+Copyright (c) 2020 Jacob Berg Potter
 Copyright (c) 2020 Peter Lawrence
 Copyright (c) 2020 Raspberry Pi (Trading) Ltd.
+Copyright (c) 2020 Reinhard Panhuber - rework to unmasked pointers
+Copyright (c) 2020 Reinhard Panhuber, Jerzy Kasenberg
+Copyright (c) 2021 Ha Thach (tinyusb.org) for Double Buffered
+Copyright (c) 2021 Koji KITAYAMA
+Copyright (c) 2021 XMOS LIMITED
+Copyright (c) 2021, Ha Thach (tinyusb.org)
+Copyright (c) 2022, Ha Thach (tinyusb.org)
+Copyright (c) 2023 HiFiPhile
+Copyright (c) 2024 Hardy Griech
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
