@@ -105,7 +105,7 @@ export default {
 - **A run is over** when what `scheduled()` returned and everything given to `ctx.waitUntil()` have settled. Then its timers, `fetch`es and sockets are cancelled, as after a response. What it returns is ignored.
 - **Limits:** 60 s for a run. Each stretch without an `await` has the 5 s of a request, because runs share the engine with requests: a busy loop holds up both.
 - **A scheduled slot is attempted at most once.** A run that throws or rejects is logged and counted under `crons` in `/__metrics`. On a single device the schedule is tracked in memory while it runs. A backward clock correction during the same boot does not replay slots. On reboot the scheduler starts with the next minute on its clock.
-- **A cron never overlaps itself:** a run that is due while the last is still going starts after it, and of several only the latest. Different crons run at the same time.
+- **A cron never overlaps itself on one device.** A run that is due while the last is still going waits, and of several only the latest waits. Different crons can run at the same time.
 - **Missed runs are not made up for:** those due while the device was off, or before its clock was set ([several devices](#crons-on-several-devices) do make up for them). A board sets its clock by SNTP, so without it no cron runs.
 - **To try one** without waiting: run the Linux build with `ISERE_TEST_SCHEDULED=1` and `curl 'http://127.0.0.1:8080/__scheduled?cron=*/5+*+*+*+*'` (`&time=<ms>` for another `scheduledTime`). It answers 202 as the run starts or is queued behind a run of the same cron.
 
@@ -122,13 +122,14 @@ With `nodes`, several devices share the crons: they agree among themselves which
 
 - **All devices get the same build.** Each finds itself in the list by its IPv4 address, so a board needs a fixed one (a DHCP reservation, say). They talk to each other on TCP port 7171, or the one in the list (`192.0.2.11:7000`). Two to seven devices; three can do without one, five without two, two without none, so use an odd number.
 - **They need a key they share**, by which they know each other: `openssl rand -hex 32`, given to every build as `-DISERE_NODES_KEY=<key>` or in the environment. Not in `isere.json`, which is usually public. Without it the build stops. It proves who sent a message but doesn't hide it, and whoever can read a device's flash or binary can read the key.
-- **Each run happens at least once** while more than half of the devices are up. It can happen **twice** when the device running it fails or is cut off before the others know that it ended, so make a job safe to repeat: `controller.cron` and `controller.scheduledTime` together identify a run.
-- **One device, the leader, starts all runs.** When it fails, another takes over within about 20 s, and first waits 80 s more for runs that may still be going. Runs up to five minutes late are then made up for one by one, and of older ones only the latest.
-- **Without more than half of them no cron runs**; HTTP works on each device as always. `nodes` in `/__metrics` says what a device sees: the leader, and how many it is `in_touch` with, itself included.
-- **They store which runs have ended**, on Linux in `ISERE_STORAGE_DIR` and on a board in flash, which wears out: the build warns when the crons would do that within five years. Another list of `nodes` starts over: the order doesn't matter, but adding, removing or changing one does. Give the new list to all devices; until then both groups may run the crons.
-- **Every device needs the time**, and takes part once its clock is set.
-- **A device's first start** needs `ISERE_NODES_NEW=1` in its environment (Linux) or in `ISERE_BOARD_ENV` (a board): a device with empty storage could also be one that lost it, and must not take part as a new one then.
-- **Not tried on a board yet**, only on Linux.
+- **The leader commits a claim before calling the handler.** The cron expression and scheduled UTC minute identify the slot. Once claimed, the slot stays consumed even if the leader fails before calling `scheduled()` or the handler fails partway through. Later slots can still run.
+- **When the leader fails, another can take over once it wins an election.** It makes up unclaimed runs up to five minutes late one by one, and of older ones only the latest.
+- **Every claim needs a majority.** HTTP works on each device even without a majority. `nodes` in `/__metrics` says what a device sees: the leader, and how many it is `in_touch` with, itself included.
+- **The devices save claims**, on Linux in `ISERE_STORAGE_DIR` and on a board in flash. The build warns when the schedule would wear out the flash within five years. Changing the members creates a fresh cluster, while reordering the list preserves it. At-most-once applies within one cluster while its committed state is recoverable.
+- **Every device needs the time**, and takes part once its clock is set. For a new claim, a majority must report clocks within one minute of the leader's clock and have reached the slot's minute. If a majority advances together and then corrects its clock, previously consumed minutes still stay consumed.
+- **First start** needs every configured device online at once so they can save the same list of founding storage IDs. A replacement with empty storage waits to hear from every peer, then catches up before it votes. The other devices keep running crons if they still have a voting majority. `nodes.voting` in `/__metrics` shows whether a device can vote.
+- **Storage erased during first start** can leave formation waiting indefinitely if no device finished founding. In that case a coordinated reset of storage on all devices starts a fresh cluster. Storage created by the earlier `ISERE_NODES_NEW` prototype has no founding record and requires a fresh cluster.
+- **Tested on Linux and in a mixed cluster** with one FRDM-K64F and two Linux processes. The board led, ran a cron, and regained its vote after its flash storage was erased.
 
 ## What exists in JS
 

@@ -1,0 +1,2 @@
+/* Generated from ISERE_BOARD_ENV. Only platform.c includes this header. */
+#define ISERE_BOARD_ENV "@K64F_BOARD_ENV_C@"

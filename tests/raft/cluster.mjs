@@ -103,7 +103,7 @@ export class Cluster {
   }
 
   // `env` adds to every node's environment
-  static async start({ size = 3, env = {} } = {}) {
+  static async start({ size = 3, initiallyRunning = size, env = {} } = {}) {
     const c = new this();
     c.dir = mkdtempSync(path.join(process.env.RAFT_TEST_DIR || os.tmpdir(), 'isere-raft-'));
     c.env = env;
@@ -121,7 +121,7 @@ export class Cluster {
     }
     await Promise.all(c.links.map((l) => l.listen()));
     try {
-      await Promise.all(c.nodes.map((n) => c.startNode(n.id, this.newEnv)));
+      await Promise.all(c.nodes.slice(0, initiallyRunning).map((n) => c.startNode(n.id, this.newEnv)));
     } catch (err) {
       await c.close();
       throw err;

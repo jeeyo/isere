@@ -25,6 +25,7 @@
 typedef struct {
   isere_request_t *run;     // NULL when none is going
   int pending;
+  int pending_manual, waiting_manual;
   uint64_t pending_ms;       // first slot queued for the next loop turn
   uint64_t waiting_ms;      // the run that starts when that one has ended; 0 for none
   isere_timer_t next;       // starts it
@@ -46,7 +47,7 @@ static struct {
   uint64_t clock_speed;
 } __c;
 
-static void __start(uint32_t i, uint64_t scheduled_ms);
+static void __start(uint32_t i, uint64_t scheduled_ms, int manual);
 
 uint64_t isere_cron_now_ms(void)
 {
@@ -55,11 +56,6 @@ uint64_t isere_cron_now_ms(void)
     now = __c.clock_start_ms + (now - __c.clock_start_ms) * __c.clock_speed;
   }
   return now;
-}
-
-uint64_t isere_cron_limit_ms(void)
-{
-  return __c.limit_ms;
 }
 
 static void __on_ended(isere_request_t *req)
@@ -81,7 +77,7 @@ static void __on_ended(isere_request_t *req)
   }
   isere_metrics_cron(req->cron, req->scheduled_ms, req->status, &req->metrics);
 #ifdef ISERE_WITH_NODES
-  isere_cron_nodes_ended(i, req->scheduled_ms, req->status);
+  isere_cron_nodes_ended(i, req->scheduled_ms);
 #endif
   isere_free(req);
 
@@ -97,11 +93,11 @@ static void __on_next(isere_timer_t *timer)
   uint64_t scheduled_ms = c->waiting_ms;
   c->waiting_ms = 0;
   if (scheduled_ms != 0) {
-    __start((uint32_t)(c - __c.crons), scheduled_ms);
+    __start((uint32_t)(c - __c.crons), scheduled_ms, c->waiting_manual);
   }
 }
 
-static int __try_start(uint32_t i, uint64_t scheduled_ms)
+static int __try_start(uint32_t i, uint64_t scheduled_ms, int manual)
 {
   cron_t *c = &__c.crons[i];
   if (c->run != NULL) {
@@ -119,7 +115,19 @@ static int __try_start(uint32_t i, uint64_t scheduled_ms)
     req->metrics.start_us = platform_now_us();
     c->run = req;
     c->stats.running = 1;
+    uint64_t now = manual ? scheduled_ms : isere_cron_now_ms();
     if (isere_engine_dispatch(req) == 0) {
+      if (!manual) {
+        uint64_t delay_us = now > scheduled_ms ? (now - scheduled_ms) * 1000 : 0;
+        c->stats.start_delay_samples++;
+        c->stats.sum_start_delay_us += delay_us;
+        if (delay_us > c->stats.max_start_delay_us) {
+          c->stats.max_start_delay_us = delay_us;
+        }
+#ifdef ISERE_WITH_OTEL
+        c->stats.start_delay_hist[isere_metrics_bucket(delay_us)]++;
+#endif
+      }
       return 0;  // it may have ended, and req with it
     }
     c->run = NULL;
@@ -131,18 +139,24 @@ static int __try_start(uint32_t i, uint64_t scheduled_ms)
   return -1;
 }
 
-int isere_cron_queue(uint32_t i, uint64_t scheduled_ms)
+static int __queue(uint32_t i, uint64_t scheduled_ms, int manual)
 {
   cron_t *c = &__c.crons[i];
   if (c->run != NULL || c->pending) {
     return -1;
   }
   c->pending = 1;
+  c->pending_manual = manual;
   c->pending_ms = scheduled_ms;
   if (!__c.dispatch.active) {
     isere_timer_start(&__c.dispatch, 1);
   }
   return 0;
+}
+
+int isere_cron_queue(uint32_t i, uint64_t scheduled_ms)
+{
+  return __queue(i, scheduled_ms, 0);
 }
 
 static void __dispatch_next(isere_timer_t *timer)
@@ -154,9 +168,9 @@ static void __dispatch_next(isere_timer_t *timer)
     if (c->pending) {
       uint64_t scheduled_ms = c->pending_ms;
       c->pending = 0;
-      if (__try_start(i, scheduled_ms) != 0) {
+      if (__try_start(i, scheduled_ms, c->pending_manual) != 0) {
 #ifdef ISERE_WITH_NODES
-        isere_cron_nodes_ended(i, scheduled_ms, 503);
+        isere_cron_nodes_ended(i, scheduled_ms);
 #endif
       }
       if (c->run == NULL && c->waiting_ms != 0) {
@@ -168,12 +182,13 @@ static void __dispatch_next(isere_timer_t *timer)
   }
 }
 
-static void __start(uint32_t i, uint64_t scheduled_ms)
+static void __start(uint32_t i, uint64_t scheduled_ms, int manual)
 {
-  if (isere_cron_queue(i, scheduled_ms) != 0) {
+  if (__queue(i, scheduled_ms, manual) != 0) {
     cron_t *c = &__c.crons[i];
     c->stats.skipped += c->waiting_ms != 0;
     c->waiting_ms = scheduled_ms;
+    c->waiting_manual = manual;
   }
 }
 
@@ -185,9 +200,9 @@ int isere_cron_run(uint32_t i, uint64_t scheduled_ms)
   // The test route starts a run immediately unless this cron is already busy.
   cron_t *c = &__c.crons[i];
   if (c->run == NULL && !c->pending) {
-    __try_start(i, scheduled_ms);
+    __try_start(i, scheduled_ms, 1);
   } else {
-    __start(i, scheduled_ms);
+    __start(i, scheduled_ms, 1);
   }
   return 0;
 }
@@ -213,7 +228,7 @@ static void __on_tick(isere_timer_t *timer)
     __c.minute++;
     for (uint32_t i = 0; i < isere_app.num_crons; i++) {
       if (isere_cron_matches(&isere_app.crons[i], __c.minute)) {
-        __start(i, (uint64_t)__c.minute * 60000);
+        __start(i, (uint64_t)__c.minute * 60000, 0);
       }
     }
   }

@@ -35,6 +35,7 @@ const char *isere_raft_store_error(const isere_raft_store_t *store);
 // Whether it holds no log and no snapshot: a new node, or one that lost its storage. One that did
 // may have voted, so it must not start as a new one unless someone says that it is.
 int isere_raft_store_is_empty(const isere_raft_store_t *store);
+raft_term isere_raft_store_term(const isere_raft_store_t *store);
 
 int isere_raft_store_load(isere_raft_store_t *store, raft_term *term, raft_id *voted_for,
   struct raft_snapshot **snapshot, raft_index *start_index, struct raft_entry **entries, size_t *n);

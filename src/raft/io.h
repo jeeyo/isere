@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "src/raft.h"
+#include "join.h"
 #include "store.h"
 
 // The I/O the Raft core runs on (struct raft_io), on isère's event loop: a store for its
@@ -38,6 +39,9 @@ typedef struct {
   // The largest message, 0 for 1 MB. A node that is far behind gets its entries in several,
   // but one entry or a snapshot must fit in one.
   size_t max_message;
+  // Optional founding and rejoin state. Its lifetime is that of the I/O.
+  isere_join_t *join;
+  uint64_t (*wall_ms)(void);  // clock used to admit cron claims
 } isere_raft_io_config_t;
 
 typedef struct {
@@ -50,6 +54,9 @@ typedef struct {
 
 // The store must outlive the raft_io, which outlives the raft_close() callback.
 int isere_raft_io_init(struct raft_io *io, const isere_raft_io_config_t *config, isere_raft_store_t *store);
+// Bring up the peer transport before raft_start(), so a blank node can exchange hellos.
+int isere_raft_io_listen(struct raft_io *io);
+void isere_raft_io_probe(struct raft_io *io);
 void isere_raft_io_deinit(struct raft_io *io);
 
 // The code of the first storage failure, else 0. From then on the node sends nothing, and
@@ -58,5 +65,10 @@ int isere_raft_io_failed(const struct raft_io *io);
 void isere_raft_io_stats(const struct raft_io *io, isere_raft_io_stats_t *stats);
 // how many peers confirmed a message in the last `within_ms`
 unsigned isere_raft_io_in_touch(const struct raft_io *io, unsigned within_ms);
+
+// Return the time a majority of recently heard clocks within max_skew_ms have reached,
+// capped at the local time, or zero if there is no such majority.
+uint64_t isere_raft_io_clock_cutoff(const struct raft_io *io, uint64_t now, unsigned within_ms,
+  uint64_t max_skew_ms);
 
 #endif /* ISERE_RAFT_IO_H_ */

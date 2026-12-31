@@ -10,13 +10,8 @@ extern "C" {
 
 #include "logger.h"
 
-// Crons shared by the devices "nodes" in isere.json lists (ISERE_WITH_NODES): they elect one of
-// them with Raft, it starts the runs, and all of them store which runs have ended. While a
-// majority is up, each run happens at least once; it can happen again when a node fails or is
-// cut off before it could tell the others that a run ended.
-//
-// A new leader can't know whether its predecessor had started a run that is due, so it starts
-// that one only once the predecessor's would have ended.
+// The elected leader commits a claim before invoking a scheduled slot. A
+// committed claim remains consumed if its leader fails before invoking it.
 
 #define ISERE_NODES_MAX 7
 
@@ -29,7 +24,15 @@ extern const char isere_nodes_key[];
 void isere_cron_nodes_start(isere_logger_t *logger);
 void isere_cron_nodes_stop(void);
 // a run of the app's cron i has ended (src/cron.c)
-void isere_cron_nodes_ended(uint32_t i, uint64_t scheduled_ms, int status);
+void isere_cron_nodes_ended(uint32_t i, uint64_t scheduled_ms);
+typedef struct {
+  const char *state;
+  uint64_t term;
+  unsigned in_touch, members;
+  int voting;
+} isere_cron_nodes_metrics_t;
+isere_cron_nodes_metrics_t isere_cron_nodes_metrics(void);
+
 // this node's view of the others as a JSON object, for /__metrics; returns its length
 int isere_cron_nodes_json(char *buf, size_t size);
 

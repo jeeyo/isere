@@ -1,8 +1,13 @@
 #include "cron_nodes.h"
 
 #include <stdio.h>
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 #include "app.h"
 #include "cron.h"
@@ -14,6 +19,7 @@
 #include "raft/io.h"
 
 #include "src/raft/byte.h"
+#include "src/raft/log.h"
 
 #define TAG "nodes"
 
@@ -25,8 +31,7 @@
 #define CATCH_UP_MINUTES 5
 // how late they may get meanwhile, if they take long
 #define CATCH_UP_LATEST 10
-// a run that ended this far in the future was dated by a clock that was wrong
-#define CLOCK_WRONG_MINUTES 60
+#define MAX_CLOCK_SKEW_MS 60000
 // Boards select smaller limits from their storage budget at configure time.
 #ifndef ISERE_CRON_SNAPSHOT_ENTRIES
 #define ISERE_CRON_SNAPSHOT_ENTRIES 32
@@ -34,7 +39,7 @@
 #endif
 #define MAX_MESSAGE 4096
 #define MAX_CRONS 32       // tools/bundle_app.cmake
-#define MAX_FINISHED 64    // the crons of this firmware, and of the one before it
+#define MAX_CLAIMED 64    // the crons of this firmware, and of the one before it
 
 typedef struct {
   char ip[16];
@@ -44,22 +49,20 @@ typedef struct {
   uint16_t via_port;
 } node_t;
 
-// what the nodes agree on: the scheduled minute of the last run of each cron that ended
+// what the nodes agree on: the greatest scheduled minute consumed for each cron
 typedef struct {
   uint64_t cron;    // __hash() of its expression
   uint32_t minute;
-} finished_t;
+} claimed_t;
 
 typedef struct {
   uint64_t hash;
   uint32_t running;     // the minute whose run is going here, else 0
-  uint32_t ended;       // the last one that ended here, whether or not the others know
-  uint32_t committing;  // the one they are being told of, else 0
   uint32_t nothing_at;  // looked at in this minute, with nothing due
   int caught_up;        // since this node leads
 } cron_t;
 
-typedef enum { NODES_OFF = 0, NODES_WAITING, NODES_ON, NODES_FAILED } nodes_state_t;
+typedef enum { NODES_OFF = 0, NODES_WAITING, NODES_FORMING, NODES_ON, NODES_FAILED } nodes_state_t;
 
 static struct {
   isere_logger_t *logger;
@@ -69,41 +72,42 @@ static struct {
   unsigned n_nodes;
   raft_id self;
   uint64_t cluster;         // the list, as a number
-  int said_no_clock, said_no_address;
+  int said_no_clock, said_no_address, said_clock_skew;
 
   isere_raft_store_t *store;
   struct raft_io io;
   struct raft_fsm fsm;
   struct raft raft;
+  isere_join_t join;
+  uint64_t next_probe;
   int storage_open, started, closing, closed;
   unsigned election_ms;
   raft_id leader;           // the last one logged
 
-  finished_t finished[MAX_FINISHED];
-  uint32_t n_finished;
+  claimed_t claimed[MAX_CLAIMED];
+  uint32_t n_claimed;
   cron_t crons[MAX_CRONS];
 
   // while this node leads
   struct {
     raft_term term;         // 0: not leading
     int ready;              // it knows all that was agreed before
-    uint64_t since_ms;
     uint32_t from;          // the minutes after this one are made up for one by one
-    uint32_t predecessor;   // the last minute its predecessor may have started a run for
-    int alone;              // whatever that had started must have ended
   } lead;
   struct raft_barrier barrier;
   int barrier_pending;
+  struct {
+    struct raft_apply req;
+    raft_term term;
+    uint32_t minutes[MAX_CRONS];  // 0 for an initialization record or no claim
+    int pending;
+    int committed;
+  } claim;
 } __n;
 
 static uint64_t __mono_ms(void)
 {
   return platform_now_us() / 1000;
-}
-
-static uint32_t __minute(void)
-{
-  return (uint32_t)(isere_cron_now_ms() / 60000);
 }
 
 static uint64_t __hash(const char *s)
@@ -116,7 +120,7 @@ static uint64_t __hash(const char *s)
 }
 
 // ---------------------------------------------------------------------------
-// what is agreed: entries and snapshots are both a list of finished_t to take over
+// what is agreed: entries and snapshots are both a list of claimed_t to take over
 
 #define RECORDS_VERSION 1
 #define RECORDS_HEAD 4      // version, number of records, 2 unused
@@ -127,7 +131,7 @@ static size_t __records_len(unsigned n)
   return RECORDS_HEAD + n * RECORD_LEN;
 }
 
-static void __records_put(uint8_t *at, const finished_t *records, unsigned n)
+static void __records_put(uint8_t *at, const claimed_t *records, unsigned n)
 {
   memset(at, 0, RECORDS_HEAD);
   at[0] = RECORDS_VERSION;
@@ -139,18 +143,18 @@ static void __records_put(uint8_t *at, const finished_t *records, unsigned n)
   }
 }
 
-static finished_t *__finished(uint64_t cron)
+static claimed_t *__claimed(uint64_t cron)
 {
-  for (uint32_t i = 0; i < __n.n_finished; i++) {
-    if (__n.finished[i].cron == cron) {
-      return &__n.finished[i];
+  for (uint32_t i = 0; i < __n.n_claimed; i++) {
+    if (__n.claimed[i].cron == cron) {
+      return &__n.claimed[i];
     }
   }
   return NULL;
 }
 
 // The same on every node, whatever its firmware's crons: a table that is full loses the cron
-// that ended longest ago.
+// with the oldest claim.
 static int __records_take(const struct raft_buffer *buf)
 {
   const uint8_t *at = buf->base;
@@ -158,19 +162,21 @@ static int __records_take(const struct raft_buffer *buf)
     return RAFT_MALFORMED;
   }
   for (unsigned i = 0; i < at[1]; i++) {
-    finished_t r;
+    claimed_t r;
     memcpy(&r.cron, at + __records_len(i), 8);
     memcpy(&r.minute, at + __records_len(i) + 8, 4);
-    finished_t *f = __finished(r.cron);
-    if (f == NULL && __n.n_finished < MAX_FINISHED) {
-      f = &__n.finished[__n.n_finished++];
+    claimed_t *f = __claimed(r.cron);
+    if (f == NULL && __n.n_claimed < MAX_CLAIMED) {
+      f = &__n.claimed[__n.n_claimed++];
     } else if (f == NULL) {
-      f = &__n.finished[0];
-      for (uint32_t k = 1; k < MAX_FINISHED; k++) {
-        if (__n.finished[k].minute < f->minute) {
-          f = &__n.finished[k];
+      f = &__n.claimed[0];
+      for (uint32_t k = 1; k < MAX_CLAIMED; k++) {
+        if (__n.claimed[k].minute < f->minute) {
+          f = &__n.claimed[k];
         }
       }
+    } else if (r.minute <= f->minute) {
+      continue;  // clock corrections and old records must never move a watermark back
     }
     *f = r;
   }
@@ -184,7 +190,7 @@ static int __fsm_apply(struct raft_fsm *fsm, const struct raft_buffer *buf)
 
 static int __fsm_snapshot(struct raft_fsm *fsm, struct raft_buffer *bufs[], unsigned *n_bufs)
 {
-  size_t len = __records_len(__n.n_finished);
+  size_t len = __records_len(__n.n_claimed);
   *bufs = raft_malloc(sizeof(**bufs));
   uint8_t *data = raft_malloc(len);
   if (*bufs == NULL || data == NULL) {
@@ -192,7 +198,7 @@ static int __fsm_snapshot(struct raft_fsm *fsm, struct raft_buffer *bufs[], unsi
     raft_free(data);
     return RAFT_NOMEM;
   }
-  __records_put(data, __n.finished, __n.n_finished);
+  __records_put(data, __n.claimed, __n.n_claimed);
   (*bufs)[0] = (struct raft_buffer){ .base = data, .len = len };
   *n_bufs = 1;
   return 0;
@@ -200,7 +206,7 @@ static int __fsm_snapshot(struct raft_fsm *fsm, struct raft_buffer *bufs[], unsi
 
 static int __fsm_restore(struct raft_fsm *fsm, struct raft_buffer *buf)
 {
-  __n.n_finished = 0;
+  __n.n_claimed = 0;
   int rv = __records_take(buf);
   if (rv == 0) {
     raft_free(buf->base);
@@ -221,80 +227,32 @@ static void __on_barrier(struct raft_barrier *req, int status)
   }
 }
 
-typedef struct {
-  struct raft_apply req;
-  uint32_t crons;       // a bit for each it tells of
-} commit_t;
-
-static void __on_committed(struct raft_apply *req, int status)
+static void __on_claimed(struct raft_apply *req, int status)
 {
-  commit_t *commit = (commit_t *)req;
-  for (uint32_t i = 0; i < isere_app.num_crons; i++) {
-    if (commit->crons >> i & 1) {
-      __n.crons[i].committing = 0;  // if it failed, `ended` still says what to tell
+  __n.claim.pending = 0;
+  __n.claim.committed = status == 0;
+#ifdef __linux__
+  const char *pause_file = getenv("ISERE_TEST_CRON_CLAIM_PAUSE");
+  if (status == 0 && pause_file != NULL && access(pause_file, F_OK) == 0) {
+    for (uint32_t i = 0; i < isere_app.num_crons; i++) {
+      if (__n.claim.minutes[i] != 0) {
+        __n.logger->info(TAG, "test paused after committing cron minute %lu", (unsigned long)__n.claim.minutes[i]);
+        raise(SIGSTOP);
+        break;
+      }
     }
   }
-  raft_free(commit);
-}
-
-// tells the others which runs have ended here, all those since the last look in one entry
-static void __commit(uint32_t now)
-{
-  finished_t records[MAX_CRONS];
-  unsigned n = 0;
-  uint32_t which = 0;
-  for (uint32_t i = 0; i < isere_app.num_crons; i++) {
-    cron_t *c = &__n.crons[i];
-    if (c->committing != 0) {
-      continue;
-    }
-    const finished_t *f = __finished(c->hash);
-    if (f == NULL) {
-      // a cron nobody has seen before starts with the next minute
-      c->ended = now;
-    } else if (f->minute > now + CLOCK_WRONG_MINUTES) {
-      __n.logger->warning(TAG, "\"%s\" is said to have run in the future; starting over",
-        isere_app.crons[i].expression);
-      c->ended = now;
-    } else if (c->ended <= f->minute) {
-      continue;
-    }
-    records[n++] = (finished_t){ .cron = c->hash, .minute = c->ended };
-    which |= 1u << i;
-  }
-  if (n == 0) {
-    return;
-  }
-
-  struct raft_buffer buf = { .base = raft_malloc(__records_len(n)), .len = __records_len(n) };
-  commit_t *commit = raft_calloc(1, sizeof(*commit));
-  int rv = RAFT_NOMEM;
-  if (buf.base != NULL && commit != NULL) {
-    __records_put(buf.base, records, n);
-    commit->crons = which;
-    rv = raft_apply(&__n.raft, &commit->req, &buf, 1, __on_committed);
-  }
-  if (rv != 0) {
-    raft_free(buf.base);
-    raft_free(commit);
-    return;  // at the next look
-  }
-  for (uint32_t i = 0; i < isere_app.num_crons; i++) {
-    if (which >> i & 1) {
-      __n.crons[i].committing = __n.crons[i].ended;
-    }
-  }
+#endif
 }
 
 // the minute cron i should run for now, or 0
-static uint32_t __due(uint32_t i, uint32_t now)
+static uint32_t __due(uint32_t i, const claimed_t *claim, uint32_t now)
 {
   cron_t *c = &__n.crons[i];
-  const finished_t *f = __finished(c->hash);
-  if (f == NULL || c->running != 0 || c->nothing_at == now) {
+  if (claim == NULL || c->running != 0 || c->nothing_at == now) {
     return 0;
   }
-  uint32_t done = f->minute > c->ended ? f->minute : c->ended;
+  uint32_t done = claim->minute;
   if (done >= now) {
     c->caught_up = 1;
     c->nothing_at = now;
@@ -316,68 +274,104 @@ static uint32_t __due(uint32_t i, uint32_t now)
     c->nothing_at = now;
     return 0;
   }
-  return due <= __n.lead.predecessor && !__n.lead.alone ? 0 : (uint32_t)due;
+  return (uint32_t)due;
+}
+
+// A forgotten cron starts past every retained minute. Evicting the oldest record
+// cannot decrease the greatest retained minute, so a forgotten claim stays consumed.
+static void __claim_due(uint32_t now)
+{
+  claimed_t records[MAX_CRONS];
+  unsigned n = 0;
+  uint32_t first = now;
+  for (uint32_t i = 0; i < __n.n_claimed; i++) {
+    if (__n.claimed[i].minute > first) {
+      first = __n.claimed[i].minute;
+    }
+  }
+
+  for (uint32_t i = 0; i < isere_app.num_crons; i++) {
+    cron_t *cron = &__n.crons[i];
+    const claimed_t *previous = __claimed(cron->hash);
+    uint32_t minute = __due(i, previous, now);
+    __n.claim.minutes[i] = minute;
+    if (minute != 0 || previous == NULL) {
+      records[n++] = (claimed_t){ .cron = cron->hash, .minute = minute != 0 ? minute : first };
+    }
+  }
+  if (n == 0) {
+    return;
+  }
+
+  struct raft_buffer buf = { .base = raft_malloc(__records_len(n)), .len = __records_len(n) };
+  if (buf.base == NULL) {
+    return;
+  }
+  __records_put(buf.base, records, n);
+  __n.claim.term = __n.raft.current_term;
+  __n.claim.pending = 1;
+  if (raft_apply(&__n.raft, &__n.claim.req, &buf, 1, __on_claimed) != 0) {
+    __n.claim.pending = 0;
+    raft_free(buf.base);
+  }
 }
 
 static void __lead(void)
 {
-  uint64_t mono = __mono_ms();
-  uint32_t now = __minute();
   if (__n.lead.term != __n.raft.current_term) {
+    __n.claim.committed = 0;
     if (__n.barrier_pending || raft_barrier(&__n.raft, &__n.barrier, __on_barrier) != 0) {
       return;
     }
     __n.barrier_pending = 1;
     memset(&__n.lead, 0, sizeof(__n.lead));
     __n.lead.term = __n.raft.current_term;
-    __n.lead.since_ms = mono;
-    __n.lead.from = now > CATCH_UP_MINUTES ? now - CATCH_UP_MINUTES : 0;
     for (uint32_t i = 0; i < isere_app.num_crons; i++) {
       __n.crons[i].nothing_at = 0;
       __n.crons[i].caught_up = 0;
     }
   }
-  if (!__n.lead.ready) {
+  if (!__n.lead.ready || __n.claim.pending) {
     return;
   }
-  __commit(now);
-
-  // A leader that is cut off notices within two election timeouts, and the runs it started
-  // by then take no longer than the limit.
-  uint64_t led_ms = mono - __n.lead.since_ms;
-  if (led_ms < 2 * __n.election_ms) {
-    return;
-  }
-  if (__n.lead.predecessor == 0) {
-    __n.lead.predecessor = now;
-  }
-  __n.lead.alone = led_ms >= 2 * __n.election_ms + isere_cron_limit_ms();
-  // it may be cut off itself, and not know yet
-  if ((isere_raft_io_in_touch(&__n.io, 3 * (__n.election_ms / 10)) + 1) * 2 <= __n.n_nodes) {
-    return;
-  }
-
-  for (uint32_t i = 0; i < isere_app.num_crons; i++) {
-    uint32_t minute = __due(i, now);
-    if (minute != 0) {
-      __n.crons[i].running = minute;
-      if (isere_cron_queue(i, (uint64_t)minute * 60000) != 0) {
-        __n.crons[i].running = 0;  // at the next look
+  if (__n.claim.committed) {
+    __n.claim.committed = 0;
+    // Only this process receives the callback for its committed proposal.
+    // Never dispatch from replay, or retry a consumed minute after failure.
+    if (__n.claim.term == __n.raft.current_term) {
+      for (uint32_t i = 0; i < isere_app.num_crons; i++) {
+        uint32_t minute = __n.claim.minutes[i];
+        if (minute != 0) {
+          __n.crons[i].running = minute;
+          if (isere_cron_queue(i, (uint64_t)minute * 60000) != 0) {
+            __n.crons[i].running = 0;
+          }
+        }
       }
     }
   }
+  uint64_t cutoff = isere_raft_io_clock_cutoff(&__n.io, isere_cron_now_ms(),
+    __n.election_ms, MAX_CLOCK_SKEW_MS);
+  if (cutoff == 0) {
+    if (!__n.said_clock_skew) {
+      __n.logger->warning(TAG, "waiting for a majority with clocks within one minute");
+      __n.said_clock_skew = 1;
+    }
+    return;
+  }
+  __n.said_clock_skew = 0;
+  uint32_t now = (uint32_t)(cutoff / 60000);
+  if (__n.lead.from == 0 && now > CATCH_UP_MINUTES) {
+    __n.lead.from = now - CATCH_UP_MINUTES;
+  }
+  __claim_due(now);
 }
 
-void isere_cron_nodes_ended(uint32_t i, uint64_t scheduled_ms, int status)
+void isere_cron_nodes_ended(uint32_t i, uint64_t scheduled_ms)
 {
-  cron_t *c = &__n.crons[i];
-  if (c->running == 0 || scheduled_ms != (uint64_t)c->running * 60000) {
-    return;  // one that a test started
+  if (scheduled_ms == (uint64_t)__n.crons[i].running * 60000) {
+    __n.crons[i].running = 0;
   }
-  if (status != 503) {  // this device is shutting down
-    c->ended = c->running;
-  }
-  c->running = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -498,6 +492,7 @@ static int __identify(isere_raft_io_config_t *config)
 // whose state the storage holds
 #define IDENTITY_NAME "nodes"
 #define IDENTITY_MAGIC 0x4f4e5349u   // "ISNO"
+#define JOIN_NAME "raft-join"
 
 typedef struct {
   uint32_t magic;
@@ -595,6 +590,86 @@ static int __bootstrap(void)
   return rv;
 }
 
+static int __save_join(void)
+{
+  const isere_join_state_t *state = &__n.join.state;
+  uint32_t crc = byteCrc32(state, sizeof(*state), 0);
+  isere_storage_part_t parts[] = { { .base = state, .len = sizeof(*state) }, { .base = &crc, .len = sizeof(crc) } };
+  int rv = isere_storage_write(JOIN_NAME, parts, 2);
+  if (rv == 0) {
+    rv = isere_storage_sync();
+  }
+  return rv == 0 ? 0 : __storage_failed(rv);
+}
+
+static int __random_id(uint64_t *id)
+{
+  if (isere_crypto_random((uint8_t *)id, sizeof(*id)) < 0 || *id == 0) {
+    __n.logger->error(TAG, "can't generate a random node ID");
+    return -1;
+  }
+  return 0;
+}
+
+static int __load_join(void)
+{
+  isere_join_state_t state = { 0 };
+  uint64_t boot = 0;
+  if (__random_id(&boot) != 0) {
+    return -1;
+  }
+  uint32_t crc;
+  int rv = isere_storage_read(JOIN_NAME, 0, &state, sizeof(state));
+  if (rv == ISERE_STORAGE_NOT_FOUND) {
+    if (!isere_raft_store_is_empty(__n.store) || isere_raft_store_term(__n.store) != 0) {
+      __n.logger->error(TAG, "Raft storage has no founding record");
+      return -1;
+    }
+    state.phase = ISERE_JOIN_BLANK;
+    state.node = (uint32_t)__n.self;
+    if (__random_id(&state.storage) != 0) {
+      return -1;
+    }
+    isere_join_init(&__n.join, __n.n_nodes, (unsigned)__n.self - 1, &state, boot);
+    return __save_join();
+  }
+  if (rv != 0 || isere_storage_read(JOIN_NAME, sizeof(state), &crc, sizeof(crc)) != 0 ||
+      crc != byteCrc32(&state, sizeof(state), 0) || state.storage == 0 ||
+      state.node != __n.self || state.phase < ISERE_JOIN_BLANK || state.phase > ISERE_JOIN_MEMBER) {
+    __n.logger->error(TAG, "the founding record is damaged");
+    return -1;
+  }
+  raft_term stored_term = isere_raft_store_term(__n.store);
+  if ((state.phase < ISERE_JOIN_JOINING && (stored_term != 0 || !isere_raft_store_is_empty(__n.store))) ||
+      (state.phase == ISERE_JOIN_MEMBER && state.term != 0 &&
+        (stored_term < state.term || isere_raft_store_is_empty(__n.store)))) {
+    __n.logger->error(TAG, "the Raft storage does not match the founding record");
+    return -1;
+  }
+  isere_join_init(&__n.join, __n.n_nodes, (unsigned)__n.self - 1, &state, boot);
+  return 0;
+}
+
+static int __start_raft(void)
+{
+  const isere_join_state_t *state = &__n.join.state;
+  int rv = 0;
+  if (state->phase == ISERE_JOIN_JOINING && isere_raft_store_term(__n.store) < state->term) {
+    rv = isere_raft_store_set_term(__n.store, state->term);
+  } else if (state->phase == ISERE_JOIN_MEMBER && state->term == 0 && isere_raft_store_is_empty(__n.store)) {
+    rv = __bootstrap();
+  }
+  if (rv == 0) {
+    rv = raft_start(&__n.raft);
+  }
+  if (rv != 0) {
+    __n.logger->error(TAG, "can't start Raft: %s", __n.io.errmsg[0] != '\0' ? __n.io.errmsg : raft_strerror(rv));
+    return -1;
+  }
+  __n.state = NODES_ON;
+  return 0;
+}
+
 static int __take_part(void)
 {
   // static: too large for the stack of a board's task
@@ -603,6 +678,8 @@ static int __take_part(void)
   config.id = __n.self;
   config.port = __n.nodes[__n.self - 1].port;
   config.max_message = MAX_MESSAGE;
+  config.join = &__n.join;
+  config.wall_ms = isere_cron_now_ms;
   for (unsigned i = 0; i < __n.n_nodes; i++) {
     if (i + 1 != __n.self) {
       isere_raft_peer_t *p = &config.peers[config.n_peers++];
@@ -621,9 +698,7 @@ static int __take_part(void)
       __n.store != NULL ? isere_raft_store_error(__n.store) : raft_strerror(rv));
     return -1;
   }
-  int is_new = isere_raft_store_is_empty(__n.store);
-  if (is_new && atoi(__env("ISERE_NODES_NEW", "0")) != 1) {
-    __n.logger->error(TAG, "the storage is empty: set ISERE_NODES_NEW=1 if this device never took part");
+  if (__load_join() != 0) {
     return -1;
   }
 
@@ -644,10 +719,15 @@ static int __take_part(void)
   raft_set_pre_vote(&__n.raft, true);
   raft_set_snapshot_threshold(&__n.raft, ISERE_CRON_SNAPSHOT_ENTRIES);
   raft_set_snapshot_trailing(&__n.raft, ISERE_CRON_SNAPSHOT_TRAILING);
-  if ((is_new && (rv = __bootstrap()) != 0) || (rv = raft_start(&__n.raft)) != 0) {
-    __n.logger->error(TAG, "can't start: %s", __n.io.errmsg[0] != '\0' ? __n.io.errmsg : raft_strerror(rv));
+  if (__n.join.state.phase >= ISERE_JOIN_JOINING) {
+    return __start_raft();
+  }
+  rv = isere_raft_io_listen(&__n.io);
+  if (rv != 0) {
+    __n.logger->error(TAG, "%s", __n.io.errmsg);
     return -1;
   }
+  __n.state = NODES_FORMING;
   return 0;
 }
 
@@ -693,14 +773,39 @@ static void __on_timer(isere_timer_t *timer)
       __leave(NODES_FAILED);
       return;
     }
-    __n.state = NODES_ON;
     __n.logger->info(TAG, "%s:%u, one of %u", __n.nodes[__n.self - 1].ip, __n.nodes[__n.self - 1].port, __n.n_nodes);
+  }
+
+  if (__n.state == NODES_FORMING) {
+    if (isere_join_decide(&__n.join) &&
+        (__save_join() != 0 || (__n.join.state.phase >= ISERE_JOIN_JOINING && __start_raft() != 0))) {
+      __leave(NODES_FAILED);
+      return;
+    }
+    if (__n.state == NODES_FORMING) {
+      if (__mono_ms() >= __n.next_probe) {
+        isere_raft_io_probe(&__n.io);
+        __n.next_probe = __mono_ms() + 200;
+      }
+      isere_timer_start(timer, 100);
+      return;
+    }
   }
 
   if (isere_raft_io_failed(&__n.io) != 0) {
     __n.logger->error(TAG, "storage failed, so this device runs no more crons: %s", __n.io.errmsg);
     __leave(NODES_FAILED);
     return;
+  }
+  if (__n.join.state.phase == ISERE_JOIN_JOINING) {
+    raft_index last = __n.raft.last_applied;
+    if (isere_join_caught_up(&__n.join, last > 0 ? logTermOf(__n.raft.log, last) : 0)) {
+      if (__save_join() != 0) {
+        __leave(NODES_FAILED);
+        return;
+      }
+      __n.logger->info(TAG, "caught up, voting again");
+    }
   }
   isere_timer_start(timer, __n.election_ms / 10);
 
@@ -763,25 +868,35 @@ void isere_cron_nodes_stop(void)
   }
 }
 
-int isere_cron_nodes_json(char *buf, size_t size)
+isere_cron_nodes_metrics_t isere_cron_nodes_metrics(void)
 {
   static const char *raft_states[] = { "unavailable", "follower", "candidate", "leader" };
-  static const char *states[] = { "off", "waiting", "on", "failed" };
+  static const char *states[] = { "off", "waiting", "forming", "on", "failed" };
   int on = __n.state == NODES_ON;
+  return (isere_cron_nodes_metrics_t){
+    .state = on ? raft_states[raft_state(&__n.raft)] : states[__n.state],
+    .term = on ? __n.raft.current_term : 0,
+    .in_touch = on ? isere_raft_io_in_touch(&__n.io, 3 * (__n.election_ms / 10)) + 1 : 0,
+    .members = __n.n_nodes,
+    .voting = on && __n.join.state.phase == ISERE_JOIN_MEMBER,
+  };
+}
+
+int isere_cron_nodes_json(char *buf, size_t size)
+{
+  isere_cron_nodes_metrics_t m = isere_cron_nodes_metrics();
   char self[24] = "", leader[24] = "";
   if (__n.self != 0) {
     snprintf(self, sizeof(self), "%s:%u", __n.nodes[__n.self - 1].ip, __n.nodes[__n.self - 1].port);
   }
   raft_id id = 0;
   const char *address;
-  if (on) {
+  if (__n.state == NODES_ON) {
     raft_leader(&__n.raft, &id, &address);
   }
   if (id != 0) {
     snprintf(leader, sizeof(leader), "%s:%u", __n.nodes[id - 1].ip, __n.nodes[id - 1].port);
   }
-  return snprintf(buf, size, "{\"self\":\"%s\",\"state\":\"%s\",\"leader\":\"%s\",\"term\":%lu,\"in_touch\":%u,\"of\":%u}",
-    self, on ? raft_states[raft_state(&__n.raft)] : states[__n.state], leader,
-    on ? (unsigned long)__n.raft.current_term : 0ul,
-    on ? isere_raft_io_in_touch(&__n.io, 3 * (__n.election_ms / 10)) + 1 : 0, __n.n_nodes);
+  return snprintf(buf, size, "{\"self\":\"%s\",\"state\":\"%s\",\"leader\":\"%s\",\"term\":%" PRIu64 ",\"in_touch\":%u,\"of\":%u,\"voting\":%s}",
+    self, m.state, leader, m.term, m.in_touch, m.members, m.voting ? "true" : "false");
 }
