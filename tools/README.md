@@ -47,6 +47,21 @@ Configuring ends with a summary of what the build will have: the engine, the bui
 | `ISERE_WITH_STORAGE` | persistent storage for isère itself ([PORTING.md](../PORTING.md#persistent-storage)); on its own it does nothing for an app. On a board it needs `3rdparty/littlefs` | on with `nodes` in `isere.json` |
 | `ISERE_STORAGE_KB` | what a board sets aside for it. Don't change it once a board has used it | 64, or the board's own default |
 
+With OpenTelemetry enabled, Linux sends cumulative metrics to `/v1/metrics` over
+OTLP/HTTP. A Git checkout with `3rdparty/nanopb` and `3rdparty/opentelemetry-proto`,
+`protoc`, and Python's protobuf module are required to build it. The environment can
+override `ISERE_OTEL_HOST` and `ISERE_OTEL_PORT`. Set `ISERE_OTEL_INSTANCE_ID` to identify
+an instance explicitly (otherwise it uses hostname and PID) and `ISERE_OTEL_INTERVAL_MS`
+to change the 15-second export interval. `ISERE_METRICS=0` disables request accounting and export.
+
+The exporter includes device, JS, HTTP, connection, WebSocket, configured cron, and
+cluster metrics when those features are present. It reports HTTP processing duration per
+compiled route, event-loop lag sampled every 100 ms, and cron schedule-to-start delay
+per expression as histograms in seconds. HTTP processing duration starts when request
+handling begins and ends before the response is sent. Cron delay includes any wait for
+a claim or dispatch and excludes manually triggered test runs. The last and maximum loop
+lag and per-cron delay summaries are also available in `/__metrics`.
+
 **For isère's own development, tests and unusual setups:**
 
 | CMake option | Meaning | Default |
