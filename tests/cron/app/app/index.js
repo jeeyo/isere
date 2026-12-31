@@ -45,7 +45,9 @@ export default {
   async fetch(request) {
     const url = new URL(request.url)
     if (url.pathname === '/release') {
-      release()
+      const resolve = release
+      release = undefined
+      resolve()
       return new Response('released')
     }
     if (request.method === 'POST') {
