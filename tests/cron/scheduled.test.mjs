@@ -151,15 +151,19 @@ describe('scheduled()', { skip }, () => {
 
   it('keeps no memory', async () => {
     const inUse = async () => {
-      await request(t.server.url, '/__metrics?gc=1');
-      return JSON.parse((await request(t.server.url, '/__metrics?gc=1')).body).device.heap_in_use;
+      // Allow the previous connection and any deferred cron cleanup to end.
+      await sleep(30);
+      const { device, js } = JSON.parse((await request(t.server.url, '/__metrics?gc=1')).body);
+      return { device: device.heap_in_use, engine: js.heap_used };
     };
-    for (let i = 0; i < 20; i++) await once('note');
+    for (let i = 0; i < 20; i++) await once(i % 2 ? 'note' : 'throws');
     const before = await inUse();
     for (let i = 0; i < 200; i++) await once(i % 2 ? 'note' : 'throws');
-    const grown = await inUse() - before;
-    // one object of a run left behind each time would be several times this
-    assert.ok(grown < 4000, `${grown} bytes more in use after 200 runs`);
+    const after = await inUse();
+    for (const kind of ['device', 'engine']) {
+      const grown = after[kind] - before[kind];
+      assert.ok(grown < 4000, `${kind} heap grew ${grown} bytes after 200 runs`);
+    }
   });
 
   it('survives a run that uses up the memory', async (test) => {
