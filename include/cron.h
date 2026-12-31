@@ -27,6 +27,7 @@ int isere_cron_run(uint32_t i, uint64_t scheduled_ms);
 
 // The clock crons go by (Unix time in ms). Tests can change its pace.
 uint64_t isere_cron_now_ms(void);
+uint64_t isere_cron_limit_ms(void);
 // queues a run of cron i; -1 if that cron already has a run queued or going
 int isere_cron_queue(uint32_t i, uint64_t scheduled_ms);
 

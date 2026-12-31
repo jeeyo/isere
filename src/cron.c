@@ -57,6 +57,11 @@ uint64_t isere_cron_now_ms(void)
   return now;
 }
 
+uint64_t isere_cron_limit_ms(void)
+{
+  return __c.limit_ms;
+}
+
 static void __on_ended(isere_request_t *req)
 {
   uint32_t i = 0;
