@@ -11,6 +11,7 @@ on:
       - main
       - claude/cron
       - claude/cron-nodes
+      - claude/cron-rejoin
 
 jobs:
   linux:
@@ -54,6 +55,22 @@ jobs:
         with:
           report_paths: 'hil-results/*/tests.xml'
           check_name: Tests (${{ matrix.engine }})
+
+  otel:
+    name: Linux OpenTelemetry
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools and dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler python3-protobuf
+          git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/mbedtls 3rdparty/nanopb 3rdparty/opentelemetry-proto
+      - name: Decode runtime OTLP exports
+        run: |
+          cmake -S tests/cron/app -B build-otel -DISERE_WITH_OTEL=ON
+          cmake --build build-otel -j 4
+          /usr/bin/python3 tests/otel/collector.py "$PWD/build-otel/isere_cron"
 
   raft:
     # tools/raft.sh: the upstream tests of dqlite's Raft core, then isère with it compiled in

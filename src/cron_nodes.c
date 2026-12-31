@@ -1,6 +1,7 @@
 #include "cron_nodes.h"
 
 #include <stdio.h>
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef __linux__
@@ -867,26 +868,35 @@ void isere_cron_nodes_stop(void)
   }
 }
 
-int isere_cron_nodes_json(char *buf, size_t size)
+isere_cron_nodes_metrics_t isere_cron_nodes_metrics(void)
 {
   static const char *raft_states[] = { "unavailable", "follower", "candidate", "leader" };
   static const char *states[] = { "off", "waiting", "forming", "on", "failed" };
   int on = __n.state == NODES_ON;
+  return (isere_cron_nodes_metrics_t){
+    .state = on ? raft_states[raft_state(&__n.raft)] : states[__n.state],
+    .term = on ? __n.raft.current_term : 0,
+    .in_touch = on ? isere_raft_io_in_touch(&__n.io, 3 * (__n.election_ms / 10)) + 1 : 0,
+    .members = __n.n_nodes,
+    .voting = on && __n.join.state.phase == ISERE_JOIN_MEMBER,
+  };
+}
+
+int isere_cron_nodes_json(char *buf, size_t size)
+{
+  isere_cron_nodes_metrics_t m = isere_cron_nodes_metrics();
   char self[24] = "", leader[24] = "";
   if (__n.self != 0) {
     snprintf(self, sizeof(self), "%s:%u", __n.nodes[__n.self - 1].ip, __n.nodes[__n.self - 1].port);
   }
   raft_id id = 0;
   const char *address;
-  if (on) {
+  if (__n.state == NODES_ON) {
     raft_leader(&__n.raft, &id, &address);
   }
   if (id != 0) {
     snprintf(leader, sizeof(leader), "%s:%u", __n.nodes[id - 1].ip, __n.nodes[id - 1].port);
   }
-  return snprintf(buf, size, "{\"self\":\"%s\",\"state\":\"%s\",\"leader\":\"%s\",\"term\":%lu,\"in_touch\":%u,\"of\":%u,\"voting\":%s}",
-    self, on ? raft_states[raft_state(&__n.raft)] : states[__n.state], leader,
-    on ? (unsigned long)__n.raft.current_term : 0ul,
-    on ? isere_raft_io_in_touch(&__n.io, 3 * (__n.election_ms / 10)) + 1 : 0, __n.n_nodes,
-    on && __n.join.state.phase == ISERE_JOIN_MEMBER ? "true" : "false");
+  return snprintf(buf, size, "{\"self\":\"%s\",\"state\":\"%s\",\"leader\":\"%s\",\"term\":%" PRIu64 ",\"in_touch\":%u,\"of\":%u,\"voting\":%s}",
+    self, m.state, leader, m.term, m.in_touch, m.members, m.voting ? "true" : "false");
 }

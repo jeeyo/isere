@@ -9,6 +9,7 @@ extern "C" {
 
 #include "cron_match.h"
 #include "logger.h"
+#include "metrics.h"
 
 // Calls index.js's scheduled() at the times "triggers": { "crons": [...] } in isere.json gives.
 // The scheduler (src/cron.c) is on the server's task: at each minute it starts the crons that
@@ -40,6 +41,12 @@ typedef struct {
   uint64_t max_wall_us;
   uint64_t sum_wall_us;
   uint64_t sum_cpu_ns;
+  uint64_t start_delay_samples;
+  uint64_t sum_start_delay_us;
+  uint64_t max_start_delay_us;
+#ifdef ISERE_WITH_OTEL
+  isere_hist_count_t start_delay_hist[ISERE_HIST_BUCKETS];
+#endif
 } isere_cron_stats_t;
 const isere_cron_stats_t *isere_cron_stats(uint32_t i);
 

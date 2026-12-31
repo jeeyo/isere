@@ -95,7 +95,18 @@ void isere_metrics_js_instance(int created);
 // an instance abandoned after a fatal engine error and replaced
 void isere_metrics_js_restart(void);
 
-// device-wide samples and the serial NDJSON stream; call once a second
+// Latency buckets preserve four subdivisions per power of two of microseconds.
+#define ISERE_HIST_BUCKETS 128
+#ifdef ISERE_WITH_OTEL
+typedef uint64_t isere_hist_count_t;
+int isere_metrics_bucket(uint64_t us);
+#else
+typedef uint32_t isere_hist_count_t;
+#endif
+
+// How far past its monotonic deadline the event loop serviced a periodic timer.
+void isere_metrics_loop_lag(uint64_t lag_us);
+// Device-wide samples and the serial NDJSON stream, once a second.
 void isere_metrics_tick(void);
 
 // Server-Timing header value for a request; returns its length

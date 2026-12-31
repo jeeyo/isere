@@ -25,6 +25,14 @@ void isere_cron_nodes_start(isere_logger_t *logger);
 void isere_cron_nodes_stop(void);
 // a run of the app's cron i has ended (src/cron.c)
 void isere_cron_nodes_ended(uint32_t i, uint64_t scheduled_ms);
+typedef struct {
+  const char *state;
+  uint64_t term;
+  unsigned in_touch, members;
+  int voting;
+} isere_cron_nodes_metrics_t;
+isere_cron_nodes_metrics_t isere_cron_nodes_metrics(void);
+
 // this node's view of the others as a JSON object, for /__metrics; returns its length
 int isere_cron_nodes_json(char *buf, size_t size);
 
