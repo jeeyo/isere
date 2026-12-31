@@ -108,6 +108,20 @@ describe('scheduled()', { skip }, () => {
     assert.deepEqual(await once('fetch'), { ...ok, log: [own(), 'fetch'] });
   });
 
+  it('keeps promise continuations with the cron when HTTP resolves their promise', async () => {
+    await t.job('shared');
+    const before = await t.stats();
+    await t.run(++time);
+    await until('the cron to start', async () => (await t.stats()).running);
+    assert.equal((await request(t.server.url, '/release')).body, 'released');
+    const after = await until('the cron to finish promptly', async () => {
+      const s = await t.stats();
+      return s.runs > before.runs && s;
+    }, 1000);
+    assert.equal(after.timed_out, before.timed_out);
+    assert.deepEqual(await t.log(), [own(), 'cron finished']);
+  });
+
   it('leaves nothing running when it is over', async () => {
     await once('leftover');
     await sleep(400);
@@ -178,6 +192,27 @@ describe('the scheduler', { skip }, () => {
       every.forEach((ms, i) => assert.equal(ms, (Math.floor(every[0] / 60_000) + i) * 60_000));
       assert.deepEqual(even, every.filter((ms) => (ms / 60_000) % 2 === 0));
       assert.equal((await t.stats()).runs, 0);
+    } finally {
+      await t.server.stop();
+    }
+  });
+
+  it('serves HTTP between the initial stretches of co-due crons', async () => {
+    const start = Date.now();
+    const speed = 60;
+    const t = await helpers({ ISERE_CRON_CLOCK: `${start},${speed}` });
+    try {
+      await t.job('initialStretch');
+      const minute = Math.ceil((start + speed * (Date.now() - start + 700)) / 120000) * 120000;
+      const due = start + (minute - start) / speed;
+      await sleep(Math.max(0, due - Date.now() + 120));
+      const sawOne = await until('HTTP between the co-due crons', async () => {
+        const ran = (await t.log()).filter((entry) => entry[1] === minute);
+        assert.ok(ran.length < 2, 'both jobs ran before serving the waiting HTTP request');
+        return ran.length === 1;
+      }, 2000);
+      assert.ok(sawOne);
+      await until('both crons to run', async () => (await t.log()).filter((entry) => entry[1] === minute).length === 2);
     } finally {
       await t.server.stop();
     }

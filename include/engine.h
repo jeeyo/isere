@@ -103,6 +103,9 @@ void isere_js_clear_timer(js_vm_t *vm, uint32_t id);
 
 // the request whose code is running now, or NULL
 isere_request_t *isere_js_current_request(void);
+uint32_t isere_js_job_owner(void);
+void isere_js_job_enter(uint32_t owner);
+void isere_js_job_leave(void);
 // looks up a request that is still waiting for its response
 isere_request_t *isere_js_find_request(uint32_t id);
 

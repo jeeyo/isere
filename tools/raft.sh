@@ -73,6 +73,7 @@ for t in unit integration fuzzy; do
   echo "raft-$t $BUILD/raft/raft-$t" >> "$LOGS/plan"
 done
 echo "raft-store $BUILD/raft/raft-store" >> "$LOGS/plan"
+echo "raft-cron-capacity $BUILD/raft/raft-store-device-512 flash 8 4096 16 cron-capacity" >> "$LOGS/plan"
 # cache size, kind, write size, sector size, sectors: the FRDM-K64F, serial NOR flash, an SD card
 for device in "256 flash 8 4096 16" "256 flash 256 4096 64" "512 block 512 4096 64"; do
   for seed in 1 2; do

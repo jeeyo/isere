@@ -2,12 +2,14 @@
 // and GET /log tells what ran. Times are how tests tell runs apart.
 let log = []
 let job = 'note'
+let release
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const jobs = {
   note() {},
   async slow() { await sleep(700) },
+  initialStretch() { isere.spin(350) },
   async wait(controller, env, ctx) {
     ctx.waitUntil(sleep(100).then(() => {
       log.push('first')
@@ -28,6 +30,12 @@ const jobs = {
     const res = await fetch('http://127.0.0.1:' + port + '/job')
     log.push(await res.text())
   },
+  async shared() {
+    const signal = new Promise((resolve) => { release = resolve })
+    await signal
+    await signal.then(() => sleep(40))
+    log.push('cron finished')
+  },
   memory() { const all = []; for (;;) all.push(new Array(1000).fill(all.length)) },
   leftover() { setTimeout(() => { log.push('leftover') }, 200) },
 }
@@ -36,6 +44,10 @@ let port = 8080
 export default {
   async fetch(request) {
     const url = new URL(request.url)
+    if (url.pathname === '/release') {
+      release()
+      return new Response('released')
+    }
     if (request.method === 'POST') {
       job = url.searchParams.get('job')
       port = url.port

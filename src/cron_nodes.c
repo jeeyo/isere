@@ -27,9 +27,11 @@
 #define CATCH_UP_LATEST 10
 // a run that ended this far in the future was dated by a clock that was wrong
 #define CLOCK_WRONG_MINUTES 60
-// The log must be cut well before a board's storage is full of it, at 60 entries in 64 KB.
-#define SNAPSHOT_ENTRIES 32
-#define SNAPSHOT_TRAILING 8
+// Boards select smaller limits from their storage budget at configure time.
+#ifndef ISERE_CRON_SNAPSHOT_ENTRIES
+#define ISERE_CRON_SNAPSHOT_ENTRIES 32
+#define ISERE_CRON_SNAPSHOT_TRAILING 8
+#endif
 #define MAX_MESSAGE 4096
 #define MAX_CRONS 32       // tools/bundle_app.cmake
 #define MAX_FINISHED 64    // the crons of this firmware, and of the one before it
@@ -359,7 +361,7 @@ static void __lead(void)
     uint32_t minute = __due(i, now);
     if (minute != 0) {
       __n.crons[i].running = minute;
-      if (isere_cron_try(i, (uint64_t)minute * 60000) != 0) {
+      if (isere_cron_queue(i, (uint64_t)minute * 60000) != 0) {
         __n.crons[i].running = 0;  // at the next look
       }
     }
@@ -640,8 +642,8 @@ static int __take_part(void)
   raft_set_election_timeout(&__n.raft, __n.election_ms);
   raft_set_heartbeat_timeout(&__n.raft, __n.election_ms / 10);
   raft_set_pre_vote(&__n.raft, true);
-  raft_set_snapshot_threshold(&__n.raft, SNAPSHOT_ENTRIES);
-  raft_set_snapshot_trailing(&__n.raft, SNAPSHOT_TRAILING);
+  raft_set_snapshot_threshold(&__n.raft, ISERE_CRON_SNAPSHOT_ENTRIES);
+  raft_set_snapshot_trailing(&__n.raft, ISERE_CRON_SNAPSHOT_TRAILING);
   if ((is_new && (rv = __bootstrap()) != 0) || (rv = raft_start(&__n.raft)) != 0) {
     __n.logger->error(TAG, "can't start: %s", __n.io.errmsg[0] != '\0' ? __n.io.errmsg : raft_strerror(rv));
     return -1;

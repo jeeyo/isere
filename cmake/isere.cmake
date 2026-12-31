@@ -68,13 +68,16 @@ function(_isere_apply_patches name dir)
   endif()
   find_package(Git REQUIRED)
   list(SORT patches)
+  # Vendored sources without their own .git must not use the enclosing project's index.
+  get_filename_component(parent "${dir}" DIRECTORY)
+  set(git_apply "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${parent}" "${GIT_EXECUTABLE}" apply)
   foreach(patch IN LISTS patches)
-    execute_process(COMMAND ${GIT_EXECUTABLE} apply --reverse --check "${patch}"
+    execute_process(COMMAND ${git_apply} --reverse --check "${patch}"
       WORKING_DIRECTORY "${dir}" RESULT_VARIABLE applied OUTPUT_QUIET ERROR_QUIET)
     if(applied EQUAL 0)
       continue()
     endif()
-    execute_process(COMMAND ${GIT_EXECUTABLE} apply "${patch}"
+    execute_process(COMMAND ${git_apply} "${patch}"
       WORKING_DIRECTORY "${dir}" RESULT_VARIABLE failed ERROR_VARIABLE err)
     if(failed)
       message(FATAL_ERROR "can't apply ${patch} to ${dir}:\n${err}"
@@ -176,6 +179,7 @@ function(_isere_build_core)
 
   set(object_libs)
   if(ISERE_JS_ENGINE STREQUAL quickjs)
+    _isere_apply_patches(quickjs "${QUICKJS_DIR}")
     set(quickjs_sources
       ${QUICKJS_DIR}/quickjs.c
       ${QUICKJS_DIR}/dtoa.c
@@ -185,7 +189,7 @@ function(_isere_build_core)
     # wherever the app is defined
     add_library(isere_quickjs OBJECT ${quickjs_sources})
     target_include_directories(isere_quickjs PRIVATE ${QUICKJS_DIR})
-    target_compile_definitions(isere_quickjs PRIVATE _GNU_SOURCE __STDC_FORMAT_MACROS=1 ${ISERE_QUICKJS_DEFINITIONS})
+    target_compile_definitions(isere_quickjs PRIVATE _GNU_SOURCE __STDC_FORMAT_MACROS=1 ISERE_PROMISE_CONTEXT ${ISERE_QUICKJS_DEFINITIONS})
     target_compile_options(isere_quickjs PRIVATE ${ISERE_QUICKJS_OPTIONS})
     list(APPEND object_libs isere_quickjs)
   else()
@@ -251,6 +255,22 @@ function(_isere_build_core)
     endif()
   endif()
 
+  if(ISERE_WITH_NODES AND ISERE_STORAGE_SECTOR_KB)
+    math(EXPR cron_sectors "${ISERE_STORAGE_KB} / ${ISERE_STORAGE_SECTOR_KB}")
+    if(cron_sectors LESS 16)
+      message(FATAL_ERROR "Distributed cron needs at least 16 storage sectors for its log and snapshots")
+    endif()
+    math(EXPR cron_snapshot_entries "${cron_sectors} - 8")
+    if(cron_snapshot_entries GREATER 32)
+      set(cron_snapshot_entries 32)
+    endif()
+    math(EXPR cron_snapshot_trailing "${cron_snapshot_entries} / 4")
+    target_compile_definitions(isere_core PRIVATE ISERE_CRON_SNAPSHOT_ENTRIES=${cron_snapshot_entries}
+      ISERE_CRON_SNAPSHOT_TRAILING=${cron_snapshot_trailing})
+    if(ISERE_CRON_STORAGE_CACHE_SIZE)
+      set(ISERE_STORAGE_CACHE_SIZE ${ISERE_CRON_STORAGE_CACHE_SIZE})
+    endif()
+  endif()
   if(ISERE_WITH_STORAGE)
     math(EXPR storage_size "${ISERE_STORAGE_KB} * 1024")
     target_compile_definitions(isere_core PUBLIC ISERE_WITH_STORAGE ISERE_STORAGE_SIZE=${storage_size})

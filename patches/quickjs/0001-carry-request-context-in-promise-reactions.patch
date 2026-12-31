@@ -1,0 +1,107 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -55454,10 +55454,19 @@
+     JSPromiseFunctionDataResolved *presolved;
+ } JSPromiseFunctionData;
+ 
++#ifdef ISERE_PROMISE_CONTEXT
++extern uint32_t isere_js_job_owner(void);
++extern void isere_js_job_enter(uint32_t owner);
++extern void isere_js_job_leave(void);
++#endif
++
+ typedef struct JSPromiseReactionData {
+     struct list_head link; /* not used in promise_reaction_job */
+     JSValue resolving_funcs[2];
+     JSValue handler;
++#ifdef ISERE_PROMISE_CONTEXT
++    uint32_t owner;
++#endif
+ } JSPromiseReactionData;
+ 
+ JSPromiseStateEnum JS_PromiseState(JSContext *ctx, JSValueConst promise)
+@@ -55538,7 +55547,7 @@
+ #define promise_trace(...)
+ #endif
+ 
+-static JSValue promise_reaction_job(JSContext *ctx, int argc,
++static JSValue promise_reaction_job_impl(JSContext *ctx, int argc,
+                                     JSValueConst *argv)
+ {
+     JSValueConst handler, func;
+@@ -55582,6 +55591,21 @@
+     return res2;
+ }
+ 
++static JSValue promise_reaction_job(JSContext *ctx, int argc, JSValueConst *argv)
++{
++#ifdef ISERE_PROMISE_CONTEXT
++    uint32_t owner = 0;
++    assert(argc == 6);
++    JS_ToUint32(ctx, &owner, argv[5]);
++    isere_js_job_enter(owner);
++    JSValue result = promise_reaction_job_impl(ctx, 5, argv);
++    isere_js_job_leave();
++    return result;
++#else
++    return promise_reaction_job_impl(ctx, argc, argv);
++#endif
++}
++
+ void JS_SetPromiseHook(JSRuntime *rt, JSPromiseHook promise_hook, void *opaque)
+ {
+     rt->promise_hook = promise_hook;
+@@ -55602,7 +55626,7 @@
+     JSPromiseData *s = JS_GetOpaque(promise, JS_CLASS_PROMISE);
+     struct list_head *el, *el1;
+     JSPromiseReactionData *rd;
+-    JSValueConst args[5];
++    JSValueConst args[6];
+ 
+     if (!s || s->promise_state != JS_PROMISE_PENDING)
+         return; /* should never happen */
+@@ -55628,7 +55652,12 @@
+         args[2] = rd->handler;
+         args[3] = js_bool(is_reject);
+         args[4] = value;
++#ifdef ISERE_PROMISE_CONTEXT
++        args[5] = JS_NewUint32(ctx, rd->owner);
++        JS_EnqueueJob(ctx, promise_reaction_job, 6, args);
++#else
+         JS_EnqueueJob(ctx, promise_reaction_job, 5, args);
++#endif
+         list_del(&rd->link);
+         promise_reaction_data_free(ctx->rt, rd);
+     }
+@@ -56438,6 +56467,9 @@
+         if (!JS_IsFunction(ctx, handler))
+             handler = JS_UNDEFINED;
+         rd->handler = js_dup(handler);
++#ifdef ISERE_PROMISE_CONTEXT
++        rd->owner = isere_js_job_owner();
++#endif
+         rd_array[i] = rd;
+     }
+ 
+@@ -56445,7 +56477,7 @@
+         for(i = 0; i < 2; i++)
+             list_add_tail(&rd_array[i]->link, &s->promise_reactions[i]);
+     } else {
+-        JSValueConst args[5];
++        JSValueConst args[6];
+         call_promise_rejection_tracker(ctx, promise, true);
+         i = s->promise_state - JS_PROMISE_FULFILLED;
+         rd = rd_array[i];
+@@ -56454,7 +56486,12 @@
+         args[2] = rd->handler;
+         args[3] = js_bool(i);
+         args[4] = s->promise_result;
++#ifdef ISERE_PROMISE_CONTEXT
++        args[5] = JS_NewUint32(ctx, rd->owner);
++        JS_EnqueueJob(ctx, promise_reaction_job, 6, args);
++#else
+         JS_EnqueueJob(ctx, promise_reaction_job, 5, args);
++#endif
+         for(i = 0; i < 2; i++)
+             promise_reaction_data_free(ctx->rt, rd_array[i]);
+     }
