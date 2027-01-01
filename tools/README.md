@@ -150,7 +150,7 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 
 | Script | What it does |
 |---|---|
-| [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit, cache miss and a mix, plus what metrics cost. It writes `BENCHMARK.md` tables. |
+| [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit, cache miss and a mix, plus what metrics cost. Pass `--scenarios empty` with the benchmark app for an empty HTTP response. Reports p50, p75, p99, average, minimum and maximum client latency. |
 | [`startup.mjs`](startup.mjs) | Boot time and per-request phase timings for each engine and mode (criterion 10). |
 | [`raft.sh`](raft.sh) | dqlite's own tests of its Raft core (`ISERE_WITH_RAFT`), on its simulated cluster, with ASan/UBSan, and isère's store for Raft's state (`src/raft/store.c`) on simulated storage that loses power, littlefs on flash and cards included. On Linux or macOS; needs `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. **`raft.sh cluster`** (Linux) runs three isère processes that agree on a log through `src/raft`, kills, pauses and cuts them off from each other, and checks that nothing acknowledged is lost ([`tests/raft/cluster.test.mjs`](../tests/raft/cluster.test.mjs)); it needs Node.js and takes about a minute after the build. **`raft.sh crons`** does the same to three that share crons, and checks that a scheduled slot starts at most once and later runs resume after faults ([`tests/cron/nodes`](../tests/cron/nodes)). |
 | [`package.sh`](package.sh) | Builds the npm package that apps install, into `build-package/`. CI publishes it: [Releasing to npm](#releasing-to-npm). |

@@ -4,6 +4,7 @@ import verify from './verify.js'
 export default {
   fetch(request, env) {
     const { pathname } = new URL(request.url)
+    if (pathname === '/__bench/empty') return new Response(null, { status: 204 })
     if (pathname === '/') {
       return new Response('hello from isère\n', { headers: { 'Content-Type': 'text/plain' } })
     }

@@ -7,8 +7,8 @@
 // Options:
 //   --duration SEC     seconds per cell (default 50: 12 cells, about 10 minutes per engine)
 //   --conns "1 2 4"    concurrency levels; the FRDM-K64F accepts 4 connections
-//   --scenarios LIST   comma-separated: hello, jwks-hit, jwks-miss, mix, builtin
-//                      (default: all but builtin, which involves no JS at all)
+//   --scenarios LIST   comma-separated: empty, hello, jwks-hit, jwks-miss, mix, builtin
+//                      (empty uses the benchmark app; empty and builtin are opt-in)
 //   --close            a new connection for every request (for servers without keep-alive)
 //   --overhead SEC     also measure what metrics cost: hello at 4 connections with
 //                      ISERE_METRICS=1 and =0, alternated twice (Linux only; default 20, 0 = off)
@@ -17,7 +17,7 @@
 //
 // Every connection is keep-alive. A response that isn't the expected status, or
 // a connection that drops, counts as an error; the run fails if there is any.
-// Figures: req/s, client-side p50/p99 latency, and from each response's
+// Figures: req/s, client-side p50/p75/p99/avg/min/max latency, and from each response's
 // Server-Timing header the mean CPU, allocation, peak heap and net heap change.
 // The server's own /__metrics gives the lowest free heap and the heap change
 // over the whole cell (after a GC on both sides).
@@ -61,6 +61,7 @@ if (!opts.url && opts.builds.length === 0) {
 const token = sign();
 const verify = { path: '/verify', headers: { authorization: `Bearer ${token}` }, status: 200 };
 const SCENARIOS = {
+  empty: { requests: [{ path: '/__bench/empty', status: 204 }] },
   // the smallest JS endpoint
   hello: { requests: [{ path: '/', status: 200 }] },
   // JWT verification with the JWKS in cache
@@ -154,6 +155,7 @@ function getJson(url, p) {
 
 const percentile = (sorted, q) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : 0;
 const mean = (xs) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
+const latencyColumns = ['p50', 'p75', 'p99', 'avg', 'min', 'max'];
 
 // keeps `conns` connections busy for `seconds`, cycling through the scenario's requests
 async function load(url, scenario, conns, seconds) {
@@ -200,7 +202,11 @@ async function load(url, scenario, conns, seconds) {
     error_kinds: Object.fromEntries(errorKinds),
     rps: latencies.length / elapsed,
     p50_us: percentile(sorted, 0.5),
+    p75_us: percentile(sorted, 0.75),
     p99_us: percentile(sorted, 0.99),
+    avg_us: mean(sorted),
+    min_us: sorted[0] ?? 0,
+    max_us: sorted.at(-1) ?? 0,
     mean_cpu_us: mean(timing.cpu) * 1000,
     mean_alloc: mean(timing.alloc),
     max_peak: timing.peak.reduce((m, x) => (x > m ? x : m), 0),
@@ -297,7 +303,7 @@ const commit = (() => {
 })();
 
 const targets = opts.url ? [{ url: opts.url }] : opts.builds;
-const scenarioNames = opts.scenarios || Object.keys(SCENARIOS).filter((n) => n !== 'builtin');
+const scenarioNames = opts.scenarios || Object.keys(SCENARIOS).filter((n) => n !== 'builtin' && n !== 'empty');
 const results = { commit, date: new Date().toISOString(), duration_s: opts.duration, host: process.platform + '/' + process.arch, engines: [] };
 let failed = false;
 
@@ -314,7 +320,7 @@ for (const target of targets) {
       if (r.skipped) { process.stderr.write(`skipped (${r.skipped})\n`); continue; }
       if (r.error || r.errors > 0 || r.crashed) failed = true;
       process.stderr.write(r.error ? `ERROR ${r.error}\n`
-        : `${r.rps.toFixed(0)} req/s, p50 ${r.p50_us.toFixed(0)} us, p99 ${r.p99_us.toFixed(0)} us, ${r.errors} errors${r.crashed ? ', CRASHED' : ''}\n`);
+        : `${r.rps.toFixed(0)} req/s, ${latencyColumns.map((name) => `${name} ${r[name + '_us'].toFixed(0)} us`).join(', ')}, ${r.errors} errors${r.crashed ? ', CRASHED' : ''}\n`);
     }
   }
   if (!target.url && opts.overhead > 0) {
@@ -325,15 +331,23 @@ for (const target of targets) {
 }
 
 function markdown() {
+  const columns = [
+    'scenario', 'conns', 'req/s', ...latencyColumns, 'CPU/req', 'alloc/req', 'peak heap',
+    'net/req (Server-Timing)', 'heap Δ/req after GC', 'min free heap', 'errors',
+  ];
   const lines = [];
   lines.push(`Commit \`${results.commit}\`, ${results.date}, ${results.duration_s} s per cell, ${results.host}.`, '');
   for (const e of results.engines) {
     lines.push(`### ${e.engine}`, '');
-    lines.push('| scenario | conns | req/s | p50 | p99 | CPU/req | alloc/req | peak heap | net/req (Server-Timing) | heap Δ/req after GC | min free heap | errors |');
-    lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+    lines.push(`| ${columns.join(' | ')} |`);
+    lines.push('|---|' + '---:|'.repeat(columns.length - 1));
     for (const c of e.cells) {
-      if (c.skipped || c.error) { lines.push(`| ${c.scenario} | ${c.conns} | ${c.skipped || c.error} |||||||||| |`); continue; }
-      lines.push(`| ${c.scenario} | ${c.conns} | ${c.rps.toFixed(0)} | ${(c.p50_us / 1000).toFixed(3)} ms | ${(c.p99_us / 1000).toFixed(3)} ms | ` +
+      if (c.skipped || c.error) {
+        lines.push(`| ${c.scenario} | ${c.conns} | ${c.skipped || c.error} |` + ' |'.repeat(columns.length - 3));
+        continue;
+      }
+      const latency = latencyColumns.map((name) => (c[name + '_us'] / 1000).toFixed(3) + ' ms').join(' | ');
+      lines.push(`| ${c.scenario} | ${c.conns} | ${c.rps.toFixed(0)} | ${latency} | ` +
         `${c.mean_cpu_us.toFixed(1)} µs | ${c.mean_alloc.toFixed(0)} B | ${(c.max_peak / 1024).toFixed(0)} KB | ${c.mean_net.toFixed(1)} B | ` +
         `${c.heap_change_per_request === undefined ? '–' : c.heap_change_per_request.toFixed(3) + ' B'} | ` +
         `${c.heap_min_free === undefined ? '–' : (c.heap_min_free / 1024).toFixed(0) + ' KB'} | ${c.errors}${c.crashed ? ' (crashed)' : ''} |`);
