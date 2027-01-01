@@ -7,8 +7,8 @@
 // Options:
 //   --duration SEC     seconds per cell (default 50: 12 cells, about 10 minutes per engine)
 //   --conns "1 2 4"    concurrency levels; the FRDM-K64F accepts 4 connections
-//   --scenarios LIST   comma-separated: empty, hello, jwks-hit, jwks-miss, mix, builtin
-//                      (empty uses the benchmark app; empty and builtin are opt-in)
+//   --scenarios LIST   comma-separated: empty, hello, jwks-hit, jwks-miss, mix
+//                      (empty uses the benchmark app and is opt-in)
 //   --close            a new connection for every request (for servers without keep-alive)
 //   --overhead SEC     also measure what metrics cost: hello at 4 connections with
 //                      ISERE_METRICS=1 and =0, alternated twice (Linux only; default 20, 0 = off)
@@ -68,8 +68,6 @@ const SCENARIOS = {
   'jwks-hit': { requests: [verify] },
   // every verification refetches the JWKS from this same server (TTL 0)
   'jwks-miss': { requests: [verify], config: { jwks_ttl_ms: 0 } },
-  // the event loop and HTTP path alone: an endpoint built into the server, no JS
-  builtin: { requests: [{ path: '/__version', status: 200 }] },
   // a mix across endpoints
   mix: {
     requests: [
@@ -303,7 +301,7 @@ const commit = (() => {
 })();
 
 const targets = opts.url ? [{ url: opts.url }] : opts.builds;
-const scenarioNames = opts.scenarios || Object.keys(SCENARIOS).filter((n) => n !== 'builtin' && n !== 'empty');
+const scenarioNames = opts.scenarios || Object.keys(SCENARIOS).filter((n) => n !== 'empty');
 const results = { commit, date: new Date().toISOString(), duration_s: opts.duration, host: process.platform + '/' + process.arch, engines: [] };
 let failed = false;
 
