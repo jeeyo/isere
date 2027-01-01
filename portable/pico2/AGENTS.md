@@ -33,6 +33,10 @@ openocd -f interface/cmsis-dap.cfg -f target/rp2350.cfg \
 
 The UART runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DHCP`, then `isere: ip <address>`. The first boot waits up to ten seconds for SNTP before serving. For a lab with a local time server, build with `-DISERE_BOARD_ENV=ISERE_NTP_SERVER=<hostname-or-ip>`. For SWD debugging, run OpenOCD with the same interface and target options, then use `arm-none-eabi-gdb build-pico2/isere.elf` and `target extended-remote localhost:3333`.
 
+## Request logging
+
+Pico 2 keeps HTTP metrics enabled and defaults to no per-request NDJSON on UART. Synchronous serial writes at 115200 baud delay the response. Boot and application logs still go to UART. To capture request logs for a diagnostic build, configure with `-DISERE_BOARD_ENV=ISERE_NDJSON=1` or include `ISERE_NDJSON=1` in the existing semicolon-separated board environment.
+
 ## Attach to an existing LAN
 
 See [Ethernet over USB](USB_ETHERNET.md) for the CDC-NCM link, macOS and Linux bridge setup, and reset recovery.

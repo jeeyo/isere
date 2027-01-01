@@ -94,7 +94,7 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `ISERE_MAX_CONNECTIONS` | connection pool (default 12; the FRDM-K64F has 4) |
 | `ISERE_HEAP_SIZE` | heap budget (default 16 MB) |
 | `ISERE_CA_FILE` | CA bundle for HTTPS `fetch` |
-| `ISERE_METRICS=0`, `ISERE_NDJSON=0`, `ISERE_CPU_CLOCK=thread` | metrics switches |
+| `ISERE_METRICS=0`, `ISERE_NDJSON=0`, `ISERE_CPU_CLOCK=thread` | Metrics switches. Pico 2 defaults to `ISERE_NDJSON=0`; set `ISERE_NDJSON=1` for the UART metrics stream. |
 
 ## The test suite
 

@@ -37,6 +37,9 @@ void platform_init(void)
     }
   }
 
+  // Request logs use the blocking UART. Keep HTTP metrics enabled.
+  setenv("ISERE_NDJSON", "0", 0);
+
   printf("\nisere: Pico 2, %lu MHz, build %s, heap %u bytes\n",
          (unsigned long)(pico2_sys_hz / 1000000), isere_build_id, (unsigned)platform_heap_size());
 }
