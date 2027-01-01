@@ -30,26 +30,11 @@ The UART runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DH
 
 ## Attach to an existing LAN
 
-Use a Linux USB host with the `cdc_ncm` driver and a wired uplink on the desired LAN. Put the Pico's CDC-NCM interface and the wired uplink in the same Linux bridge. This forwards Ethernet frames and DHCP broadcasts, so the Pico uses the LAN's existing DHCP server. Keep any host IP configuration on the bridge. Each Pico derives a separate device MAC and host-facing adapter MAC from its flash ID.
-
-For example, on a NetworkManager test host, use a dedicated wired NIC or work from the local console because moving a live uplink changes the host's network connection. Find the two names with `nmcli device status` and confirm the USB device's driver with `ethtool -i <usb-ifname>`. Substitute the actual names below.
-
-```sh
-WIRED=enp2s0
-USB=enx020000000000
-sudo nmcli con add type bridge ifname br-isere con-name isere-bridge ipv4.method auto ipv6.method disabled
-sudo nmcli con add type ethernet ifname "$WIRED" con-name isere-uplink master isere-bridge
-sudo nmcli con add type ethernet ifname "$USB" con-name isere-usb master isere-bridge
-sudo nmcli con up isere-uplink
-sudo nmcli con up isere-usb
-bridge link show
-```
-
-A standard Wi-Fi station uplink generally cannot bridge a second MAC onto the access point. Use a wired uplink for the existing LAN lease. Host sharing or NAT can supply connectivity on a separate subnet where direct bridging is unavailable.
+See [Ethernet over USB](USB_ETHERNET.md) for the CDC-NCM link, macOS and Linux bridge setup, and reset recovery.
 
 ## Hardware acceptance
 
-1. Check USB enumeration with `lsusb -t` and verify both bridge ports are forwarding. Capture `udp port 67 or 68` with `tcpdump -eni br-isere` and confirm the lease came from the LAN DHCP server. Compare the UART address with the lease table.
+1. Check USB enumeration and verify both bridge members are active. Compare the UART address with the router’s DHCP lease table. Use the [networking guide](USB_ETHERNET.md) for host-specific commands.
 2. From another LAN machine, run `curl -fsS http://<pico-ip>:8080/__version` and `curl -fsS http://<pico-ip>:8080/__metrics`.
 3. In an isère checkout, build with `'-DISERE_APP_DIRS=examples/jwks/app;tests/e2e/app'` for outbound smoke tests. Request `/__test/fetch` with `curl -fsS --get --data-urlencode 'url=http://<lan-hostname>:8000/' http://<pico-ip>:8080/__test/fetch`. Serve a known response on a separate LAN machine and check that the Pico returns its status and body. Repeat via a server beyond the LAN gateway to exercise default routing and DNS. For HTTPS, use an app with the server's trust root embedded via `CA_FILE`.
 4. Keep the board powered, disconnect and reconnect the USB data link, then check the lease and repeat both traffic directions. Also test powering up without a USB link and attaching it after boot.
