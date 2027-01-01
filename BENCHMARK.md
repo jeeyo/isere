@@ -1,8 +1,23 @@
 # Benchmark
 
-On the boards, the cost depends on what the request does. The FRDM-K64F serves **175 simple requests/s** at four connections. The Pico 2 serves **45 requests/s** through USB Ethernet. With cached RS256 verification, the boards are much closer at **19 and 17 requests/s**, respectively. On Linux loopback, the same handlers run in the thousands of requests per second.
+On the boards, the cost depends on what the request does. The FRDM-K64F serves **175 simple requests/s** at four connections. The Pico 2 with JerryScript serves **45 requests/s** through USB Ethernet in the USB scheduling benchmark. With cached RS256 verification, the boards are much closer at **19 and 17 requests/s**, respectively. On Linux loopback, the same handlers run in the thousands of requests per second.
 
-These are measurements from different setups. The Pico 2 used five-second runs through a wired macOS bridge. The FRDM-K64F and Linux headline runs used 50-second cells. The K64F client reached the board over Wi-Fi, and the Linux client ran in the same Ubuntu arm64 container as the server.
+These are measurements from different setups. The Pico 2 used a wired macOS bridge for both the ten-second engine comparison and the earlier five-second USB scheduling runs. The FRDM-K64F and Linux headline runs used 50-second cells. The K64F client reached the board over Wi-Fi, and the Linux client ran in the same Ubuntu arm64 container as the server.
+
+## Pico 2: QuickJS and JerryScript
+
+Both engines ran the same JWKS app with a [small benchmark overlay](tests/benchmark/app/index.js) that adds the greeting at `/`. We used the same 150 MHz Pico 2 and wired macOS bridge for both, with four keep-alive connections and one ten-second run per workload. The built-in endpoint skips JavaScript. Cached verification checks an RS256 signature on every request using a key fetched before measurement.
+
+| Workload | JerryScript req/s | QuickJS req/s | JerryScript p50 / p99 | QuickJS p50 / p99 |
+|---|---:|---:|---:|---:|
+| Built-in version endpoint | 76 | 76 | 39.6 / 99.5 ms | 39.4 / 99.8 ms |
+| Hello | 47 | 55 | 64.2 / 156.4 ms | 54.6 / 117.3 ms |
+| Cached RS256 verification | 17 | 20 | 183.7 / 416.1 ms | 153.9 / 299.5 ms |
+| Mixed traffic | 39 | 44 | 95.2 / 253.8 ms | 81.8 / 200.1 ms |
+
+Both engines completed these workloads without HTTP errors or engine restarts. QuickJS served about 17% more greetings and trimmed cached verification p99 from **416 ms to 299 ms**. The built-in endpoint stayed at **76 req/s** with either engine.
+
+The lowest reported free heap was **285 KiB with JerryScript** and **166 KiB with QuickJS**. Peak HTTP task stack use was **5.3 KiB of 28 KiB** for JerryScript and **17.1 KiB of 36 KiB** for QuickJS. The firmware binaries were **761 KiB** and **1,081 KiB**, respectively. The full end-to-end test overlay made the QuickJS build run out of memory while verifying a token, so these results apply to the smaller benchmark app.
 
 ## Pico 2: waking USB on demand
 
@@ -17,7 +32,7 @@ The RP2350 ran at 150 MHz with JerryScript, a 128 KiB JS arena, and TinyUSB CDC-
 
 The arrows compare the 1 ms polling build with the build that wakes the USB task on controller events and queued output. Latencies are from the latter. Both runs had zero HTTP errors across all eight cells. Hello improved in these short runs, while the four-connection built-in endpoint slowed slightly. The idle CPU samples varied too much to establish a saving.
 
-The lowest reported free heap was **283 KiB** in both benchmarks and **162 KiB** in the optimized end-to-end suite. The HTTP task used up to **16.75 KiB** of its 28 KiB stack. OpenOCD detected both cores while all 15 HTTP probes sent before, during, and after the attach returned 200. Both full test suites had the same result: 142 passed, seven failed, and one skipped. The failures covered TLS fixture trust, handler deadlines, the 64 KiB response case, and CPU timing calibration. Recovery from an OpenOCD warm reset remains open. The firmware rebooted and waited for the USB network interface, while macOS kept the previous USB device entry. A targeted USB reset from macOS caused re-enumeration and restored HTTP on the existing bridge.
+The lowest reported free heap was **283 KiB** in both benchmarks and **162 KiB** in the optimized end-to-end suite. The HTTP task used up to **16.75 KiB** of its 28 KiB stack. OpenOCD detected both cores while all 15 HTTP probes sent before, during, and after the attach returned 200. Both JerryScript USB scheduling builds had the same full-suite result: 142 passed, seven failed, and one skipped. The failures covered TLS fixture trust, handler deadlines, the 64 KiB response case, and CPU timing calibration. Recovery from an OpenOCD warm reset remains open. The firmware rebooted and waited for the USB network interface, while macOS kept the previous USB device entry. A targeted USB reset from macOS caused re-enumeration and restored HTTP on the existing bridge.
 
 ## FRDM-K64F: CPU cost and steady memory
 
@@ -49,10 +64,24 @@ The uncached case fetches JWKS through the server's own loopback path. In that c
 The mix rotates through hello, verification, a static JWKS file, the built-in version endpoint, and a 404. The benchmark reports client-side throughput and latency, per-request allocations and CPU time from `Server-Timing`, and free heap from `/__metrics`.
 
 ```sh
-node tools/bench.mjs --url http://<pico-ip>:8080 \
+# Use the Pico's current DHCP lease. Build once per engine in separate directories.
+PICO_URL=http://10.0.0.50:8080
+for engine in jerryscript quickjs; do
+  cmake -S . -B "build-pico2-$engine" -DISERE_BOARD=pico2 -DISERE_JS_ENGINE="$engine" \
+    '-DISERE_APP_DIRS=examples/jwks/app;tests/benchmark/app'
+  cmake --build "build-pico2-$engine" -j
+done
+
+# After flashing each ELF, confirm the engine and run the same workloads.
+curl -fsS "$PICO_URL/__version"
+node tools/bench.mjs --url "$PICO_URL" \
+  --duration 10 --conns 4 --scenarios builtin,hello,jwks-hit,mix
+
+# The earlier USB scheduling runs used the test overlay and both JerryScript builds.
+node tools/bench.mjs --url "$PICO_URL" \
   --duration 5 --conns '1 4' --scenarios builtin,hello,jwks-hit,mix
 
-node tools/bench.mjs --url http://<k64f-ip>:8080
+node tools/bench.mjs --url "${K64F_URL:?Set K64F_URL to the board URL}"
 
 # Inside the Linux development container
 node tools/bench.mjs --build quickjs=build-linux-quickjs --build jerryscript=build-linux-jerryscript

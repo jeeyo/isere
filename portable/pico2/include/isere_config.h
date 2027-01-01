@@ -5,7 +5,7 @@
 #define ISERE_SOCKET_MAX 4
 #define ISERE_SOCKET_READ_CHUNK 4096
 
-// FreeRTOS stack depth in words, including the 16 KB engine budget.
-#define ISERE_HTTPD_TASK_STACK_SIZE (1024 * 7)
+// FreeRTOS stack depth in words, with 12 KiB beyond the engine budget.
+#define ISERE_HTTPD_TASK_STACK_SIZE ((ISERE_JS_STACK_SIZE + 12 * 1024) / 4)
 
 #endif

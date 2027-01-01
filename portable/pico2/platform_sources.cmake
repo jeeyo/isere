@@ -14,6 +14,8 @@ list(APPEND ISERE_CORE_SOURCES
   ${LWIP_DIR}/contrib/ports/freertos/sys_arch.c
 )
 if(ISERE_JS_ENGINE STREQUAL quickjs)
+  # Fetching and parsing JWKS needs more C stack with QuickJS.
+  set(ISERE_JS_STACK_KB 24)
   list(APPEND ISERE_CORE_SOURCES ${PICO2_DIR}/src/quickjs_clock.c)
 endif()
 
