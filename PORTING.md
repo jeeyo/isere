@@ -103,9 +103,9 @@ Start a new board with **JerryScript** if it has under about 512 KB of RAM, and 
 
 ### What each engine needs from a port
 
-**QuickJS** assumes a POSIX host. On a newlib board, set these through `ISERE_QUICKJS_DEFINITIONS` and `ISERE_QUICKJS_OPTIONS` in `platform_features.cmake` (see `portable/frdm-k64f/`):
+**QuickJS** assumes a POSIX host. On a newlib board, set these through `ISERE_QUICKJS_DEFINITIONS` and `ISERE_QUICKJS_OPTIONS` in `platform_features.cmake` (see `portable/pico2/`):
 - compile its sources with `EMSCRIPTEN` (no pthreads or C11 atomics, which newlib lacks; this also turns off computed-goto dispatch) and `_POSIX_MONOTONIC_CLOCK=200112L`, and force-include a small compat header (`include/quickjs_compat.h`) for the `PRId64`-style macros some toolchains hide;
-- provide `clock_gettime()`, which newlib declares only with `_POSIX_TIMERS`: the K64F port implements it on its PIT timer in `src/syscalls.c` and declares it in the compat header;
+- provide `clock_gettime()`, which newlib declares only with `_POSIX_TIMERS`: the Pico 2 port implements it in `src/quickjs_clock.c` using the board timer for monotonic time and its SNTP clock for wall time;
 - with GCC 14 on arm-none-eabi, add `-Wno-incompatible-pointer-types` for its sources: `int32_t` is `long` there, and quickjs-ng mixes `int *` and `int32_t *`, which GCC 14 makes an error;
 - link `libm`.
 

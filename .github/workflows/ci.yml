@@ -213,6 +213,7 @@ jobs:
           - { board: linux, engine: jerryscript }
           - { board: frdm-k64f, engine: jerryscript }
           - { board: pico2, engine: jerryscript }
+          - { board: pico2, engine: quickjs }
     steps:
       - uses: actions/checkout@v4
 

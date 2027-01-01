@@ -13,6 +13,10 @@ list(APPEND ISERE_CORE_SOURCES
   ${FREERTOS_DIR}/portable/MemMang/heap_3.c
   ${LWIP_DIR}/contrib/ports/freertos/sys_arch.c
 )
+if(ISERE_JS_ENGINE STREQUAL quickjs)
+  list(APPEND ISERE_CORE_SOURCES ${PICO2_DIR}/src/quickjs_clock.c)
+endif()
+
 set(LWIP_INCLUDE_DIRS
   ${PICO2_DIR}/include
   ${FREERTOS_DIR}/include

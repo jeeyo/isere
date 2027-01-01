@@ -20,9 +20,15 @@ macro(isere_platform_init)
   pico_sdk_init()
 endmacro()
 
-set(ISERE_JS_ENGINES jerryscript)
+set(ISERE_JS_ENGINES jerryscript quickjs)
 set(ISERE_BOARD_LACKS OTEL NODES RAFT STORAGE)
 set(ISERE_BOARD_SUPPORT_DIR "${ISERE_DIR}/portable/common")
 set(ISERE_BOARD_ENV "" CACHE STRING "Environment variables set at boot")
 set(JERRY_GLOBAL_HEAP_SIZE "(128)" CACHE STRING "")
 set(ISERE_JS_STACK_KB 16)
+
+# Use QuickJS's single-threaded build with newlib on the RP2350.
+set(ISERE_QUICKJS_DEFINITIONS EMSCRIPTEN _POSIX_MONOTONIC_CLOCK=200112L)
+set(ISERE_QUICKJS_OPTIONS
+  -include "${CMAKE_CURRENT_LIST_DIR}/include/quickjs_compat.h"
+  -Wno-incompatible-pointer-types)
