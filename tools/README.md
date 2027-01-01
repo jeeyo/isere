@@ -66,10 +66,10 @@ lag and per-cron delay summaries are also available in `/__metrics`.
 
 | CMake option | Meaning | Default |
 |---|---|---|
-| `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
+| `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F and Pico 2) | `PATH` or `.toolchain/` |
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
-| `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F) | empty |
+| `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F and Pico 2) | empty |
 | `ISERE_RAFT_TEST` | with `ISERE_WITH_RAFT`: runs a Raft node with test routes at `/__raft`, for `raft.sh cluster`. Not for anything else: the routes are open to everyone | `OFF` |
 
 What the app is and needs goes in its `isere.json`, and what the board needs (memory sizes, engines, network stack) in its `platform_features.cmake`, so neither is an option here.
@@ -172,6 +172,8 @@ A release candidate, such as `0.2.0-rc.1`, is published the same way, under npm'
 A published version can't be replaced, only followed by another. There is no token: npm accepts releases from this workflow (the package's settings on npmjs.com, **Trusted Publisher**: GitHub Actions, `jeeyo/isere`, `ci.yml`).
 
 ## `tools/hil.sh`
+
+For Pico 2 hardware checks, use the [board guide](../portable/pico2/AGENTS.md) and [USB Ethernet guide](../portable/pico2/USB_ETHERNET.md).
 
 One iteration on the FRDM-K64F:
 1. builds the firmware with a unique build ID, the test routes and a 1 s handler deadline (`ISERE_BOARD_ENV`, matching what the Linux test servers get)

@@ -247,7 +247,7 @@ Very little.
 - **A mutex** in the logger.
 - **The heap**, if `platform_malloc` uses `pvPortMalloc`.
 
-Software timers are **not** used: JS timers live on the event loop. The FRDM-K64F port has more users of the kernel: lwIP's `tcpip` thread with its FreeRTOS `sys_arch`, and the Ethernet receive task.
+JS timers run on the event loop. Both microcontroller ports run lwIP's `tcpip` thread with its FreeRTOS `sys_arch`. The FRDM-K64F has an Ethernet receive task and the Pico 2 has a USB networking task.
 
 ### Essential settings
 
@@ -283,7 +283,7 @@ These change performance or memory. Choose each value from a measurement taken o
 | **100 Hz** (chosen) | **1.5%** | 94.4k req/s, 79 µs | 1.83 ms |
 | 10000 Hz | 12.0% | 90.8k req/s, 84 µs | 1.71 ms |
 
-If your network stack counts timeouts in ticks, as lwIP does on the FRDM-K64F, the tick rate becomes the resolution of every JS timer and poll timeout. Keep 1000 Hz there. [`tools/freertos_measure.sh`](tools/freertos_measure.sh) produces this table for the Linux build.
+If your network stack counts timeouts in ticks, as lwIP does on the FRDM-K64F and Pico 2, the tick rate becomes the resolution of every JS timer and poll timeout. Keep 1000 Hz there. [`tools/freertos_measure.sh`](tools/freertos_measure.sh) produces this table for the Linux build.
 
 **Stacks.** The httpd task's stack must hold the JS stack budget (`ISERE_JS_STACK_KB`) plus what isère itself uses: about 7 KB on 64-bit Linux, more while mbedTLS performs a handshake. Measure it from `device.httpd_stack_used` at `/__metrics` after exercising the suite; on FreeRTOS hardware that needs `INCLUDE_uxTaskGetStackHighWaterMark`. On 64-bit Linux:
 
@@ -295,14 +295,14 @@ If your network stack counts timeouts in ticks, as lwIP does on the FRDM-K64F, t
 
 A 32-bit board needs less, but likely not half as much. The FRDM-K64F has a 20 KB httpd stack with a 14 KB budget. While sizing stacks, `configCHECK_FOR_STACK_OVERFLOW 2` (with a `vApplicationStackOverflowHook`) catches overflows on hardware.
 
-### How the two existing ports differ, and why
+### How the existing ports differ
 
 | Difference | Reason |
 |---|---|
-| Tick rate: 100 Hz on Linux, 1000 Hz on the FRDM-K64F | Linux's `poll()` takes milliseconds; lwIP counts its timeouts in ticks. |
-| `configMAX_PRIORITIES`: 4 vs 7 | lwIP's `tcpip` thread at `+4` and the Ethernet task at `+5` exist only on the FRDM-K64F. |
-| Clock and interrupt priority settings | Only the Cortex-M4F port has them. |
-| Recursive mutexes, counting semaphores, `vTaskSuspend`, scheduler state | Used by lwIP, which only the FRDM-K64F links. |
+| Tick rate | Linux uses 100 Hz and its `poll()` takes milliseconds. Both boards use 1000 Hz because lwIP counts its timeouts in ticks. |
+| `configMAX_PRIORITIES` | Linux uses 4, FRDM-K64F uses 7, and Pico 2 uses 6. Both boards run the lwIP thread at `+4`. The K64F Ethernet task runs at `+5`, and the Pico 2 USB task runs at `+3`. |
+| Clock and interrupt priority settings | Each microcontroller port sets these for its Cortex-M core. |
+| Recursive mutexes, counting semaphores, `vTaskSuspend`, scheduler state | Used by lwIP on both boards. |
 | Run-time stats | Linux reads the process CPU clock instead. |
 | `configMINIMAL_STACK_SIZE`, `configSTACK_DEPTH_TYPE` | In the POSIX port the pthread stack is what counts. `platform_init()` sets it to `ISERE_HTTPD_TASK_STACK_SIZE` for every task. |
 

@@ -31,7 +31,7 @@ isere_add_app(my_app APP_DIRS app)
 cmake -B build-k64f -DISERE_BOARD=frdm-k64f && cmake --build build-k64f
 ```
 
-The [Pico 2 port](portable/pico2/AGENTS.md) joins a wired LAN over USB CDC-NCM through a Linux host bridge.
+For Pico 2 firmware, configure with `-DISERE_BOARD=pico2` in a separate build directory. See the [Pico 2 board guide](portable/pico2/AGENTS.md) and the [USB Ethernet guide](portable/pico2/USB_ETHERNET.md) for bridging to a wired LAN on macOS or Linux.
 
 Start with our template [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) or check out [`examples`](examples).
 
@@ -49,6 +49,7 @@ The full list of API is in [`AGENTS.md`](AGENTS.md).
 
 - [x] Linux simulator
 - [x] NXP FRDM-K64F: Cortex-M4F at 120 MHz, 256 KB SRAM, Ethernet
+- [ ] Raspberry Pi Pico 2: RP2350 Cortex-M33, 520 KB SRAM, USB CDC-NCM. DHCP and HTTP verified through a wired macOS bridge. [Full hardware suite results](BENCHMARK.md#pico-2-waking-usb-on-demand).
 - [ ] ST NUCLEO-H5E5ZJ: Cortex-M33 at 250 MHz, 1.5 MB SRAM, Ethernet
 
 A board is listed as supported once it passes the same test suite and benchmark on hardware ([PORTING.md](PORTING.md)).
@@ -70,8 +71,8 @@ Licences and notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); in
 
 - [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel), the kernel every port runs on
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs) and [JerryScript](https://github.com/jerryscript-project/jerryscript), the two JavaScript engines
-- [lwIP](https://github.com/lwip-tcpip/lwip), the TCP/IP stack on the FRDM-K64F
-- [littlefs](https://github.com/littlefs-project/littlefs), the file system for persistent storage on the boards
+- [lwIP](https://github.com/lwip-tcpip/lwip), the TCP/IP stack on the FRDM-K64F and Pico 2
+- [littlefs](https://github.com/littlefs-project/littlefs), the file system for persistent storage on the FRDM-K64F
 - [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), for HTTPS `fetch` and `crypto.subtle`
 - [dqlite](https://github.com/canonical/dqlite)'s Raft core, by which devices that share crons agree
 - [nanopb](https://github.com/nanopb/nanopb) and [opentelemetry-proto](https://github.com/open-telemetry/opentelemetry-proto), for OpenTelemetry export
