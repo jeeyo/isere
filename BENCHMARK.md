@@ -83,8 +83,6 @@ Moving request preparation into C lowered hello CPU time from 8.42 to 4.98 ms an
 
 On the FRDM-K64F, a single query on a fresh TLS connection took 1.59 s versus 49 ms on a parked connection. A 30-second run on a parked connection completed 492 queries with zero errors.
 
-See the [previous benchmark](https://github.com/jeeyo/isere/blob/2daea16/BENCHMARK.md) for the earlier engine and USB scheduling comparisons, memory high-water marks, SWD reset behavior, and Linux startup results.
-
 ## Reproduce
 
 Configure a separate build directory for each board and engine. Use `linux`, `frdm-k64f`, or `pico2` as the board. Use JerryScript on the FRDM-K64F. For the embedded boards, follow their [FRDM-K64F](portable/frdm-k64f/AGENTS.md) or [Pico 2](portable/pico2/AGENTS.md) build and flash guides.
