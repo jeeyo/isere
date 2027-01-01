@@ -16,7 +16,7 @@ Latency is in milliseconds and includes the network round trip. Each row is one 
 
 ### Linux
 
-| Workload | Engine | req/s | p50 | p75 | p99 | avg | min | max |
+| Workload | Engine | req/s | p50 (ms) | p75 (ms) | p99 (ms) | avg (ms) | min (ms) | max (ms) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Empty endpoint | QuickJS | 155,772 | 0.024 | 0.024 | 0.045 | 0.025 | 0.011 | 9.598 |
 | Empty endpoint | JerryScript | 42,122 | 0.091 | 0.111 | 0.147 | 0.094 | 0.028 | 7.140 |
@@ -33,7 +33,7 @@ Both Linux engines saw an uncached verification request take about five seconds,
 
 ### FRDM-K64F
 
-| Workload | Engine | req/s | p50 | p75 | p99 | avg | min | max |
+| Workload | Engine | req/s | p50 (ms) | p75 (ms) | p99 (ms) | avg (ms) | min (ms) | max (ms) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Empty endpoint | JerryScript | 235 | 12.859 | 25.356 | 26.629 | 16.998 | 6.447 | 35.287 |
 | Hello | JerryScript | 182 | 17.418 | 32.707 | 34.074 | 21.910 | 8.209 | 47.228 |
@@ -42,7 +42,7 @@ Both Linux engines saw an uncached verification request take about five seconds,
 
 ### Pico 2
 
-| Workload | Engine | req/s | p50 | p75 | p99 | avg | min | max |
+| Workload | Engine | req/s | p50 (ms) | p75 (ms) | p99 (ms) | avg (ms) | min (ms) | max (ms) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Empty endpoint | JerryScript | 133 | 22.877 | 44.744 | 46.662 | 30.125 | 13.773 | 47.769 |
 | Empty endpoint | QuickJS | 176 | 17.128 | 33.848 | 35.094 | 22.739 | 11.529 | 36.091 |
