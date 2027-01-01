@@ -1,6 +1,6 @@
 # Raspberry Pi Pico 2
 
-The RP2350 port runs JerryScript, upstream FreeRTOS on Arm core 0, and lwIP over TinyUSB CDC-NCM on the Pico's USB device port. The Pico runs its own IPv4 DHCP client and gets its address, subnet, gateway and DNS from the attached network. It can receive HTTP connections on port 8080 and initiate connections with `fetch()` and `isere:sockets`. The firmware builds in CI. USB and network behavior still need validation on hardware.
+The RP2350 port runs JerryScript, upstream FreeRTOS on Arm core 0, and lwIP over TinyUSB CDC-NCM on the Pico's USB device port. The Pico runs its own IPv4 DHCP client and gets its address, subnet, gateway and DNS from the attached network. It can receive HTTP connections on port 8080 and initiate connections with `fetch()` and `isere:sockets`. The firmware builds in CI. A Pico 2 on a wired macOS bridge has passed LAN DHCP, inbound and outbound HTTP, USB reconnect and HTTP during an SWD attach. The Linux and Windows host setups still need hardware validation.
 
 ## Build
 

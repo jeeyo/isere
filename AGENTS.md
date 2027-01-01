@@ -300,7 +300,7 @@ Each board has its own guide, next to its port: what it needs, how to build, fla
 |---|---|---|---|---|
 | Linux (development, tests, CI) | `linux` (default) | QuickJS or JerryScript | validated in CI | [`portable/linux/AGENTS.md`](portable/linux/AGENTS.md) |
 | NXP FRDM-K64F | `frdm-k64f` | JerryScript only | validated on hardware | [`portable/frdm-k64f/AGENTS.md`](portable/frdm-k64f/AGENTS.md) |
-| Raspberry Pi Pico 2 | `pico2` | JerryScript only | builds in CI, hardware validation pending | [`portable/pico2/AGENTS.md`](portable/pico2/AGENTS.md) |
+| Raspberry Pi Pico 2 | `pico2` | JerryScript only | CDC-NCM validated on hardware with macOS | [`portable/pico2/AGENTS.md`](portable/pico2/AGENTS.md) |
 
 A new port adds its `AGENTS.md` and a row here ([`PORTING.md`](PORTING.md) is how to write the port itself).
 

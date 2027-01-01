@@ -21,6 +21,7 @@
 static struct netif usb_netif;
 static struct dhcp usb_dhcp;
 static QueueHandle_t tx_queue;
+static TaskHandle_t usb_task_handle;
 static volatile bool initialized;
 
 // TinyUSB exposes the host-side MAC in the NCM descriptor. lwIP has a separate MAC.
@@ -68,6 +69,7 @@ static err_t usb_output(struct netif *netif, struct pbuf *p)
     vPortFree(frame);
     return ERR_MEM;
   }
+  xTaskNotifyGive(usb_task_handle);
   return ERR_OK;
 }
 
@@ -82,6 +84,20 @@ static err_t usb_netif_init(struct netif *netif)
   netif->linkoutput = usb_output;
   set_macs(netif);
   return ERR_OK;
+}
+
+// TinyUSB calls this after putting a controller event on its queue.
+void tud_event_hook_cb(uint8_t rhport, uint32_t eventid, bool in_isr)
+{
+  (void)rhport;
+  (void)eventid;
+  if (in_isr) {
+    BaseType_t woke = pdFALSE;
+    vTaskNotifyGiveFromISR(usb_task_handle, &woke);
+    portYIELD_FROM_ISR(woke);
+  } else {
+    xTaskNotifyGive(usb_task_handle);
+  }
 }
 
 void tud_mount_cb(void)
@@ -236,7 +252,9 @@ static void usb_task(void *arg)
         initialized = true; // the listener binds to all addresses and survives DHCP changes
       }
     }
-    vTaskDelay(1);
+    // USB completions and lwIP output wake this task immediately. The timeout
+    // lets it observe address changes and SNTP while the link is idle.
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
   }
 }
 
@@ -245,7 +263,7 @@ int isere_tcp_init(isere_tcp_t *tcp)
   (void)tcp;
   tx_queue = xQueueCreate(USB_TX_QUEUE_LEN, sizeof(struct tx_frame *));
   SemaphoreHandle_t ready = xSemaphoreCreateBinary();
-  if (tx_queue && ready && xTaskCreate(usb_task, "usb", 1536, ready, tskIDLE_PRIORITY + 3, NULL) == pdPASS) {
+  if (tx_queue && ready && xTaskCreate(usb_task, "usb", 1536, ready, tskIDLE_PRIORITY + 3, &usb_task_handle) == pdPASS) {
     return 0;
   }
   if (ready) {
