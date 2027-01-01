@@ -5,10 +5,10 @@
 //   node tools/bench.mjs --url http://<board ip>:8080          # a board: one engine, its own config
 //
 // Options:
-//   --duration SEC     seconds per cell (default 50: 12 cells, about 10 minutes per engine)
+//   --duration SEC     seconds per cell (default 50: 9 cells, about 7.5 minutes per engine)
 //   --conns "1 2 4"    concurrency levels; the FRDM-K64F accepts 4 connections
 //   --scenarios LIST   comma-separated: empty, hello, jwks-hit, jwks-miss, mix
-//                      (empty uses the benchmark app and is opt-in)
+//                      (empty and mix are opt-in; mix is for soak runs)
 //   --close            a new connection for every request (for servers without keep-alive)
 //   --overhead SEC     also measure what metrics cost: hello at 4 connections with
 //                      ISERE_METRICS=1 and =0, alternated twice (Linux only; default 20, 0 = off)
@@ -301,7 +301,7 @@ const commit = (() => {
 })();
 
 const targets = opts.url ? [{ url: opts.url }] : opts.builds;
-const scenarioNames = opts.scenarios || Object.keys(SCENARIOS).filter((n) => n !== 'empty');
+const scenarioNames = opts.scenarios || Object.keys(SCENARIOS).filter((n) => n !== 'empty' && n !== 'mix');
 const results = { commit, date: new Date().toISOString(), duration_s: opts.duration, host: process.platform + '/' + process.arch, engines: [] };
 let failed = false;
 

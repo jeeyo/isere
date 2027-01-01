@@ -8,11 +8,11 @@ All builds used the same JWKS example with a [small overlay](tests/benchmark/app
 - **FRDM-K64F** ran JerryScript on a 120 MHz Cortex-M4F with onboard Ethernet. The Mac reached it through a tunnel interface.
 - **Pico 2** ran both engines on a 150 MHz RP2350, through USB full-speed CDC-NCM and a wired macOS bridge.
 
-The empty endpoint (`GET /__bench/empty`) runs a JavaScript handler that returns HTTP 204 with no body. Hello returns a short text response. Cached RS256 verifies a signed token on each request with a warmed key cache. Uncached RS256 refetches the JWKS over loopback for each request on Linux. Mixed traffic rotates through hello, cached verification, a static JWKS file, the version endpoint, and an expected 404.
+The empty endpoint (`GET /__bench/empty`) runs a JavaScript handler that returns HTTP 204 with no body. Hello returns a short text response. Cached RS256 verifies a signed token on each request with a warmed key cache. Uncached RS256 refetches the JWKS over loopback for each request on Linux.
 
 ## Application workloads
 
-Latency is in milliseconds and includes the network round trip. Each row is one run with four keep-alive connections and one request in flight per connection. Linux and FRDM-K64F ran for ten seconds per row, and Pico 2 ran for eight seconds with UART metrics logging off. Across the 22 runs shown, there were zero HTTP errors or engine restarts.
+Latency is in milliseconds and includes the network round trip. Each row is one run with four keep-alive connections and one request in flight per connection. Linux and FRDM-K64F ran for ten seconds per row, and Pico 2 ran for eight seconds with UART metrics logging off. Across the 17 runs shown, there were zero HTTP errors or engine restarts.
 
 ### Linux
 
@@ -24,8 +24,6 @@ Latency is in milliseconds and includes the network round trip. Each row is one 
 | Hello | JerryScript | 34,677 | 0.095 | 0.163 | 0.216 | 0.115 | 0.028 | 5.847 |
 | Cached RS256 | QuickJS | 12,085 | 0.270 | 0.479 | 0.517 | 0.330 | 0.083 | 3.273 |
 | Cached RS256 | JerryScript | 7,103 | 0.425 | 0.836 | 0.853 | 0.562 | 0.149 | 1.694 |
-| Mixed traffic | QuickJS | 41,970 | 0.102 | 0.121 | 0.273 | 0.095 | 0.008 | 7.550 |
-| Mixed traffic | JerryScript | 22,507 | 0.170 | 0.228 | 0.517 | 0.177 | 0.007 | 4.220 |
 | Uncached RS256 | QuickJS | 6,322 | 0.160 | 0.163 | 0.184 | 0.632 | 0.118 | 5,001.861 |
 | Uncached RS256 | JerryScript | 1,845 | 0.526 | 0.632 | 0.812 | 2.166 | 0.269 | 5,004.936 |
 
@@ -38,7 +36,6 @@ Both Linux engines saw an uncached verification request take about five seconds,
 | Empty endpoint | JerryScript | 235 | 12.859 | 25.356 | 26.629 | 16.998 | 6.447 | 35.287 |
 | Hello | JerryScript | 182 | 17.418 | 32.707 | 34.074 | 21.910 | 8.209 | 47.228 |
 | Cached RS256 | JerryScript | 18 | 164.626 | 328.487 | 331.362 | 217.578 | 64.444 | 333.723 |
-| Mixed traffic | JerryScript | 74 | 58.976 | 69.077 | 175.637 | 53.723 | 2.216 | 229.423 |
 
 ### Pico 2
 
@@ -50,8 +47,6 @@ Both Linux engines saw an uncached verification request take about five seconds,
 | Hello | QuickJS | 149 | 20.153 | 39.857 | 41.365 | 26.773 | 13.551 | 47.132 |
 | Cached RS256 | JerryScript | 22 | 137.417 | 272.430 | 276.213 | 181.042 | 54.519 | 276.215 |
 | Cached RS256 | QuickJS | 28 | 107.406 | 213.756 | 215.825 | 142.031 | 42.927 | 216.736 |
-| Mixed traffic | JerryScript | 74 | 47.923 | 64.379 | 184.184 | 54.274 | 5.043 | 192.749 |
-| Mixed traffic | QuickJS | 95 | 38.944 | 54.696 | 151.357 | 41.929 | 4.477 | 155.806 |
 
 ## Tuning and earlier experiments
 
@@ -71,15 +66,15 @@ With logs off, temporary QuickJS firmware timed the USB path during the empty be
 
 We also tested the compiler and HTTP metrics switches. These are eight-second runs on the same board with four keep-alive connections and UART request logging off.
 
-| QuickJS build | Empty req/s | Hello req/s | Cached RS256 req/s | Mixed req/s |
-| --- | ---: | ---: | ---: | ---: |
-| Default (-O2), metrics on | 176 | 149 | 28 | 95 |
-| Release (-O3), metrics on | 170 | 145 | 27 | 93 |
-| Default (-O2), metrics off | 190 | 160 | 28 | 99 |
+| QuickJS build | Empty req/s | Hello req/s | Cached RS256 req/s |
+| --- | ---: | ---: | ---: |
+| Default (-O2), metrics on | 176 | 149 | 28 |
+| Release (-O3), metrics on | 170 | 145 | 27 |
+| Default (-O2), metrics off | 190 | 160 | 28 |
 
 Set `-DISERE_BOARD_ENV=ISERE_METRICS=0` to test the build without request accounting. Release grew the benchmark binary from 1,081 to 1,237 KiB.
 
-The standard QuickJS build then completed **5,724 mixed requests** over 60 seconds at **95 req/s**, with zero errors or engine restarts. The lowest reported free heap was **157 KiB**, and HTTP task stack use peaked at **17.1 KiB** of 36 KiB.
+For the soak, the standard QuickJS build rotated through hello, cached verification, static JWKS, the version endpoint, and an expected 404. It completed **5,724 mixed requests** over 60 seconds at **95 req/s**, with zero errors or engine restarts. The lowest reported free heap was **157 KiB**, and HTTP task stack use peaked at **17.1 KiB** of 36 KiB.
 
 ### Pico 2: waking USB on demand
 
@@ -106,11 +101,14 @@ cmake --build "build-${BOARD}-${ENGINE}" -j
 
 # After flashing, set BOARD_URL to the board's HTTP address. Use 10 seconds on FRDM-K64F.
 node tools/bench.mjs --url "$BOARD_URL" --duration 8 --conns 4 \
-  --scenarios empty,hello,jwks-hit,mix
+  --scenarios empty,hello,jwks-hit
 
 # Inside the Linux development container, after building both engines.
 node tools/bench.mjs --build quickjs=build-linux-quickjs --build jerryscript=build-linux-jerryscript \
-  --duration 10 --conns 4 --scenarios empty,hello,jwks-hit,mix,jwks-miss --overhead 0
+  --duration 10 --conns 4 --scenarios empty,hello,jwks-hit,jwks-miss --overhead 0
+
+# Optional soak pass over the mixed workload.
+node tools/bench.mjs --url "$BOARD_URL" --duration 60 --conns 4 --scenarios mix
 ```
 
 The runner also records per-request CPU and allocation data from `Server-Timing` and free heap from `/__metrics`. Use `--json` or `--md` to save the output.
