@@ -35,7 +35,7 @@ The UART runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DH
 
 ## Request logging
 
-Pico 2 keeps HTTP metrics enabled and defaults to no per-request NDJSON on UART. Synchronous serial writes at 115200 baud delay the response. Boot and application logs still go to UART. To capture request logs for a diagnostic build, configure with `-DISERE_BOARD_ENV=ISERE_NDJSON=1` or include `ISERE_NDJSON=1` in the existing semicolon-separated board environment.
+Pico 2 keeps HTTP metrics enabled and turns off the UART metrics stream by default. Synchronous request records at 115200 baud delay the response. Boot and application logs still go to UART. To capture request logs for a diagnostic build, configure with `-DISERE_BOARD_ENV=ISERE_NDJSON=1` or include `ISERE_NDJSON=1` in the existing semicolon-separated board environment.
 
 ## Attach to an existing LAN
 
