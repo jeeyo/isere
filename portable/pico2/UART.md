@@ -34,7 +34,7 @@ UART_PORT=/dev/cu.usbmodemYOURPROBE
 (stty -f "$UART_PORT" 115200 raw -echo; exec cat) < "$UART_PORT" >> pico2.jsonl
 ```
 
-Use the Collector's [filelog receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver) to tail that regular file and parse the outer JSON. Add the receiver to the Collector's logs pipeline. Here is the receiver configuration for a file accessible to the Collector:
+Add the Collector's filelog receiver to the logs pipeline and set `include` to the full path of the captured file as seen by the Collector. The receiver parses the outer JSON. [Filelog receiver configuration](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver)
 
 ```yaml
 receivers:

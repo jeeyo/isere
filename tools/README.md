@@ -69,7 +69,7 @@ lag and per-cron delay summaries are also available in `/__metrics`.
 | `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F and Pico 2) | `PATH` or `.toolchain/` |
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
-| `ISERE_NTP_SERVER` | SNTP hostname or IPv4 address (FRDM-K64F and Pico 2) | `pool.ntp.org` |
+| `ISERE_NTP_SERVER` | SNTP hostname or IPv4 address (FRDM-K64F and Pico 2) | Empty, which uses `pool.ntp.org` unless supplied through `ISERE_BOARD_ENV` |
 | `DEBUG` | Compile isère core with `-O0 -g` and enable UART logs and metric samples on Pico 2 | `OFF` |
 | `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F and Pico 2) | empty |
 | `ISERE_RAFT_TEST` | with `ISERE_WITH_RAFT`: runs a Raft node with test routes at `/__raft`, for `raft.sh cluster`. Not for anything else: the routes are open to everyone | `OFF` |

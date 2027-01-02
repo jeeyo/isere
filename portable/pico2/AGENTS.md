@@ -31,11 +31,18 @@ openocd -f interface/cmsis-dap.cfg -f target/rp2350.cfg \
   -c 'program build-pico2/isere.elf verify reset exit'
 ```
 
-With UART telemetry enabled, the port runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DHCP`, then `isere: ip <address>` in the JSON log bodies. The first boot waits up to ten seconds for SNTP before serving. For a lab with a local time server, build with `-DISERE_NTP_SERVER=<hostname-or-ip>`. For SWD debugging, run OpenOCD with the same interface and target options, then use `arm-none-eabi-gdb build-pico2/isere.elf` and `target extended-remote localhost:3333`.
+After DHCP assigns an address, the first boot waits up to ten seconds for SNTP before serving HTTP. For a lab with a local time server, build with `-DISERE_NTP_SERVER=<hostname-or-ip>`. For SWD debugging, run OpenOCD with the same interface and target options, then use `arm-none-eabi-gdb build-pico2/isere.elf` and `target extended-remote localhost:3333`.
 
 ## UART output
 
-Build with `-DDEBUG=ON` for [JSON Lines on UART](UART.md), including boot, network, application, and runtime logs plus request, cron, and device samples. Standard firmware leaves the UART stream off and serves HTTP metrics.
+Use a separate debug build for boot, network, application, and runtime logs plus request, cron, and device samples.
+
+```sh
+cmake -S . -B build-pico2-debug -DISERE_BOARD=pico2 -DDEBUG=ON
+cmake --build build-pico2-debug -j
+```
+
+Flash `build-pico2-debug/isere.elf` using the OpenOCD command above. At 115200 baud, 8N1, look for `isere: USB Ethernet ready, waiting for DHCP` and `isere: ip <address>` in the JSON log bodies. Standard firmware leaves the UART stream off and serves HTTP metrics. See the [UART export guide](UART.md) for host capture and Collector setup.
 
 ## Attach to an existing LAN
 
