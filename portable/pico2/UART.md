@@ -1,6 +1,6 @@
 # Pico 2 UART export
 
-The firmware emits JSON Lines on UART0 at **115200 baud, 8N1**. Each complete line is one UTF-8 JSON object. The [board guide](AGENTS.md) shows how to connect the Pico 2 to a debug probe.
+Build Pico 2 firmware with `-DISERE_UART_TELEMETRY=ON` to emit logs and metric samples as JSON Lines on UART0 at **115200 baud, 8N1**. Each complete line is one UTF-8 JSON object. The [board guide](AGENTS.md) shows how to connect the Pico 2 to a debug probe.
 
 | Field | Meaning |
 | --- | --- |
@@ -21,9 +21,9 @@ The firmware buffers incomplete lines per writer to keep FreeRTOS tasks from int
 
 ## Metrics
 
-Enable the stream with `-DISERE_UART_METRIC_SAMPLES=ON` when configuring Pico 2 firmware. Request records (`t=req`) report status, elapsed time, CPU time, and allocation and memory figures. Cron records (`t=cron`) report scheduled jobs and their resource use. Device records (`t=dev`) report uptime, CPU utilization as a fraction, and heap in bytes once per second.
+Request records (`t=req`) report status, elapsed time, CPU time, and allocation and memory figures. Cron records (`t=cron`) report scheduled jobs and their resource use. Device records (`t=dev`) report uptime, CPU utilization as a fraction, and heap in bytes once per second.
 
-The UART metrics stream defaults to off because synchronous request output adds latency at 115200 baud. The HTTP metrics endpoint is available in the default build.
+The UART stream defaults to off because synchronous serial output adds latency at 115200 baud. The HTTP metrics endpoint is available in the default build. A build with HTTP metric accounting disabled emits logs only when UART telemetry is on.
 
 ## Capture and forward
 
@@ -49,4 +49,4 @@ receivers:
         to: body
 ```
 
-This forwards logs and serial sample records as OpenTelemetry log records. For native OpenTelemetry metrics, use a host adapter to decode the `metric` bodies and emit OTLP datapoints. For example, a device record maps cleanly to a CPU utilization gauge and heap gauges in bytes. Assign a stable device identity per serial port and use host capture time for the [OpenTelemetry observed timestamp](https://opentelemetry.io/docs/specs/otel/logs/data-model/#field-observedtimestamp).
+This forwards logs and serial sample records as OpenTelemetry log records. For native OpenTelemetry metrics, use a host adapter to decode the `metric` bodies and emit OTLP datapoints. For example, a device record maps cleanly to a CPU utilization gauge and heap gauges in bytes. The adapter can send OTLP directly to a local Collector or write separate log and metric OTLP JSON Lines files for its [OTLP JSON file receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/v0.167.0/receiver/otlpjsonfilereceiver). Assign a stable device identity per serial port and use host capture time for the [OpenTelemetry observed timestamp](https://opentelemetry.io/docs/specs/otel/logs/data-model/#field-observedtimestamp).

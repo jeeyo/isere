@@ -31,11 +31,11 @@ openocd -f interface/cmsis-dap.cfg -f target/rp2350.cfg \
   -c 'program build-pico2/isere.elf verify reset exit'
 ```
 
-The UART runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DHCP`, then `isere: ip <address>` in the JSON log bodies. The first boot waits up to ten seconds for SNTP before serving. For a lab with a local time server, build with `-DISERE_NTP_SERVER=<hostname-or-ip>`. For SWD debugging, run OpenOCD with the same interface and target options, then use `arm-none-eabi-gdb build-pico2/isere.elf` and `target extended-remote localhost:3333`.
+With UART telemetry enabled, the port runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DHCP`, then `isere: ip <address>` in the JSON log bodies. The first boot waits up to ten seconds for SNTP before serving. For a lab with a local time server, build with `-DISERE_NTP_SERVER=<hostname-or-ip>`. For SWD debugging, run OpenOCD with the same interface and target options, then use `arm-none-eabi-gdb build-pico2/isere.elf` and `target extended-remote localhost:3333`.
 
 ## UART output
 
-Boot, network, application, and runtime diagnostics use [JSON Lines on UART](UART.md). Build with `-DISERE_UART_METRIC_SAMPLES=ON` to include the request, cron, and device metrics stream. HTTP metrics are enabled by default.
+Build with `-DISERE_UART_TELEMETRY=ON` for [JSON Lines on UART](UART.md), including boot, network, application, and runtime logs plus request, cron, and device samples. Standard firmware leaves the UART stream off and serves HTTP metrics.
 
 ## Attach to an existing LAN
 
@@ -43,7 +43,7 @@ See [Ethernet over USB](USB_ETHERNET.md) for the CDC-NCM link, macOS and Linux b
 
 ## Hardware acceptance
 
-1. Check USB enumeration and verify both bridge members are active. Compare the UART address with the router’s DHCP lease table. Use the [networking guide](USB_ETHERNET.md) for host-specific commands.
+1. Check USB enumeration and verify both bridge members are active. Find the Pico in the router’s DHCP lease table. With telemetry enabled, compare it with the address in the UART log. Use the [networking guide](USB_ETHERNET.md) for host-specific commands.
 2. From another LAN machine, run `curl -fsS http://<pico-ip>:8080/__version` and `curl -fsS http://<pico-ip>:8080/__metrics`.
 3. In an isère checkout, build with `'-DISERE_APP_DIRS=examples/jwks/app;tests/e2e/app'` for outbound smoke tests. Request `/__test/fetch` with `curl -fsS --get --data-urlencode 'url=http://<lan-hostname>:8000/' http://<pico-ip>:8080/__test/fetch`. Serve a known response on a separate LAN machine and check that the Pico returns its status and body. Repeat via a server beyond the LAN gateway to exercise default routing and DNS. For HTTPS, use an app with the server's trust root embedded via `CA_FILE`.
 4. Keep the board powered, disconnect and reconnect the USB data link, then check the lease and repeat both traffic directions. Also test powering up without a USB link and attaching it after boot.

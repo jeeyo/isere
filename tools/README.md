@@ -70,7 +70,7 @@ lag and per-cron delay summaries are also available in `/__metrics`.
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
 | `ISERE_NTP_SERVER` | SNTP hostname or IPv4 address (FRDM-K64F and Pico 2) | `pool.ntp.org` |
-| `ISERE_UART_METRIC_SAMPLES` | Include request, cron, and device metrics in the Pico 2 UART stream | `OFF` |
+| `ISERE_UART_TELEMETRY` | Emit Pico 2 UART logs and metric samples | `OFF` |
 | `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F and Pico 2) | empty |
 | `ISERE_RAFT_TEST` | with `ISERE_WITH_RAFT`: runs a Raft node with test routes at `/__raft`, for `raft.sh cluster`. Not for anything else: the routes are open to everyone | `OFF` |
 
@@ -96,7 +96,7 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `ISERE_MAX_CONNECTIONS` | connection pool (default 12; the FRDM-K64F has 4) |
 | `ISERE_HEAP_SIZE` | heap budget (default 16 MB) |
 | `ISERE_CA_FILE` | CA bundle for HTTPS `fetch` |
-| `ISERE_METRICS=0`, `ISERE_NDJSON=0`, `ISERE_CPU_CLOCK=thread` | Metrics switches. For Pico 2 firmware, use `-DISERE_UART_METRIC_SAMPLES=ON` to enable the UART metrics stream. |
+| `ISERE_METRICS=0`, `ISERE_NDJSON=0`, `ISERE_CPU_CLOCK=thread` | Metrics switches. For Pico 2 firmware, use `-DISERE_UART_TELEMETRY=ON` to enable UART logs and metric samples. |
 
 ## The test suite
 

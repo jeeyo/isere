@@ -8,12 +8,14 @@ endif()
 list(APPEND ISERE_CORE_SOURCES
   ${ISERE_DIR}/portable/common/lwip/tcp.c
   ${PICO2_DIR}/src/usb_descriptor.c
-  ${PICO2_DIR}/src/uart_records.c
   ${FREERTOS_PORT}/port.c
   ${FREERTOS_PORT}/portasm.c
   ${FREERTOS_DIR}/portable/MemMang/heap_3.c
   ${LWIP_DIR}/contrib/ports/freertos/sys_arch.c
 )
+if(ISERE_UART_TELEMETRY)
+  list(APPEND ISERE_CORE_SOURCES ${PICO2_DIR}/src/uart_records.c)
+endif()
 if(ISERE_JS_ENGINE STREQUAL quickjs)
   # Fetching and parsing JWKS needs more C stack with QuickJS.
   set(ISERE_JS_STACK_KB 24)
