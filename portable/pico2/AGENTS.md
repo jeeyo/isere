@@ -2,7 +2,7 @@
 
 The RP2350 port runs JerryScript by default or QuickJS when selected. It uses upstream FreeRTOS on Arm core 0 and lwIP over TinyUSB CDC-NCM on the Pico's USB device port. The Pico runs its own IPv4 DHCP client and gets its address, subnet, gateway and DNS from the attached network. It can receive HTTP connections on port 8080 and initiate connections with `fetch()` and `isere:sockets`. CI builds firmware with both engines. A Pico 2 on a wired macOS bridge has passed LAN DHCP, inbound and outbound HTTP, USB reconnect and HTTP during an SWD attach. The full JerryScript suite passed on the same setup.
 
-Not validated on hardware yet: Linux and Windows hosts, the full suite on QuickJS since [its memory use was cut](#quickjs-and-memory), [persistent storage and shared crons](#persistent-storage-and-shared-crons), and [USB reconnecting by itself after an SWD reset](USB_ETHERNET.md#after-an-swd-reset).
+Not validated on hardware yet: Linux and Windows hosts, and storage through power cuts (resets are).
 
 ## Build
 

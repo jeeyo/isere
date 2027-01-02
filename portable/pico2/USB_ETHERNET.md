@@ -75,6 +75,6 @@ curl -fsS --get \
 
 ### After an SWD reset
 
-We saw a warm OpenOCD reset leave macOS showing the old NCM interface while the Pico rebooted and logged `waiting for USB Ethernet`. At that point the firmware is still waiting for the host to enable NCM, so DHCP has yet to start. Unplug and reconnect the **Pico's USB data cable** to force enumeration, then look up its lease again. A targeted host-side USB reset of the Pico also restored HTTP on the existing bridge in our test. The firmware now stays off the USB bus for half a second at each boot, so that the host notices the device was gone and enumerates it again. This still has to be confirmed on hardware. If HTTP doesn't come back, replug the cable.
+We saw a warm OpenOCD reset leave macOS showing the old NCM interface while the Pico rebooted and logged `waiting for USB Ethernet`. At that point the firmware is still waiting for the host to enable NCM, so DHCP has yet to start. Unplug and reconnect the **Pico's USB data cable** to force enumeration, then look up its lease again. A targeted host-side USB reset of the Pico also restored HTTP on the existing bridge in our test. The firmware now stays off the USB bus for half a second at each boot, so that the host notices the device was gone and enumerates it again. On macOS, HTTP then comes back by itself. If it doesn't, replug the cable.
 
 For flashing, serial logging, and the rest of the hardware checklist, see the [Pico 2 board guide](AGENTS.md).

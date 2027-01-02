@@ -129,7 +129,7 @@ With `nodes`, several devices share the crons: they agree among themselves which
 - **Every device needs the time**, and takes part once its clock is set. For a new claim, a majority must report clocks within one minute of the leader's clock and have reached the slot's minute. If a majority advances together and then corrects its clock, previously consumed minutes still stay consumed.
 - **First start** needs every configured device online at once so they can save the same list of founding storage IDs. A replacement with empty storage waits to hear from every peer, then catches up before it votes. The other devices keep running crons if they still have a voting majority. `nodes.voting` in `/__metrics` shows whether a device can vote.
 - **Storage erased during first start** can leave formation waiting indefinitely if no device finished founding. In that case a coordinated reset of storage on all devices starts a fresh cluster. Storage created by the earlier `ISERE_NODES_NEW` prototype has no founding record and requires a fresh cluster.
-- **Tested on Linux and in a mixed cluster** with one FRDM-K64F and two Linux processes. The board led, ran a cron, and regained its vote after its flash storage was erased.
+- **Tested on Linux and in mixed clusters** of two Linux processes with an FRDM-K64F, and with a Raspberry Pi Pico 2. The board led, ran a cron, and regained its vote after its flash storage was erased.
 
 ## What exists in JS
 
@@ -300,7 +300,7 @@ Each board has its own guide, next to its port: what it needs, how to build, fla
 |---|---|---|---|---|
 | Linux (development, tests, CI) | `linux` (default) | QuickJS or JerryScript | validated in CI | [`portable/linux/AGENTS.md`](portable/linux/AGENTS.md) |
 | NXP FRDM-K64F | `frdm-k64f` | JerryScript only | validated on hardware | [`portable/frdm-k64f/AGENTS.md`](portable/frdm-k64f/AGENTS.md) |
-| Raspberry Pi Pico 2 | `pico2` | JerryScript (default) or QuickJS | JerryScript suite and CDC-NCM validated on hardware with macOS; QuickJS and shared crons only built and simulated | [`portable/pico2/AGENTS.md`](portable/pico2/AGENTS.md) |
+| Raspberry Pi Pico 2 | `pico2` | JerryScript (default) or QuickJS | validated on hardware with macOS, both engines and shared crons included | [`portable/pico2/AGENTS.md`](portable/pico2/AGENTS.md) |
 
 A new port adds its `AGENTS.md` and a row here ([`PORTING.md`](PORTING.md) is how to write the port itself).
 
