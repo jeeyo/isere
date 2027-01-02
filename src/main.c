@@ -13,7 +13,6 @@
 #include "logger.h"
 #include "mem.h"
 #include "metrics.h"
-#include "otel.h"
 #include "rtc.h"
 #include "httpd.h"
 #include "platform.h"
@@ -65,11 +64,6 @@ int main(void)
     return EXIT_FAILURE;
   }
 
-#ifdef ISERE_WITH_OTEL
-  if (isere_otel_init() < 0) {
-    logger.warning(ISERE_LOG_TAG, "Unable to initialize OpenTelemetry metrics");
-  }
-#endif
 
   memset(&httpd, 0, sizeof(isere_httpd_t));
   if (isere_httpd_init(&httpd, &logger) < 0) {

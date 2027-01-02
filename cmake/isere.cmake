@@ -5,7 +5,7 @@
 #
 # <target> is an ordinary executable afterwards. Call both in the top-level CMakeLists.txt.
 # Targets isère creates: isere_core, isere_quickjs, isere_jerry_internal, isere_mbedtls,
-# jerry-core, jerry-ext, amalgam, otelproto, isere_littlefs, isere_raft.
+# jerry-core, jerry-ext, amalgam, isere_littlefs, isere_raft.
 # A board may add its own.
 
 include_guard(GLOBAL)
@@ -98,8 +98,6 @@ function(_isere_build_core)
   set(QUICKJS_DIR "${ISERE_DIR}/3rdparty/quickjs")
   set(JERRYSCRIPT_DIR "${ISERE_DIR}/3rdparty/jerryscript")
   set(MBEDTLS_DIR "${ISERE_DIR}/3rdparty/mbedtls")
-  set(NANOPB_DIR "${ISERE_DIR}/3rdparty/nanopb")
-  set(OTELPROTO_DIR "${ISERE_DIR}/3rdparty/opentelemetry-proto")
 
   if(NOT EXISTS "${FREERTOS_DIR}/tasks.c")
     message(FATAL_ERROR "isère's submodules are not checked out; run:\n"
@@ -107,7 +105,7 @@ function(_isere_build_core)
   endif()
 
   if(NOT ISERE_BOARD_SUPPORT_DIR)
-    set(ISERE_BOARD_SUPPORT_DIR "${ISERE_DIR}/portable/${TARGET_PLATFORM}/src")
+    set(ISERE_BOARD_SUPPORT_DIR "${ISERE_DIR}/portable/${ISERE_BOARD}/src")
   endif()
 
   set(ISERE_CORE_SOURCES
@@ -131,8 +129,8 @@ function(_isere_build_core)
     ${ISERE_DIR}/src/internals/uv_poll.c
     ${ISERE_BOARD_SUPPORT_DIR}/logger.c
     ${ISERE_BOARD_SUPPORT_DIR}/rtc.c
-    ${ISERE_DIR}/portable/${TARGET_PLATFORM}/src/tcp.c
-    ${ISERE_DIR}/portable/${TARGET_PLATFORM}/src/platform.c
+    ${ISERE_DIR}/portable/${ISERE_BOARD}/src/tcp.c
+    ${ISERE_DIR}/portable/${ISERE_BOARD}/src/platform.c
     ${FREERTOS_DIR}/croutine.c
     ${FREERTOS_DIR}/event_groups.c
     ${FREERTOS_DIR}/list.c
@@ -148,12 +146,9 @@ function(_isere_build_core)
       ${ISERE_DIR}/src/runtimes/jerryscript/vm.c
       ${ISERE_DIR}/src/runtimes/jerryscript/jerry-port.c)
   endif()
-  if(ISERE_WITH_OTEL)
-    list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/src/otel.c)
-  endif()
   if(ISERE_WITH_STORAGE)
     include(${ISERE_DIR}/cmake/storage.cmake)
-    isere_storage_sources(${TARGET_PLATFORM} storage_sources)
+    isere_storage_sources(${ISERE_BOARD} storage_sources)
     list(APPEND ISERE_CORE_SOURCES ${storage_sources})
   endif()
 
@@ -162,13 +157,10 @@ function(_isere_build_core)
   endif()
   if(ISERE_WITH_RAFT)
     list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/src/raft/io.c ${ISERE_DIR}/src/raft/join.c ${ISERE_DIR}/src/raft/store.c)
-    if(ISERE_RAFT_TEST)
-      list(APPEND ISERE_CORE_SOURCES ${ISERE_DIR}/tests/raft/node.c)
-    endif()
   endif()
 
   # the board's FreeRTOS port, heap, drivers: appended to ISERE_CORE_SOURCES
-  include(${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_sources.cmake OPTIONAL)
+  include(${ISERE_DIR}/portable/${ISERE_BOARD}/platform_sources.cmake OPTIONAL)
 
   # OBJECT, so link-time overrides (vector tables, strong IRQ handlers, syscalls, FreeRTOS
   # hooks) reach the link as they would from the app's own sources
@@ -236,21 +228,6 @@ function(_isere_build_core)
       ${JERRYSCRIPT_DIR}/jerry-ext/include)
   endif()
 
-  if(ISERE_WITH_OTEL)
-    target_compile_definitions(isere_core PUBLIC
-      ISERE_WITH_OTEL
-      ISERE_OTEL_HOST="${ISERE_OTEL_HOST}"
-      ISERE_OTEL_PORT=${ISERE_OTEL_PORT})
-    set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${NANOPB_DIR}/extra)
-    find_package(Nanopb REQUIRED)
-    set(PROTOC_OPTIONS --experimental_allow_proto3_optional)
-    nanopb_generate_cpp(TARGET otelproto RELPATH ${OTELPROTO_DIR}
-      ${OTELPROTO_DIR}/opentelemetry/proto/metrics/v1/metrics.proto
-      ${OTELPROTO_DIR}/opentelemetry/proto/common/v1/common.proto
-      ${OTELPROTO_DIR}/opentelemetry/proto/resource/v1/resource.proto)
-    list(APPEND libs otelproto)
-  endif()
-
   if(ISERE_WITH_NODES)
     target_compile_definitions(isere_core PUBLIC ISERE_WITH_NODES)
   endif()
@@ -258,9 +235,6 @@ function(_isere_build_core)
     include(${ISERE_DIR}/cmake/raft.cmake)
     isere_add_raft()
     list(APPEND libs isere_raft)
-    if(ISERE_RAFT_TEST)
-      target_compile_definitions(isere_core PUBLIC ISERE_RAFT_TEST)
-    endif()
   endif()
 
   if(ISERE_WITH_NODES AND ISERE_STORAGE_SECTOR_KB)
@@ -303,23 +277,15 @@ function(_isere_build_core)
   target_include_directories(isere_core PUBLIC
     ${ISERE_DIR}/include
     ${ISERE_DIR}/portable/include
-    ${ISERE_DIR}/portable/${TARGET_PLATFORM}/include
+    ${ISERE_DIR}/portable/${ISERE_BOARD}/include
     ${FREERTOS_DIR}/include
     ${QUICKJS_DIR})
-
-  if(DEBUG)
-    target_compile_options(isere_core PUBLIC -O0 -g)
-    if(TARGET jerry-core)
-      target_compile_options(jerry-core PRIVATE -O0 -g)
-      target_compile_options(jerry-ext PRIVATE -O0 -g)
-    endif()
-  endif()
 
   target_link_libraries(isere_core PUBLIC ${libs})
 
   # the board's include directories, flags and libraries on the core, and its
   # isere_platform_target(<app>) for per-firmware steps (linker script, image outputs)
-  include(${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_extras.cmake OPTIONAL)
+  include(${ISERE_DIR}/portable/${ISERE_BOARD}/platform_extras.cmake OPTIONAL)
 
   # objects of OBJECT libraries reach only the targets that link them directly
   set_property(GLOBAL PROPERTY ISERE_LINK_OBJECT_LIBS ${object_libs})
@@ -448,7 +414,6 @@ function(isere_add_app tgt)
     endif()
     string(STRIP "${app} ${version}" app)
   endif()
-  set(ISERE_FEATURE_OTEL_DETAIL "sent to ${ISERE_OTEL_HOST}:${ISERE_OTEL_PORT}")
   if(TARGET isere_littlefs)
     set(ISERE_FEATURE_STORAGE_DETAIL "${ISERE_STORAGE_KB} KB set aside")
     set(ISERE_FEATURE_STORAGE_NOTICES "littlefs (BSD-3-Clause)")

@@ -18,7 +18,7 @@ Use a **wired Ethernet uplink** from the Mac or its dock to the LAN. macOS suppo
 1. Connect the Pico's USB port to the Mac with a data cable. Connect the Mac's Ethernet adapter to the LAN.
 2. In **System Settings → Network**, open the **…** menu and choose **Manage Virtual Interfaces**. Click **+ → New Bridge**.
 3. Select **isere Pico 2 Ethernet** and the wired LAN adapter. Create the bridge, then open its **Details → TCP/IP** and set **Configure IPv4** to **Using DHCP**.
-4. Find the Pico's lease in the router's DHCP table, usually under `isere-pico2`. In a `-DDEBUG=ON` build, look for `isere: ip <address>` in the UART record body. The address listed for the bridge in Network settings belongs to the Mac. A `169.254.x.x` self-assigned address on the Mac's USB interface before bridging tells you the Mac didn't get a lease on that link.
+4. Find the Pico's lease in the router's DHCP table, usually under `isere-pico2`. In a `-DCMAKE_BUILD_TYPE=Debug` build, look for `isere: ip <address>` in the UART record body. The address listed for the bridge in Network settings belongs to the Mac. A `169.254.x.x` self-assigned address on the Mac's USB interface before bridging tells you the Mac didn't get a lease on that link.
 
 For example, on the test Mac, `bridge1` contained `en7` (wired LAN) and `en8` (Pico USB Ethernet). The Mac's bridge was `192.0.2.49` and the Pico was `192.0.2.50`. Use the names and lease on your own machine.
 

@@ -147,7 +147,7 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 | `Uint8Array.fromBase64`, `Uint8Array.fromHex`, and `toBase64()`, `toHex()` on a `Uint8Array` | As in ES2026, with `alphabet` (`base64`, `base64url`), `lastChunkHandling` and `omitPadding`; not `setFromBase64`/`setFromHex`. |
 | `WebSocketPair`, `WebSocket`, `MessageEvent`, `CloseEvent` | Server-side sockets the Workers way: `const [client, server] = Object.values(new WebSocketPair())`, `server.accept()`, `server.addEventListener('message', ...)`, then `return new Response(null, { status: 101, webSocket: client })`. A non-upgrade request answered this way gets 426. `send()` takes strings and bytes; binary messages arrive as `ArrayBuffer`. Messages up to 16 KB (`ISERE_WS_MAX_MESSAGE`), 64 KB queued per socket before it is closed with 1008, a ping every 30 s. Each event gets the handler deadline: a runaway listener closes its socket with 1011, a throwing one is logged. One connection is always kept for plain HTTP, so a board with 4 connections holds 3 sockets. No outgoing sockets (`new WebSocket(url)` throws), no subprotocol negotiation or compression. |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`, `performance.now()` | Timers belong to the request that set them and are cancelled when it responds. |
-| `console.log/info/warn/error` | Output goes to the process streams on Linux and to UART on the FRDM-K64F. On the Pico 2, build with `-DDEBUG=ON` to emit JSON Lines over UART. |
+| `console.log/info/warn/error` | Output goes to the process streams on Linux and to UART on the FRDM-K64F. On the Pico 2, build with `-DCMAKE_BUILD_TYPE=Debug` to emit JSON Lines over UART. |
 | `isere.asset(name)` | A file of the app by its path (`"table.bin"`), read from flash in slices; see below. |
 | `isere.spin(ms)`, `isere.alloc(bytes)` | Calibration helpers; not for apps. |
 
@@ -290,7 +290,7 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 
   It also lists any optional features, why each is there, and the licence notices they add. A feature the board can't have stops the build.
 - The Linux build runs on Linux only (in Docker on a Mac); the board build works on macOS and Linux.
-- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. `ISERE_WITH_OTEL` needs one: the package leaves out what only it uses.
+- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`.
 - The board is chosen per build directory and can't change in one. The `<target>` name is the first argument of `isere_add_app` in `CMakeLists.txt`.
 
 ### Boards

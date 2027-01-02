@@ -1,4 +1,5 @@
-// A cluster of isère processes built with ISERE_RAFT_TEST, on this computer.
+// Several isère processes on this computer that talk to each other. cluster.mjs says what they run
+// and how to ask for their state: status().
 //
 // Each node reaches each other one through a proxy of its own, so a test can disturb any
 // direction of any link:
@@ -17,9 +18,8 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const BUILD = process.env.ISERE_BUILD_DIR || path.join(REPO, 'build');
-const KEY = 'a key for the tests of raft only';
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const BUILD = process.env.ISERE_BUILD_DIR || path.join(REPO, 'build-raft/crons');
 
 export { sleep };
 
@@ -86,30 +86,16 @@ async function freePort() {
   }
 }
 
-// tests/cron/nodes/cluster.mjs has one of other nodes, which changes how they are started and
-// asked for their state
 export class Cluster {
-  static binary = 'isere';
-  static newEnv = { ISERE_RAFT_BOOTSTRAP: '1' };   // for a node's first start
-
-  nodeEnv(n) {
-    return {
-      ISERE_RAFT_ID: String(n.id),
-      ISERE_RAFT_PORT: String(n.raftPort),
-      ISERE_RAFT_PEERS: this.links.filter((l) => l.from === n.id).map((l) => `${l.to}=127.0.0.1:${l.port}`).join(','),
-      ISERE_RAFT_KEY: KEY,
-      ISERE_RAFT_ELECTION_MS: '500',
-    };
-  }
+  freePort() { return freePort(); }
 
   // `env` adds to every node's environment
   static async start({ size = 3, initiallyRunning = size, env = {} } = {}) {
     const c = new this();
-    c.dir = mkdtempSync(path.join(process.env.RAFT_TEST_DIR || os.tmpdir(), 'isere-raft-'));
+    c.dir = mkdtempSync(path.join(os.tmpdir(), 'isere-nodes-'));
     c.env = env;
     c.leaders = new Map();   // term -> id, to notice two leaders in one term
     c.problems = [];         // crashes and what a sanitizer reports
-    c.proposed = [];         // { text, from, to, result }: every proposal ever made
     const ports = [];
     while (ports.length < size * 2) ports.push(await freePort());
     c.nodes = Array.from({ length: size }, (_, i) => ({
@@ -121,7 +107,7 @@ export class Cluster {
     }
     await Promise.all(c.links.map((l) => l.listen()));
     try {
-      await Promise.all(c.nodes.slice(0, initiallyRunning).map((n) => c.startNode(n.id, this.newEnv)));
+      await Promise.all(c.nodes.slice(0, initiallyRunning).map((n) => c.startNode(n.id)));
     } catch (err) {
       await c.close();
       throw err;
@@ -184,34 +170,6 @@ export class Cluster {
   link(from, to) { return this.links.find((l) => l.from === from && l.to === to); }
   heal() { for (const l of this.links) l.set('open'); }
 
-  async get(id, query = '', timeoutMs = 1000) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${this.node(id).httpPort}/__raft${query}`, {
-        signal: AbortSignal.timeout(timeoutMs), headers: { connection: 'close' },
-      });
-      return { status: res.status, body: await res.text() };
-    } catch {
-      return null;  // down, paused or restarting
-    }
-  }
-
-  async status(id) {
-    const res = await this.get(id);
-    if (res === null) return null;
-    const s = JSON.parse(res.body);
-    if (s.state === 'leader') {
-      const known = this.leaders.get(s.term);
-      if (known !== undefined && known !== id) throw new Error(`two leaders in term ${s.term}: ${known} and ${id}`);
-      this.leaders.set(s.term, id);
-    }
-    return s;
-  }
-
-  async log(id) {
-    const res = await this.get(id, '?log', 5000);
-    return res === null ? null : res.body.split('\n').slice(0, -1);
-  }
-
   async until(what, check, timeoutMs = 10_000) {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
@@ -239,81 +197,6 @@ export class Cluster {
     }, timeoutMs);
   }
 
-  // Asks node `id` to add `text`. The result is 'ok' once it is agreed, 'refused' when it
-  // certainly wasn't taken, else what is known: it may or may not be in the log.
-  async propose(id, text, timeoutMs = 5000) {
-    const p = { text, from: Date.now(), to: Infinity, result: 'unknown' };
-    this.proposed.push(p);
-    const res = await this.get(id, `?propose=${text}`);
-    if (res === null) return p.result;
-    if (res.status === 409) return (p.result = 'refused');
-    if (res.status !== 202) return p.result;
-    const query = `?result=${JSON.parse(res.body).id}`;
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const r = await this.get(id, query);
-      if (r === null || r.status !== 200) return p.result;
-      const { result } = JSON.parse(r.body);
-      if (result !== 'pending') {
-        p.result = result;
-        if (result === 'ok') p.to = Date.now();
-        return result;
-      }
-      await sleep(2);
-    }
-    return (p.result = 'pending');
-  }
-
-  // adds `n` strings through whichever node leads
-  async addMany(id, prefix, n, parallel = 3) {
-    let next = 0;
-    await Promise.all(Array.from({ length: parallel }, async () => {
-      while (next < n) {
-        const text = `${prefix}-${next++}`;
-        const result = await this.propose(id, text);
-        if (result !== 'ok') throw new Error(`${text}: ${result}\n${await this.describe()}`);
-      }
-    }));
-  }
-
-  // All nodes end with the same log; it has everything that was acknowledged, once, in an
-  // order that agrees with time; and nothing that was refused or never proposed.
-  async check(ids = this.nodes.map((n) => n.id)) {
-    await this.leader(ids);
-    // an entry of the present term settles those of earlier ones
-    await this.until('a last entry', async () => {
-      const id = await this.leader(ids);
-      return await this.propose(id, `last-${this.proposed.length}`) === 'ok';
-    }, 15_000);
-    const logs = await this.until(`nodes ${ids} to have the same log`, async () => {
-      const all = await Promise.all(ids.map((id) => this.log(id)));
-      return all.every((l) => l !== null && l.length === all[0].length) && all;
-    }, 15_000);
-    for (const l of logs) {
-      const at = l.findIndex((text, i) => text !== logs[0][i]);
-      if (at >= 0) throw new Error(`logs differ at ${at}: ${logs.map((x) => x[at])}`);
-    }
-
-    const position = new Map(logs[0].map((text, i) => [text, i]));
-    if (position.size !== logs[0].length) throw new Error('an entry is in the log twice');
-    const known = new Map(this.proposed.map((p) => [p.text, p]));
-    for (const text of logs[0]) {
-      if (!known.has(text)) throw new Error(`nobody proposed ${JSON.stringify(text)}`);
-      if (known.get(text).result === 'refused') throw new Error(`${text} was refused, and is in the log`);
-    }
-    const lost = this.proposed.filter((p) => p.result === 'ok' && !position.has(p.text));
-    if (lost.length > 0) throw new Error(`acknowledged and lost: ${lost.map((p) => p.text)}`);
-
-    // of two entries, the one acknowledged before the other was proposed comes first
-    const inLog = logs[0].map((text) => known.get(text));
-    let latestStart = -Infinity;
-    for (const p of inLog) {
-      if (p.to < latestStart) throw new Error(`${p.text} comes after an entry proposed later`);
-      latestStart = Math.max(latestStart, p.from);
-    }
-    return logs[0];
-  }
-
   async close() {
     for (const n of this.nodes) if (n.child && n.exit === null) n.child.kill('SIGKILL');
     await Promise.all(this.nodes.map((n) => n.exited));  // of one never started: undefined
@@ -322,7 +205,7 @@ export class Cluster {
   }
 
   // a frame as src/raft/io.c expects it, with `change` applied to its fields
-  static frame(from, to, message, { key = KEY, magic = 0x46415249, len = message.length } = {}) {
+  static frame(from, to, message, { key, magic = 0x43415249, len = message.length }) {
     const head = Buffer.alloc(24);
     head.writeUInt32LE(magic, 0);
     head.writeUInt32LE(len, 4);

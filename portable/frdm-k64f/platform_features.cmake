@@ -33,7 +33,6 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT "${K64F_CPU_FLAGS} --specs=nosys.specs -Wl,--gc-
 # QuickJS builds, but runs out of memory parsing the prelude
 set(ISERE_JS_ENGINES jerryscript)
 
-set(ISERE_BOARD_LACKS OTEL)
 set(ISERE_BOARD_SUPPORT_DIR "${ISERE_DIR}/portable/common")
 
 # the flash persistent storage is in: its sectors, and how often each can be erased at least

@@ -124,9 +124,6 @@ static int __try_start(uint32_t i, uint64_t scheduled_ms, int manual)
         if (delay_us > c->stats.max_start_delay_us) {
           c->stats.max_start_delay_us = delay_us;
         }
-#ifdef ISERE_WITH_OTEL
-        c->stats.start_delay_hist[isere_metrics_bucket(delay_us)]++;
-#endif
       }
       return 0;  // it may have ended, and req with it
     }

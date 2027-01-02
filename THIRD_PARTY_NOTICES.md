@@ -17,9 +17,6 @@ Everything here is permissively licensed except dqlite, which is [LGPL-3.0 with 
 | [Raspberry Pi Pico SDK](#pico-2-usb) | Pico 2 | BSD-3-Clause | [pico-sdk-BSD-3-Clause](licenses/pico-sdk-BSD-3-Clause.txt) |
 | [TinyUSB](#pico-2-usb) | Pico 2 | MIT | [TinyUSB-MIT](licenses/TinyUSB-MIT.txt) |
 | [Arm CMSIS](#arm-cmsis) | FRDM-K64F | Apache-2.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
-| [nanopb](#opentelemetry-export) | `ISERE_WITH_OTEL` | Zlib | [nanopb-Zlib](licenses/nanopb-Zlib.txt) |
-| [opentelemetry-proto](#opentelemetry-export) | `ISERE_WITH_OTEL` | Apache-2.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
-| [librdkafka](#opentelemetry-export) | `ISERE_WITH_OTEL` | BSD-2-Clause | [librdkafka-BSD-2-Clause](licenses/librdkafka-BSD-2-Clause.txt) |
 | [dqlite](#dqlite) (its Raft core) | `ISERE_WITH_RAFT` | LGPL-3.0 with a static-linking exception | [dqlite-LGPL-3.0](licenses/dqlite-LGPL-3.0.txt), [GPL-3.0](licenses/GPL-3.0.txt) |
 | [littlefs](#littlefs) | boards, with `ISERE_WITH_STORAGE` | BSD-3-Clause | [littlefs-BSD-3-Clause](licenses/littlefs-BSD-3-Clause.txt) |
 
@@ -92,12 +89,6 @@ libgcc, the compiler's support library, is GPL-3.0 with the GCC Runtime Library 
 ## Arm CMSIS
 
 <https://github.com/ARM-software/CMSIS_5>, vendored in `portable/frdm-k64f/sdk/CMSIS/`. Copyright (c) 2009-2023 Arm Limited. All rights reserved.
-
-## OpenTelemetry export
-
-- [nanopb](https://github.com/nanopb/nanopb): Copyright (c) 2011 Petteri Aimonen
-- [opentelemetry-proto](https://github.com/open-telemetry/opentelemetry-proto): Copyright The OpenTelemetry Authors
-- The metrics encoding in `src/otel.c` follows [librdkafka](https://github.com/confluentinc/librdkafka)'s: Copyright (c) 2012-2022, Magnus Edenhill; 2023, Confluent Inc.
 
 ## dqlite
 

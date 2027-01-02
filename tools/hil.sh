@@ -58,7 +58,7 @@ READY_TIMEOUT=30
 while [ $# -gt 0 ]; do
   case "$1" in
     --board) BOARD="$2"; shift 2 ;;
-    --engine|--runtime) ENGINE="$2"; shift 2 ;;
+    --engine) ENGINE="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --skip-flash) SKIP_FLASH=1; SKIP_BUILD=1; shift ;;
     --bench-duration) BENCH_DURATION="$2"; shift 2 ;;

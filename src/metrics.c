@@ -17,9 +17,6 @@
 #else
 #define isere_uart_metrics_record(active) ((void)0)
 #endif
-#ifdef ISERE_WITH_OTEL
-#include "otel.h"
-#endif
 
 const char *isere_phase_names[ISERE_PHASE_COUNT] = {
   "runtime", "context", "polyfills", "module", "call", "teardown",
@@ -72,10 +69,6 @@ static struct {
   uint64_t last_busy_ns;
   double cpu_utilisation;
   uint64_t loop_lag_us, loop_max_lag_us;
-#ifdef ISERE_WITH_OTEL
-  uint64_t loop_samples, loop_sum_lag_us;
-  isere_hist_count_t loop_hist[ISERE_HIST_BUCKETS];
-#endif
 
   // ISERE_CPU_CLOCK=thread: the kernel's per-thread CPU clock (exact, a syscall per reading)
   int thread_clock;
@@ -166,10 +159,7 @@ isere_request_metrics_t *isere_metrics_current(void)
   return __m.current;
 }
 
-#ifndef ISERE_WITH_OTEL
-static
-#endif
-int isere_metrics_bucket(uint64_t us)
+static int isere_metrics_bucket(uint64_t us)
 {
   if (us < 4) {
     return (int)us;
@@ -361,11 +351,6 @@ void isere_metrics_loop_lag(uint64_t lag_us)
   if (lag_us > __m.loop_max_lag_us) {
     __m.loop_max_lag_us = lag_us;
   }
-#ifdef ISERE_WITH_OTEL
-  __m.loop_samples++;
-  __m.loop_sum_lag_us += lag_us;
-  __m.loop_hist[isere_metrics_bucket(lag_us)]++;
-#endif
 }
 
 void isere_metrics_tick(void)
@@ -389,11 +374,6 @@ void isere_metrics_tick(void)
     fflush(stdout);
     isere_uart_metrics_record(false);
   }
-#ifdef ISERE_WITH_OTEL
-  if (__m.enabled) {
-    isere_otel_tick();
-  }
-#endif
 }
 
 int isere_metrics_server_timing(const isere_request_metrics_t *m, char *buf, size_t len)
@@ -549,146 +529,3 @@ char *isere_metrics_json(size_t *len)
   *len = b.len;
   return b.data;
 }
-
-#ifdef ISERE_WITH_OTEL
-void isere_metrics_collect(void *ctx, isere_otel_emit_t emit)
-{
-  if (!__m.enabled) {
-    return;
-  }
-#define POINT(metric_name, metric_unit, metric_kind, metric_value, ...) \
-  emit(ctx, &(isere_otel_point_t){ .name = "isere." metric_name, .unit = metric_unit, .kind = metric_kind, \
-    .value = (double)(metric_value), .attrs = { __VA_ARGS__ } })
-#define GAUGE(name, unit, value) POINT(name, unit, ISERE_OTEL_GAUGE, value, { NULL, NULL })
-#define COUNT(name, unit, value) POINT(name, unit, ISERE_OTEL_COUNTER, value, { NULL, NULL })
-
-  isere_mem_stats_t mem;
-  isere_mem_get_stats(&mem);
-  GAUGE("device.uptime", "s", (platform_now_us() - __m.boot_us) / 1e6);
-  GAUGE("device.cpu.utilization", "1", __m.cpu_utilisation);
-  GAUGE("device.heap.size", "By", mem.heap_size);
-  GAUGE("device.heap.free", "By", isere_mem_free());
-  GAUGE("device.heap.min_free", "By", isere_mem_min_free());
-  GAUGE("device.heap.used", "By", mem.in_use);
-  GAUGE("device.heap.peak", "By", mem.peak_in_use);
-  COUNT("device.heap.allocations", "{allocation}", mem.allocations);
-  GAUGE("device.http_stack.used", "By", platform_stack_used());
-  GAUGE("js.heap.used", "By", isere_engine_heap_used());
-  COUNT("js.instances.created", "{instance}", __m.js_instances_created);
-  COUNT("js.instances.freed", "{instance}", __m.js_instances_freed);
-  COUNT("js.restarts", "{restart}", __m.js_restarts);
-  COUNT("js.leftover_objects", "{object}", __m.js_leftover_objects);
-  COUNT("js.leftover_teardowns", "{teardown}", __m.js_leftover_teardowns);
-  GAUGE("boot.to_first_request", "s", __m.first_request_us ?
-    (__m.first_request_us - __m.boot_us) / 1e6 : 0);
-  for (int phase = 0; phase < ISERE_PHASE_COUNT; phase++) {
-    POINT("boot.phase.duration", "s", ISERE_OTEL_GAUGE, __m.boot_phase_us[phase] / 1e6,
-      { "isere.js.phase", isere_phase_names[phase] });
-  }
-
-  static const char *const conn_events[] = { "accepted", "closed", "rejected", "evicted", "timed_out" };
-  for (int i = 0; i < ISERE_CONN_EVENT_COUNT; i++) {
-    POINT("http.connections", "{connection}", ISERE_OTEL_COUNTER, __m.conn_events[i],
-      { "isere.connection.event", conn_events[i] });
-  }
-  GAUGE("websocket.open", "{connection}", __m.ws_events[ISERE_WS_OPENED] - __m.ws_events[ISERE_WS_CLOSED]);
-  COUNT("websocket.opened", "{connection}", __m.ws_events[ISERE_WS_OPENED]);
-  COUNT("websocket.closed", "{connection}", __m.ws_events[ISERE_WS_CLOSED]);
-  COUNT("websocket.refused", "{connection}", __m.ws_events[ISERE_WS_REFUSED]);
-  COUNT("websocket.received", "{message}", __m.ws_events[ISERE_WS_MESSAGE_IN]);
-  COUNT("websocket.sent", "{message}", __m.ws_events[ISERE_WS_MESSAGE_OUT]);
-  COUNT("websocket.bytes_received", "By", __m.ws_bytes_in);
-  COUNT("websocket.bytes_sent", "By", __m.ws_bytes_out);
-  COUNT("websocket.handler.calls", "{call}", __m.ws_handler_calls);
-  COUNT("websocket.handler.cpu", "s", __m.ws_handler_cpu_ns / 1e9);
-  GAUGE("websocket.handler.max_duration", "s", __m.ws_handler_max_wall_us / 1e6);
-  COUNT("websocket.handler.timeouts", "{timeout}", __m.ws_handler_timeouts);
-
-#define ROUTES(name, unit, kind, value) \
-  for (uint32_t i = 0; __m.routes != NULL && i <= __m.num_routes; i++) { \
-    const route_stats_t *r = &__m.routes[i]; \
-    if (r->count != 0 || r->resident != 0) { \
-      POINT("http." name, unit, kind, value, \
-        { "http.route", i < __m.num_routes ? __m.paths[i] : "(unrouted)" }, \
-        { "isere.route.method", i < __m.num_routes ? __m.methods[i] : "" }); \
-    } \
-  }
-  ROUTES("requests", "{request}", ISERE_OTEL_COUNTER, r->count)
-  ROUTES("errors", "{error}", ISERE_OTEL_COUNTER, r->errors)
-  ROUTES("request.cpu", "s", ISERE_OTEL_COUNTER, r->sum_cpu_ns / 1e9)
-  ROUTES("request.processing_time", "s", ISERE_OTEL_COUNTER, r->sum_wall_us / 1e6)
-  ROUTES("request.p50", "s", ISERE_OTEL_GAUGE, __percentile(r, 0.5) / 1e6)
-  ROUTES("request.p99", "s", ISERE_OTEL_GAUGE, __percentile(r, 0.99) / 1e6)
-  ROUTES("request.allocated", "By", ISERE_OTEL_COUNTER, r->sum_alloc)
-  ROUTES("request.net_allocated", "By", ISERE_OTEL_GAUGE, r->sum_net)
-  ROUTES("request.max_peak", "By", ISERE_OTEL_GAUGE, r->max_peak)
-  ROUTES("request.connection_bytes", "By", ISERE_OTEL_COUNTER, r->sum_conn_bytes)
-  ROUTES("request.max_connection_bytes", "By", ISERE_OTEL_GAUGE, r->max_conn_bytes)
-  ROUTES("route.resident", "By", ISERE_OTEL_GAUGE, r->resident)
-#undef ROUTES
-
-  for (uint32_t i = 0; __m.routes != NULL && i <= __m.num_routes; i++) {
-    const route_stats_t *r = &__m.routes[i];
-    if (r->count != 0) {
-      for (int phase = 0; phase < ISERE_PHASE_COUNT; phase++) {
-        POINT("http.request.phase.duration", "s", ISERE_OTEL_COUNTER, r->sum_phase_us[phase] / 1e6,
-          { "http.route", i < __m.num_routes ? __m.paths[i] : "(unrouted)" },
-          { "isere.js.phase", isere_phase_names[phase] });
-      }
-    }
-  }
-#define CRONS(name, unit, kind, value) \
-  for (uint32_t i = 0; i < isere_app.num_crons; i++) { \
-    const isere_cron_stats_t *c = isere_cron_stats(i); \
-    if (c != NULL) { \
-      POINT("cron." name, unit, kind, value, { "isere.cron.expression", isere_app.crons[i].expression }); \
-    } \
-  }
-  CRONS("runs", "{run}", ISERE_OTEL_COUNTER, c->runs)
-  CRONS("failed", "{run}", ISERE_OTEL_COUNTER, c->failed)
-  CRONS("timed_out", "{run}", ISERE_OTEL_COUNTER, c->timed_out)
-  CRONS("skipped", "{run}", ISERE_OTEL_COUNTER, c->skipped)
-  CRONS("running", "{run}", ISERE_OTEL_GAUGE, c->running)
-  CRONS("last_scheduled", "s", ISERE_OTEL_GAUGE, c->last_scheduled_ms / 1e3)
-  CRONS("processing_time", "s", ISERE_OTEL_COUNTER, c->sum_wall_us / 1e6)
-  CRONS("max_duration", "s", ISERE_OTEL_GAUGE, c->max_wall_us / 1e6)
-  CRONS("cpu", "s", ISERE_OTEL_COUNTER, c->sum_cpu_ns / 1e9)
-#undef CRONS
-  emit(ctx, &(isere_otel_point_t){
-    .name = "isere.event_loop.lag", .unit = "s", .kind = ISERE_OTEL_HISTOGRAM,
-    .histogram = { __m.loop_hist, __m.loop_samples, __m.loop_sum_lag_us },
-  });
-  for (uint32_t i = 0; __m.routes != NULL && i <= __m.num_routes; i++) {
-    const route_stats_t *r = &__m.routes[i];
-    if (r->count != 0) {
-      emit(ctx, &(isere_otel_point_t){
-        .name = "isere.http.request.duration", .unit = "s", .kind = ISERE_OTEL_HISTOGRAM,
-        .attrs = { { "http.route", i < __m.num_routes ? __m.paths[i] : "(unrouted)" },
-          { "isere.route.method", i < __m.num_routes ? __m.methods[i] : "" } },
-        .histogram = { r->hist, r->count, r->sum_wall_us },
-      });
-    }
-  }
-  for (uint32_t i = 0; i < isere_app.num_crons; i++) {
-    const isere_cron_stats_t *c = isere_cron_stats(i);
-    if (c != NULL) {
-      emit(ctx, &(isere_otel_point_t){
-        .name = "isere.cron.start_delay", .unit = "s", .kind = ISERE_OTEL_HISTOGRAM,
-        .attrs = { { "isere.cron.expression", isere_app.crons[i].expression } },
-        .histogram = { c->start_delay_hist, c->start_delay_samples, c->sum_start_delay_us },
-      });
-    }
-  }
-#ifdef ISERE_WITH_NODES
-  isere_cron_nodes_metrics_t n = isere_cron_nodes_metrics();
-  POINT("nodes.state", "1", ISERE_OTEL_GAUGE, 1, { "isere.node.state", n.state });
-  GAUGE("nodes.term", "1", n.term);
-  GAUGE("nodes.in_touch", "{node}", n.in_touch);
-  GAUGE("nodes.members", "{node}", n.members);
-  GAUGE("nodes.voting", "1", n.voting);
-#endif
-#undef COUNT
-#undef GAUGE
-#undef POINT
-}
-#endif

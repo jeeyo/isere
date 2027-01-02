@@ -5,7 +5,8 @@
 //   RAFT_CHAOS_SEED     repeats its choices (their timing still varies)
 
 import assert from 'node:assert/strict';
-import { rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { CronCluster, ELECTION_MS, EVERY, sleep } from './cluster.mjs';
@@ -195,6 +196,92 @@ describe('three nodes that share crons', { concurrency: 3 }, () => {
     await sleep(1500);
     const s = await c.status(id);
     assert.deepEqual([s.leader, s.of], [0, 2]);   // the other one still has the old list
+  });
+});
+
+describe('one of them', { concurrency: 3 }, () => {
+  test('ignores whoever lacks the key, and nonsense from those who have it', {}, async (c) => {
+    const { leader } = await begin(c);
+    const [victim, other] = c.others(leader);
+    const { term } = await c.status(victim);
+    const u64 = (...v) => Buffer.concat(v.map((x) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(x)); return b; }));
+    const prefix = c.prefix(victim);
+    const frame = (from, to, message, change) =>
+      CronCluster.frame(from, to, Buffer.concat([prefix, message]), { key: c.key, ...change });
+    // message types, from enum in dqlite's src/raft.h
+    const [APPEND, VOTE, SNAPSHOT] = [1, 3, 5];
+    // a vote for a term far ahead: accepted, it would unseat the leader
+    const vote = Buffer.concat([u64(VOTE, 40), u64(term + 100, other, 999999, term + 100, 1)]);
+    const changed = frame(other, victim, vote);
+    changed[changed.length - 1] ^= 1;
+    const bad = {
+      'no frame': Buffer.alloc(200, 'x'),
+      'another key': frame(other, victim, vote, { key: 'not the key of this cluster' }),
+      'a changed byte': changed,
+      'an unknown sender': frame(9, victim, vote),
+      'itself as the sender': frame(victim, victim, vote),
+      'another receiver': frame(other, leader, vote),
+      'too long': frame(other, victim, vote, { len: 0x7fffffff }),
+      'an unknown type': frame(other, victim, Buffer.concat([u64(77, 8), u64(1)])),
+      'a header past the end': frame(other, victim, Buffer.concat([u64(VOTE, 4000), u64(1)])),
+      'a short vote': frame(other, victim, Buffer.concat([u64(VOTE, 8), u64(1)])),
+      'more entries than there are': frame(other, victim, Buffer.concat([u64(APPEND, 40), u64(1, 0, 0, 0, 1n << 40n)])),
+      'an entry longer than the message': frame(other, victim, Buffer.concat([u64(APPEND, 56), u64(1, 0, 0, 0, 1), u64(1, (1n << 56n) | 1n)])),
+      'a configuration past the end': frame(other, victim, Buffer.concat([u64(SNAPSHOT, 48), u64(1, 1, 1, 1, 1n << 60n, 0)])),
+    };
+    for (const [what, bytes] of Object.entries(bad)) assert.ok(await c.sendRaw(victim, bytes), what);
+    // from another founding of the same nodes: it says hello instead of hanging up
+    const stranger = Buffer.concat([Buffer.alloc(56, 7), prefix.subarray(56), vote]);
+    await c.sendRaw(victim, CronCluster.frame(other, victim, stranger, { key: c.key }), 200);
+    assert.equal((await c.status(victim)).term, term);
+    assert.equal(await c.leader(), leader);
+
+    // the same vote sent properly does get through, so it was refused for the right reasons
+    await c.sendRaw(victim, frame(other, victim, vote), 200);
+    assert.ok((await c.status(victim)).term >= term + 100);
+    await c.leader();
+    await c.untilDone(c.minute() + 2);
+  });
+
+  test('whose storage is damaged runs no crons, and still serves HTTP', {}, async (c) => {
+    const { leader } = await begin(c);
+    const [id] = c.others(leader);
+    await c.kill(id);
+    const log = (await readdir(c.node(id).dir)).find((f) => f.startsWith('raft-log-'));
+    const file = path.join(c.node(id).dir, log);
+    const bytes = await readFile(file);
+    bytes[bytes.length - 1] ^= 1;
+    await writeFile(file, bytes);
+    await c.startNode(id);
+    await c.until('it to give up', async () => (await c.status(id))?.state === 'failed');
+    assert.match(c.node(id).output, /is damaged/);
+    await c.untilDone(c.minute() + 2);
+    assert.equal(await c.leader(c.others(id)), leader);
+  });
+
+  test('whose storage is in use leaves it to the process that has it', {}, async (c) => {
+    await begin(c);
+    const n = c.node(1);
+    const first = { child: n.child, exited: n.exited, httpPort: n.httpPort };
+    n.httpPort = await c.freePort();
+    await c.startNode(1);
+    await c.until('the second to give up', async () => (await c.status(1))?.state === 'failed');
+    assert.match(n.output, /can't use the storage/);
+    assert.equal((await c.stop(1)).code, 0);
+    Object.assign(n, first, { exit: null });
+    first.child.once('close', (code, signal) => { n.exit = { code, signal }; });
+    await c.leader();
+    await c.untilDone(c.minute() + 2);
+  });
+
+  test('whose storage fails leaves the crons to the others', {}, async (c) => {
+    const { leader } = await begin(c);
+    await rm(c.node(leader).dir, { recursive: true });
+    await c.until('it to give up', async () => (await c.status(leader))?.state === 'failed');
+    await c.leader(c.others(leader));
+    const from = c.minute() + 1;
+    await c.untilDone(from + 2);
+    assert.ok(c.runs.filter((r) => r.minute >= from).every((r) => r.node !== leader));
   });
 });
 

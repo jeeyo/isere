@@ -13,15 +13,7 @@
 
 include_guard(GLOBAL)
 
-set(ISERE_FEATURES OTEL NODES RAFT STORAGE)
-
-set(ISERE_FEATURE_OTEL_NAME "OpenTelemetry metrics")
-set(ISERE_FEATURE_OTEL_NOTICES "nanopb (Zlib)" "opentelemetry-proto (Apache-2.0)"
-  "librdkafka (BSD-2-Clause)")
-# isère's npm package leaves out what only this needs, so there it isn't suggested
-if(NOT IS_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../3rdparty/nanopb")
-  set(ISERE_FEATURE_OTEL_UNAVAILABLE ON)
-endif()
+set(ISERE_FEATURES NODES RAFT STORAGE)
 
 # turned on by "nodes" in isere.json (cmake/nodes.cmake)
 set(ISERE_FEATURE_NODES_NAME "crons shared by several devices")
@@ -55,7 +47,7 @@ macro(isere_resolve_features)
         set(_by ${ISERE_FEATURE_${_id}_FOR})
         set(_why ", which ${ISERE_FEATURE_${_by}_NAME} needs")
       endif()
-      message(FATAL_ERROR "${TARGET_PLATFORM} can't have ${ISERE_FEATURE_${_id}_NAME}${_why}")
+      message(FATAL_ERROR "${ISERE_BOARD} can't have ${ISERE_FEATURE_${_id}_NAME}${_why}")
     endif()
     if(ISERE_FEATURE_${_id}_UNAVAILABLE)
       message(FATAL_ERROR "isère's npm package can't build ${ISERE_FEATURE_${_id}_NAME}: "
@@ -83,7 +75,7 @@ function(isere_build_summary app out)
   else()
     set(why "chosen; its default is ${default}")
   endif()
-  set(text "isère: ${app} for ${TARGET_PLATFORM}")
+  set(text "isère: ${app} for ${ISERE_BOARD}")
   string(APPEND text "\n     engine      ${ISERE_JS_ENGINE} (${why})")
   if(CMAKE_BUILD_TYPE)
     string(APPEND text "\n     build type  ${CMAKE_BUILD_TYPE}")

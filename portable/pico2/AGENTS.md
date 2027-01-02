@@ -21,7 +21,7 @@ cmake -S . -B build-pico2-quickjs -DISERE_BOARD=pico2 -DISERE_JS_ENGINE=quickjs
 cmake --build build-pico2-quickjs -j
 ```
 
-Put the compiler on `PATH` or set `-DARM_TOOLCHAIN_PATH=/path/to/toolchain/bin`. Builds produce `isere.elf` and `isere.bin` (or the app's target name). The default JerryScript arena is 176 KiB. SWD builds work without picotool. With [picotool](https://github.com/raspberrypi/picotool) 2.1.1 or later installed, set `-DPICO_NO_PICOTOOL=OFF` to enable UF2 output.
+Put the compiler on `PATH` or set `-DARM_TOOLCHAIN_PATH=/path/to/toolchain/bin`. Builds produce `isere.elf` for SWD, and `isere.uf2` to copy to the drive the Pico 2 shows when it is plugged in with BOOTSEL held (or the app's target name). [picotool](https://github.com/raspberrypi/picotool) makes the UF2: install 2.1.1 or later (`brew install picotool`), or the first build of each build directory downloads and compiles it, which needs a C++ compiler for your computer. The default JerryScript arena is 176 KiB.
 
 ### USB IDs
 
@@ -40,7 +40,7 @@ The firmware runs from the same flash chip, so everything stops while a sector i
 To test the storage on a board, flash the probe and read its UART:
 
 ```sh
-cmake -S tests/storage/board -B build-pico2-storage -DISERE_BOARD=pico2 -DDEBUG=ON
+cmake -S tests/storage/board -B build-pico2-storage -DISERE_BOARD=pico2 -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-pico2-storage -j
 ```
 
@@ -67,7 +67,7 @@ The RP2350's watchdog resets the board when the firmware hangs, crashes or can't
 Use a separate debug build for boot, network, application, and runtime logs plus request, cron, and device samples.
 
 ```sh
-cmake -S . -B build-pico2-debug -DISERE_BOARD=pico2 -DDEBUG=ON
+cmake -S . -B build-pico2-debug -DISERE_BOARD=pico2 -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-pico2-debug -j
 ```
 
@@ -106,7 +106,7 @@ node --input-type=module -e '
   testCertificates({ dir: process.env.ISERE_TEST_TLS_DIR, extraIp: process.env.ISERE_TEST_HOST });
 '
 
-cmake -S . -B build-pico2-suite -DISERE_BOARD=pico2 -DISERE_JS_ENGINE=jerryscript -DDEBUG=OFF \
+cmake -S . -B build-pico2-suite -DISERE_BOARD=pico2 -DISERE_JS_ENGINE=jerryscript \
   '-DISERE_APP_DIRS=examples/jwks/app;tests/e2e/app' \
   -DISERE_APP_CA_FILE="$ISERE_TEST_TLS_DIR/ca.pem" \
   -DISERE_HANDLER_TIMEOUT_MS=2000

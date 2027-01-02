@@ -40,7 +40,7 @@ FUZZ=30
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --engine|--runtime) ENGINE="$2"; shift 2 ;;
+    --engine) ENGINE="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --no-valgrind) VALGRIND=0; shift ;;
     --bench-duration) BENCH_DURATION="$2"; shift 2 ;;
