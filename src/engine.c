@@ -10,6 +10,7 @@
 #include "fetch.h"
 #include "socket.h"
 #include "ws.h"
+#include "watchdog.h"
 
 // Every stretch of JS work for a request goes through __run(): it sets the
 // request as current (for CPU and allocation accounting, and so setTimeout and
@@ -131,6 +132,8 @@ isere_request_t *isere_js_find_request(uint32_t id)
 
 int isere_js_should_interrupt(void)
 {
+  // JS that runs is no hang: it is stopped at its deadline, and that of a cron is a minute
+  isere_watchdog_feed();
   return __e.deadline_us != 0 && platform_now_us() >= __e.deadline_us;
 }
 
@@ -396,8 +399,12 @@ static void __on_deadline(isere_timer_t *timer)
 static js_vm_t *__new_warm(void)
 {
   uint32_t phases[ISERE_PHASE_COUNT] = { 0 };
-  js_vm_t *vm = js_vm_new(phases);
+  // for tests: how many instances there may ever be, the first one included
+  static int started = 1;
+  const char *limit = getenv("ISERE_TEST_ENGINES");
+  js_vm_t *vm = limit != NULL && started >= atoi(limit) ? NULL : js_vm_new(phases);
   if (vm != NULL) {
+    started++;
     isere_metrics_js_instance(1);
   }
   // sockets of an earlier instance never reach this one
@@ -405,6 +412,16 @@ static js_vm_t *__new_warm(void)
     __e.generation = 1;
   }
   return vm;
+}
+
+void isere_engine_ensure(void)
+{
+  if (__e.warm == NULL) {
+    __e.warm = __new_warm();
+  }
+  // Without an engine every handler answers 500. If memory is too fragmented for one, a reset
+  // is the only way out.
+  isere_watchdog_set_working(__e.warm != NULL);
 }
 
 // After every stretch: if the instance died (JerryScript out of heap), fail every
@@ -449,9 +466,7 @@ static int __after_run(js_vm_t *vm)
     isere_metrics_js_instance(0);
     // a board may not have had room for both. Take the place of the one just freed now: once
     // anything else is allocated in it, no piece large enough may ever be free again
-    if (__e.warm == NULL) {
-      __e.warm = __new_warm();
-    }
+    isere_engine_ensure();
   }
   return 1;
 }
@@ -473,9 +488,7 @@ int isere_engine_dispatch(isere_request_t *req)
   uint64_t limit_ms = req->ended != NULL ? req->limit_ms : __e.timeout_ms;
   req->deadline_us = platform_now_us() + limit_ms * 1000;
 
-  if (__e.warm == NULL) {
-    __e.warm = __new_warm();
-  }
+  isere_engine_ensure();
   if (__e.warm == NULL) {
     req->engine = NULL;
     isere_free(st);

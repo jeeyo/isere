@@ -233,6 +233,7 @@ On the FRDM-K64F (Cortex-M4F at 120 MHz, 256 KB of SRAM):
 - **Source text is cheap, objects are not.** The app's source sits in flash, but compiling it puts bytecode and every string literal into the JS heap, and every object, array element and property costs heap. Large tables written as object or array literals are the usual way to run out: a 3,600-entry dictionary of short strings took about 600 KB. Keep big data out of JS objects: put it in an asset and read only the slice a request needs, compute it, or fetch it.
 - `index.js` and everything it imports is loaded once, at boot, and stays resident.
 - When JerryScript runs out of heap, the request gets a 500 and isère replaces the engine instance (module state is lost). Out-of-C-memory answers 503.
+- **A watchdog resets a board that can't serve any more**: one that hangs or crashes, or has no room left to start a JS engine for 15 seconds. Module state is lost and the board boots as usual. `device.watchdog_reset` in `/__metrics` is `true` after such a reset. Slow JavaScript doesn't trigger it, since handlers and crons have their own deadlines.
 
 ## Data in flash (assets)
 

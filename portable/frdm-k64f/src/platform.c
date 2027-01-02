@@ -49,6 +49,21 @@ void platform_init()
          (unsigned long)(SystemCoreClock / 1000000), isere_build_id, (unsigned)__heap_size);
 }
 
+void platform_watchdog_start(uint32_t timeout_ms)
+{
+  board_watchdog_start(timeout_ms);
+}
+
+void platform_watchdog_feed(void)
+{
+  board_watchdog_feed();
+}
+
+int platform_watchdog_caused_reset(void)
+{
+  return board_watchdog_caused_reset();
+}
+
 void platform_exit(int code)
 {
   // firmware doesn't exit; the httpd task just ends

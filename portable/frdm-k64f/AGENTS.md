@@ -70,13 +70,13 @@ After that, each request logs one NDJSON line. If it stops at `link up` and neve
 
 ## Debugging
 
-**Faults print and halt.** A hard fault (and MemManage, BusFault, UsageFault, unexpected interrupts) prints `isere: hard fault` with `pc`, `lr`, `psr`, `r0`, `r1`, `r12`, `cfsr`, `hfsr`, `mmfar`, `bfar` and the task name, then halts (`src/syscalls.c`). A stack overflow prints `isere: stack overflow in task <name>` (`configCHECK_FOR_STACK_OVERFLOW 2`). Map `pc` and `lr` to source with:
+**Faults print and stop.** A hard fault (and MemManage, BusFault, UsageFault, unexpected interrupts) prints `isere: hard fault` with `pc`, `lr`, `psr`, `r0`, `r1`, `r12`, `cfsr`, `hfsr`, `mmfar`, `bfar` and the task name, then stops (`src/syscalls.c`). The watchdog resets the board within 15 seconds, unless a debugger has halted it. To keep a stopped board as it is, set a breakpoint on `board_fault`, or build with `-DISERE_BOARD_ENV=ISERE_WATCHDOG_MS=0`. A stack overflow prints `isere: stack overflow in task <name>` (`configCHECK_FOR_STACK_OVERFLOW 2`). Map `pc` and `lr` to source with:
 
 ```sh
 arm-none-eabi-addr2line -f -e build-k64f/<target>.elf 0x<pc> 0x<lr>
 ```
 
-**A board that reboots by itself, with no fault printed,** isn't crashing: ask the chip why it reset. The Reset Control Module keeps the cause; read it over SWD without halting:
+**A board that reboots by itself, with no fault printed,** may have been reset by the watchdog, or have a power problem: ask the chip why it reset. The Reset Control Module keeps the cause; read it over SWD without halting:
 
 ```sh
 openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
@@ -87,7 +87,7 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 |---|---|---|
 | SRS0 | `0x80` POR | power-on: the supply went away |
 | SRS0 | `0x40` PIN | the reset pin: the reset button, or OpenSDA resetting the target (also what `reset run` does) |
-| SRS0 | `0x20` WDOG | watchdog |
+| SRS0 | `0x20` WDOG | isère's watchdog: the firmware hung, crashed or couldn't start a JS engine. `device.watchdog_reset` in `/__metrics` is `true`, and the boot log says so |
 | SRS0 | `0x04` LOC, `0x08` LOL | clock lost |
 | SRS0 | `0x02` LVD | low-voltage detect: the supply sagged |
 | SRS1 | `0x04` SW, `0x02` LOCKUP, `0x08` MDM_AP | software reset, core lockup, debugger reset |

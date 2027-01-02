@@ -8,7 +8,7 @@ target_include_directories(isere_core PRIVATE "${PICO_TINYUSB_PATH}/src")
 target_compile_definitions(isere_core PRIVATE PICO2_USB_VID=${PICO2_USB_VID} PICO2_USB_PID=${PICO2_USB_PID})
 target_link_libraries(isere_core PUBLIC lwipallapps lwipcore)
 # The SDK's implementation targets carry sources; build those in the executable.
-target_link_libraries(isere_core PRIVATE pico_stdlib_headers pico_rand_headers pico_unique_id_headers hardware_flash_headers)
+target_link_libraries(isere_core PRIVATE pico_stdlib_headers pico_rand_headers pico_unique_id_headers hardware_flash_headers hardware_watchdog_headers)
 
 string(REPLACE "\\" "\\\\" PICO2_BOARD_ENV_C "${ISERE_BOARD_ENV}")
 string(REPLACE "\"" "\\\"" PICO2_BOARD_ENV_C "${PICO2_BOARD_ENV_C}")
@@ -16,7 +16,7 @@ configure_file("${PICO2_DIR}/board_env.h.in" "${CMAKE_CURRENT_BINARY_DIR}/pico2/
 target_include_directories(isere_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/pico2")
 
 function(isere_platform_target tgt)
-  target_link_libraries(${tgt} PRIVATE pico_stdlib pico_rand pico_unique_id tinyusb_device)
+  target_link_libraries(${tgt} PRIVATE pico_stdlib pico_rand pico_unique_id hardware_watchdog tinyusb_device)
   target_compile_definitions(${tgt} PRIVATE PICO_STDOUT_MUTEX=0 PICO_MALLOC_PANIC=0 PICO_USE_MALLOC_MUTEX=0)
   if(ISERE_WITH_STORAGE)
     math(EXPR storage_size "${ISERE_STORAGE_KB} * 1024")

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "FreeRTOS.h"
 #include "httpd.h"
@@ -42,6 +43,56 @@ static uint64_t __clock_ns(clockid_t id)
   struct timespec ts;
   clock_gettime(id, &ts);
   return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+// A thread stands in for the hardware, to test what src/watchdog.c does with it: it ends the
+// process as a reset would, without asking anyone.
+#define WATCHDOG_EXIT_CODE 70
+static uint64_t __watchdog_timeout_us;
+static uint64_t __watchdog_fed_us;  // atomic
+
+static void *__watchdog(void *arg)
+{
+  (void)arg;
+  for (;;) {
+    nanosleep(&(struct timespec){ .tv_nsec = 20 * 1000000 }, NULL);
+    uint64_t fed = __atomic_load_n(&__watchdog_fed_us, __ATOMIC_RELAXED);
+    if (platform_now_us() > fed + __watchdog_timeout_us) {
+      static const char msg[] = "[platform] the watchdog ends the process\n";
+      if (write(STDERR_FILENO, msg, sizeof(msg) - 1) < 0) {
+        // nothing to be done about it
+      }
+      _exit(WATCHDOG_EXIT_CODE);
+    }
+  }
+  return NULL;
+}
+
+void platform_watchdog_start(uint32_t timeout_ms)
+{
+  __watchdog_timeout_us = (uint64_t)timeout_ms * 1000;
+  platform_watchdog_feed();
+  // FreeRTOS's signals are for its own threads
+  sigset_t all, before;
+  sigfillset(&all);
+  pthread_sigmask(SIG_BLOCK, &all, &before);
+  pthread_t thread;
+  if (pthread_create(&thread, NULL, __watchdog, NULL) == 0) {
+    pthread_detach(thread);
+  } else {
+    fprintf(stderr, "[platform] could not start the watchdog\n");
+  }
+  pthread_sigmask(SIG_SETMASK, &before, NULL);
+}
+
+void platform_watchdog_feed(void)
+{
+  __atomic_store_n(&__watchdog_fed_us, platform_now_us(), __ATOMIC_RELAXED);
+}
+
+int platform_watchdog_caused_reset(void)
+{
+  return 0;
 }
 
 void platform_exit(int code)

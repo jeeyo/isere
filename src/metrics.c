@@ -461,10 +461,10 @@ char *isere_metrics_json(size_t *len)
 
   __append(&b, "{\"build\":\"%s\",\"engine\":\"%s\",\"metrics_enabled\":%s,",
     isere_build_id, ISERE_ENGINE_NAME, __m.enabled ? "true" : "false");
-  __append(&b, "\"device\":{\"uptime_ms\":%" PRIu64 ",\"cpu_utilisation\":%.4f,\"heap_size\":%zu,"
+  __append(&b, "\"device\":{\"uptime_ms\":%" PRIu64 ",\"watchdog_reset\":%s,\"cpu_utilisation\":%.4f,\"heap_size\":%zu,"
     "\"heap_free\":%zu,\"heap_min_free\":%zu,\"heap_in_use\":%zu,\"heap_peak\":%zu,\"allocations\":%" PRIu64
     ",\"httpd_stack_used\":%zu,\"event_loop_lag_us\":%" PRIu64 ",\"event_loop_max_lag_us\":%" PRIu64 "},",
-    (now - __m.boot_us) / 1000, __m.cpu_utilisation, mem.heap_size, isere_mem_free(), isere_mem_min_free(),
+    (now - __m.boot_us) / 1000, platform_watchdog_caused_reset() ? "true" : "false", __m.cpu_utilisation, mem.heap_size, isere_mem_free(), isere_mem_min_free(),
     mem.in_use, mem.peak_in_use, mem.allocations, platform_stack_used(), __m.loop_lag_us, __m.loop_max_lag_us);
 
   __append(&b, "\"boot\":{\"to_first_request_ms\":%.3f,\"phases_us\":{",

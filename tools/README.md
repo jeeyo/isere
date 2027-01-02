@@ -87,6 +87,8 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `ISERE_JS_LAZY=0` | load all of the prelude up front |
 | `ISERE_HANDLER_TIMEOUT_MS` | handler deadline (default 5000) |
 | `ISERE_CRON_LIMIT_MS` | how long a cron's run may take (default 60000) |
+| `ISERE_WATCHDOG_MS` | how long the server may hang or be without a JS engine before the watchdog resets a board (default 15000; 0 turns it off). On Linux it is off by default, and ends the process with exit code 70 |
+| `ISERE_TEST_ENGINES` | for tests: how many JS engine instances may be started, after which none can be |
 | `ISERE_TEST_SCHEDULED=1` | `GET /__scheduled?cron=<expression>&time=<ms>` starts a run, for whoever can reach the server: for development only |
 | `ISERE_CRON_CLOCK=<start>,<speed>` | for tests: the crons' clock counts from `<start>` (Unix time in ms) at `<speed>` times real time; at 0 no minute comes |
 | `ISERE_NODE` | which of `nodes` in `isere.json` this one is, where its address doesn't tell |
@@ -112,6 +114,7 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `loopback.test.mjs` | verifying through the server's own endpoint with the connection pool full (criterion 4) |
 | `cleanup.test.mjs` | one test per way a request can leave something behind in the engine (the heaps must not grow with it), plus a clean shutdown (criterion 10) |
 | `load.test.mjs` | 1, 2 and 4 concurrent clients over a mix of endpoints, keep-alive and not |
+| `watchdog.test.mjs` | the watchdog ends a server that hangs in C or can't start a JS engine again, and leaves idle, busy and recovered ones alone |
 | `endurance.test.mjs` | 45,000 requests, past where JerryScript used to hang, with the heap ending where it started |
 | `leak.test.mjs` | valgrind: memory errors, and lost or retained memory that grows with the request count |
 

@@ -69,6 +69,41 @@ uint32_t board_tick_hz(void)
   return CLOCK_GetFreq(kCLOCK_BusClk);
 }
 
+// The WDOG, counting the 1 kHz low-power oscillator so that it doesn't depend on the clocks
+// the firmware sets up. SystemInit() turned it off and left it open to changes.
+void board_watchdog_start(uint32_t timeout_ms)
+{
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  // the two keys within 20 bus cycles of each other, then everything else within 256
+  WDOG->UNLOCK = WDOG_UNLOCK_WDOGUNLOCK(0xC520);
+  WDOG->UNLOCK = WDOG_UNLOCK_WDOGUNLOCK(0xD928);
+  __NOP();
+  __NOP();
+  WDOG->PRESC = 0;  // no division; 5 after a reset
+  WDOG->TOVALH = (uint16_t)(timeout_ms >> 16);
+  WDOG->TOVALL = (uint16_t)timeout_ms;
+  // goes on in wait and stop modes, stands still while a debugger halts the core (DBGEN)
+  WDOG->STCTRLH = WDOG_STCTRLH_WAITEN_MASK | WDOG_STCTRLH_STOPEN_MASK | WDOG_STCTRLH_ALLOWUPDATE_MASK
+    | WDOG_STCTRLH_WDOGEN_MASK | 0x0100U;
+  __set_PRIMASK(primask);
+}
+
+void board_watchdog_feed(void)
+{
+  // the second write has to follow within 20 bus cycles, or the chip is reset
+  uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  WDOG->REFRESH = WDOG_REFRESH_WDOGREFRESH(0xA602);
+  WDOG->REFRESH = WDOG_REFRESH_WDOGREFRESH(0xB480);
+  __set_PRIMASK(primask);
+}
+
+int board_watchdog_caused_reset(void)
+{
+  return (RCM->SRS0 & RCM_SRS0_WDOG_MASK) != 0;
+}
+
 void board_random(void *buf, size_t len)
 {
   RNGA_GetRandomData(RNG, buf, len);

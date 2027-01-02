@@ -4,6 +4,7 @@
 
 #include "lfs.h"
 #include "block_device.h"
+#include "watchdog.h"
 
 // include/storage.h on a board's block device (include/block_device.h), with the library
 // littlefs (3rdparty/littlefs).
@@ -107,6 +108,8 @@ static int __sync(void)
 // anything is written.
 static int __erase(uint32_t sector)
 {
+  // up to 0.4 s each, and setting up the storage takes one for every sector
+  isere_watchdog_feed();
   if (!__s.device.foreign) {
     return __s.failed ? ISERE_BLOCK_DEVICE_FAILED : __noted(isere_block_device_erase(sector));
   }

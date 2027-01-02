@@ -43,4 +43,12 @@ size_t platform_heap_size(void);
 void platform_stack_watch(size_t stack_bytes);
 size_t platform_stack_used(void);
 
+// The hardware watchdog, which resets the board when platform_watchdog_feed() hasn't been
+// called for timeout_ms (src/watchdog.c). It should stand still while a debugger has the
+// processor halted. A port without one leaves these empty.
+void platform_watchdog_start(uint32_t timeout_ms);
+void platform_watchdog_feed(void);
+// whether the watchdog is why the board started
+int platform_watchdog_caused_reset(void);
+
 #endif /* ISERE_PLATFORM_H_ */

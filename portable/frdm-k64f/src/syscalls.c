@@ -138,11 +138,12 @@ static void __print_hex(const char *label, uint32_t v)
   board_uart_write_polled(buf, 12);
 }
 
+// Waits for the watchdog. No breakpoint: flashing leaves the chip in debug mode until its power
+// goes, a breakpoint then halts it with no debugger there, and the watchdog stands still.
 __attribute__((noreturn)) static void __halt(void)
 {
   __disable_irq();
   for (;;) {
-    __BKPT(0);
   }
 }
 

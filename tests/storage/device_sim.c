@@ -1,4 +1,5 @@
 #include "device_sim.h"
+#include "watchdog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,6 +123,9 @@ int isere_block_device_write(uint32_t offset, const void *buf, size_t len)
   if (sim_off) lose_cache();
   return sim_off;
 }
+
+// src/watchdog.c: there is none here
+void isere_watchdog_feed(void) {}
 
 int isere_block_device_erase(uint32_t sector)
 {
