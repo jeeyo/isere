@@ -1,7 +1,6 @@
 #include "tcp.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "FreeRTOS.h"
@@ -95,8 +94,7 @@ static void __net_task(void *param)
 
   LOCK_TCPIP_CORE();
   sntp_setoperatingmode(SNTP_OPMODE_POLL);
-  const char *ntp_server = getenv("ISERE_NTP_SERVER");
-  sntp_setservername(0, ntp_server != NULL && ntp_server[0] != '\0' ? ntp_server : "pool.ntp.org");
+  sntp_setservername(0, ISERE_NTP_SERVER);
   sntp_init();
   UNLOCK_TCPIP_CORE();
   // JWT expiry needs the time of day; serve without it after 10 s rather than never

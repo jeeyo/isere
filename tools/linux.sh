@@ -40,7 +40,7 @@ FUZZ=30
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --engine|--runtime) ENGINE="$2"; shift 2 ;;
+    --engine) ENGINE="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --no-valgrind) VALGRIND=0; shift ;;
     --bench-duration) BENCH_DURATION="$2"; shift 2 ;;
@@ -122,6 +122,7 @@ log "build $BUILD_ID, engine $ENGINE, results in $RESULTS"
 
 step preflight require_tools cmake make curl node || fail 2 preflight "required tools are missing"
 step features cmake -P "$REPO/tests/cmake/features.cmake" || fail 1 features "cmake/features.cmake is wrong"
+step times cmake -P "$REPO/tests/cmake/times.cmake" || fail 1 times "cmake/times.cmake is wrong"
 
 if [ $SKIP_BUILD -eq 1 ]; then
   # reuse the existing binary, so check against whatever build ID it carries

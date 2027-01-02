@@ -1,11 +1,7 @@
 # the board's settings on isère's core (included by _isere_build_core, after the core exists)
 target_include_directories(isere_core PUBLIC ${K64F_INCLUDE_DIRS})
 target_compile_definitions(isere_core PUBLIC ${K64F_DEFINITIONS})
-# Keep the semicolon-separated assignments and quoted JSON together as one C string.
-string(REPLACE "\\" "\\\\" K64F_BOARD_ENV_C "${ISERE_BOARD_ENV}")
-string(REPLACE "\"" "\\\"" K64F_BOARD_ENV_C "${K64F_BOARD_ENV_C}")
-configure_file("${K64F_DIR}/board_env.h.in" "${CMAKE_CURRENT_BINARY_DIR}/k64f/board_env.h" @ONLY)
-target_include_directories(isere_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/k64f")
+target_compile_definitions(isere_core PRIVATE ISERE_NTP_SERVER="${ISERE_NTP_SERVER}")
 
 # lwIP: the targets lwipcore and lwipallapps
 include(${LWIP_DIR}/src/Filelists.cmake)

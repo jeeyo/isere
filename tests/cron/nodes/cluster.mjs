@@ -1,11 +1,13 @@
-// The cluster of tests/raft/cluster.mjs, of nodes that share the crons of tests/cron/nodes/app.
+// A cluster of isère processes that share the crons of app/.
 // Their clock is fast, and each run tells the recorder here when it starts and ends. Runs reach
 // it whatever happens to the links between the nodes.
 
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 
-import { Cluster, sleep } from '../../raft/cluster.mjs';
+import { Cluster, sleep } from './processes.mjs';
 
 export { sleep };
 
@@ -16,7 +18,6 @@ export const THIRD = '*/3 * * * *';
 
 export class CronCluster extends Cluster {
   static binary = 'isere_cron_nodes';
-  static newEnv = {};
 
   static async start({ takes = 100, speed = 60, ...options } = {}) {
     const recorder = http.createServer();
@@ -46,6 +47,21 @@ export class CronCluster extends Cluster {
   }
 
   address(id) { return `127.0.0.1:${this.node(id).raftPort}`; }
+
+  // what the nodes sign their messages with: the key in the build (tools/raft.sh) and their list,
+  // which goes by address. The IDs in a message count in that order, as the ones here do.
+  get key() {
+    const list = `isere nodes 1 ${this.nodes.map((n) => `${this.address(n.id)},`).join('')}`;
+    return createHmac('sha256', 'for-these-tests-only').update(list).digest();
+  }
+
+  // what precedes every Raft message: the founders' storage IDs, from node `id`'s founding record
+  // (isere_join_state_t), and the sender's clock
+  prefix(id) {
+    const clock = Buffer.alloc(8);
+    clock.writeBigUInt64LE(BigInt(Math.floor(this.clockStart + (Date.now() - this.clockStart) * this.speed)));
+    return Buffer.concat([readFileSync(join(this.node(id).dir, 'raft-join')).subarray(16, 16 + 7 * 8), clock]);
+  }
 
   claimPauseFile(id) { return join(this.node(id).dir, 'pause-after-claim'); }
 

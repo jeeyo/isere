@@ -1,7 +1,8 @@
-// The Linux target's environment: the image tools/linux.sh and portable/linux/AGENTS.md use.
+// The Linux target's environment: the image tools/linux.sh and portable/linux/AGENTS.md use, with
+// an OpenTelemetry Collector for a Pico 2's UART output (portable/pico2/UART.md).
 {
   "name": "isère (Linux)",
-  "build": { "dockerfile": "../tools/linux.Dockerfile", "context": "../tools" },
+  "build": { "dockerfile": "../tools/linux.Dockerfile", "context": "../tools", "target": "devcontainer" },
 
   // at /app, as in the guides' docker run, so build directories work in both: CMake keeps
   // absolute paths in them

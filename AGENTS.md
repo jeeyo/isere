@@ -83,7 +83,7 @@ export default {
 - A handler may also return a plain string (200, `text/plain`). Anything else (an object, `undefined`) answers 500.
 - `Response.json(data, init)`, `request.text()`, `request.json()`, `request.arrayBuffer()` work. Bodies can be strings, `ArrayBuffer`s or typed arrays.
 - Redirects are ordinary responses: `new Response(null, { status: 302, headers: { location: target } })`.
-- A thrown error or a rejected promise answers **500**; a handler that hasn't answered after **5 s** gets **504**, and a busy loop is interrupted at that deadline.
+- A thrown error or a rejected promise answers **500**; a handler that hasn't answered after **5 s** gets **504**, and a busy loop is interrupted at that deadline. `-DISERE_HANDLER_TIMEOUT_MS=<ms>` builds with another.
 - Modules import each other with relative names: `import { verify } from './jwt.js'`. Module-level state (caches, counters) persists across requests; it is lost if the engine instance is replaced after an out-of-memory error.
 - **Work ends with the response.** When a handler responds, isère cancels that request's pending timers and `fetch`es and closes its sockets. `ctx.waitUntil(promise)` does not extend a request (only a [cron's run](#crons) waits for it), so finish everything before responding.
 
@@ -147,7 +147,7 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 | `Uint8Array.fromBase64`, `Uint8Array.fromHex`, and `toBase64()`, `toHex()` on a `Uint8Array` | As in ES2026, with `alphabet` (`base64`, `base64url`), `lastChunkHandling` and `omitPadding`; not `setFromBase64`/`setFromHex`. |
 | `WebSocketPair`, `WebSocket`, `MessageEvent`, `CloseEvent` | Server-side sockets the Workers way: `const [client, server] = Object.values(new WebSocketPair())`, `server.accept()`, `server.addEventListener('message', ...)`, then `return new Response(null, { status: 101, webSocket: client })`. A non-upgrade request answered this way gets 426. `send()` takes strings and bytes; binary messages arrive as `ArrayBuffer`. Messages up to 16 KB (`ISERE_WS_MAX_MESSAGE`), 64 KB queued per socket before it is closed with 1008, a ping every 30 s. Each event gets the handler deadline: a runaway listener closes its socket with 1011, a throwing one is logged. One connection is always kept for plain HTTP, so a board with 4 connections holds 3 sockets. No outgoing sockets (`new WebSocket(url)` throws), no subprotocol negotiation or compression. |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`, `performance.now()` | Timers belong to the request that set them and are cancelled when it responds. |
-| `console.log/info/warn/error` | Output goes to the process streams on Linux and to UART on the FRDM-K64F. On the Pico 2, build with `-DDEBUG=ON` to emit JSON Lines over UART. |
+| `console.log/info/warn/error` | Output goes to the process streams on Linux and to UART on the FRDM-K64F. On the Pico 2, build with `-DCMAKE_BUILD_TYPE=Debug` to emit JSON Lines over UART. |
 | `isere.asset(name)` | A file of the app by its path (`"table.bin"`), read from flash in slices; see below. |
 | `isere.spin(ms)`, `isere.alloc(bytes)` | Calibration helpers; not for apps. |
 
@@ -233,7 +233,7 @@ On the FRDM-K64F (Cortex-M4F at 120 MHz, 256 KB of SRAM):
 - **Source text is cheap, objects are not.** The app's source sits in flash, but compiling it puts bytecode and every string literal into the JS heap, and every object, array element and property costs heap. Large tables written as object or array literals are the usual way to run out: a 3,600-entry dictionary of short strings took about 600 KB. Keep big data out of JS objects: put it in an asset and read only the slice a request needs, compute it, or fetch it.
 - `index.js` and everything it imports is loaded once, at boot, and stays resident.
 - When JerryScript runs out of heap, the request gets a 500 and isère replaces the engine instance (module state is lost). Out-of-C-memory answers 503.
-- **A watchdog resets a board that can't serve any more**: one that hangs or crashes, or has no room left to start a JS engine for 15 seconds. Module state is lost and the board boots as usual. `device.watchdog_reset` in `/__metrics` is `true` after such a reset. Slow JavaScript doesn't trigger it, since handlers and crons have their own deadlines.
+- **A watchdog resets a board that can't serve any more**: one that hangs or crashes, or has no room left to start a JS engine for 15 seconds. Module state is lost and the board boots as usual. `device.watchdog_reset` in `/__metrics` is `true` after such a reset. Slow JavaScript doesn't trigger it, since handlers and crons have their own deadlines. `-DISERE_WATCHDOG_MS=<ms>` builds with another time, and 0 turns it off.
 
 ## Data in flash (assets)
 
@@ -290,7 +290,7 @@ openocd -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg \
 
   It also lists any optional features, why each is there, and the licence notices they add. A feature the board can't have stops the build.
 - The Linux build runs on Linux only (in Docker on a Mac); the board build works on macOS and Linux.
-- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`. `ISERE_WITH_OTEL` needs one: the package leaves out what only it uses.
+- To build against a checkout of isère instead, for a change not released yet: `-DISERE_PATH=<checkout>`.
 - The board is chosen per build directory and can't change in one. The `<target>` name is the first argument of `isere_add_app` in `CMakeLists.txt`.
 
 ### Boards

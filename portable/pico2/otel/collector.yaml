@@ -1,0 +1,26 @@
+# An OpenTelemetry Collector (contrib) that reads what uart_to_otlp.mjs writes, and prints it. To
+# send it on, add an exporter here, or in a file of your own given with a second --config.
+# All three pipelines read the same file, and each takes only its own kind of record.
+receivers:
+  otlpjsonfile:
+    include: ["${env:ISERE_UART_FILE:-build-otel/uart.jsonl}"]
+    start_at: beginning
+
+exporters:
+  debug:
+    verbosity: detailed
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    logs:
+      receivers: [otlpjsonfile]
+      exporters: [debug]
+    metrics:
+      receivers: [otlpjsonfile]
+      exporters: [debug]
+    traces:
+      receivers: [otlpjsonfile]
+      exporters: [debug]

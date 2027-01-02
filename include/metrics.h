@@ -97,12 +97,7 @@ void isere_metrics_js_restart(void);
 
 // Latency buckets preserve four subdivisions per power of two of microseconds.
 #define ISERE_HIST_BUCKETS 128
-#ifdef ISERE_WITH_OTEL
-typedef uint64_t isere_hist_count_t;
-int isere_metrics_bucket(uint64_t us);
-#else
 typedef uint32_t isere_hist_count_t;
-#endif
 
 // How far past its monotonic deadline the event loop serviced a periodic timer.
 void isere_metrics_loop_lag(uint64_t lag_us);

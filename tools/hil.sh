@@ -58,7 +58,7 @@ READY_TIMEOUT=30
 while [ $# -gt 0 ]; do
   case "$1" in
     --board) BOARD="$2"; shift 2 ;;
-    --engine|--runtime) ENGINE="$2"; shift 2 ;;
+    --engine) ENGINE="$2"; shift 2 ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --skip-flash) SKIP_FLASH=1; SKIP_BUILD=1; shift ;;
     --bench-duration) BENCH_DURATION="$2"; shift 2 ;;
@@ -121,7 +121,7 @@ do_build() {
   ( cd "$BUILD_DIR" \
     && cmake "$REPO" -DISERE_BOARD="$BOARD" -DISERE_JS_ENGINE="$ENGINE" -DISERE_BUILD_ID="$BUILD_ID" \
        -DISERE_APP_DIRS="$REPO/examples/jwks/app;$REPO/tests/e2e/app" -DISERE_APP_CA_FILE="$ca_file" \
-       -DISERE_BOARD_ENV="ISERE_HANDLER_TIMEOUT_MS=$timeout_ms" -DISERE_NTP_SERVER="${ISERE_NTP_SERVER:-}" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+       -DISERE_HANDLER_TIMEOUT_MS="$timeout_ms" -DISERE_NTP_SERVER="${ISERE_NTP_SERVER:-}" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) > "$RESULTS/build.log" 2>&1
 }
 

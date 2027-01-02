@@ -24,9 +24,6 @@
 #include "watchdog.h"
 #include "ws.h"
 #include "isere_config.h"
-#ifdef ISERE_RAFT_TEST
-#include "../tests/raft/node.h"
-#endif
 
 // Connection lifecycle:
 //
@@ -600,15 +597,6 @@ static void __handle(httpd_conn_t *conn)
     isere_request_complete(&conn->req);
     return;
   }
-
-#ifdef ISERE_RAFT_TEST
-  if (http_span_is(buf, path, "/__raft")) {
-    __begin_request(conn, ISERE_METRICS_ROUTE_NONE);
-    raft_test_node_handle(&conn->req, buf + conn->head.query.off, conn->head.query.len);
-    isere_request_complete(&conn->req);
-    return;
-  }
-#endif
 
   // a static file at exactly this path, else index.js (the last route, path "*")
   int route = -1;
@@ -1593,12 +1581,6 @@ static void __httpd_task(void *param)
     goto exit;
   }
 
-#ifdef ISERE_RAFT_TEST
-  if (raft_test_node_start(httpd->logger) != 0) {
-    goto exit;
-  }
-#endif
-
   while (!httpd->should_exit) {
     isere_watchdog_feed();
     // bounded so a shutdown request is noticed promptly
@@ -1609,9 +1591,6 @@ static void __httpd_task(void *param)
   failed = 0;
 
 exit:
-#ifdef ISERE_RAFT_TEST
-  raft_test_node_stop();
-#endif
   isere_cron_stop();
   isere_engine_deinit();
   isere_cron_deinit();

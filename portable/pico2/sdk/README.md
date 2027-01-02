@@ -15,7 +15,8 @@ The upstream directory structure is preserved. isère patches
 [`ncm.h`](lib/tinyusb/src/class/net/ncm.h) for data-interface notifications,
 host NTB negotiation and alignment, and receive-buffer handling. The set includes
 the CMake files read during configuration and the sources, headers, linker
-scripts and boot tools used by the build. The SDK's CMake files also reference
+scripts and boot tools used by the build, and what picotool needs to be built
+from it (`src/host` and a few headers). The SDK's CMake files also reference
 some disabled TinyUSB class sources. isère skips the SDK status LED target,
 which needs the PIO assembler.
 
@@ -23,5 +24,5 @@ When updating, take the Pico SDK and its matching TinyUSB revision together.
 Check which local NCM changes the new TinyUSB revision already includes.
 Use a Ninja build of the full upstream SDK and inspect `build.ninja` and
 `ninja -t deps` for the files used by the Pico 2 configuration and build.
-Verify a fresh source build, a build from the npm package, and UF2 output with
-picotool installed. See the [board guide](../AGENTS.md) for the build commands.
+Verify a fresh source build and a build from the npm package, with picotool
+installed and without. See the [board guide](../AGENTS.md) for the build commands.

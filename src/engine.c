@@ -27,6 +27,12 @@
 #define ISERE_HANDLER_TIMEOUT_MS 5000
 #endif
 
+// for tests: how many engine instances there may ever be, the first one included; 0 for any
+// number. For a board, which has no environment: CFLAGS=-DISERE_TEST_ENGINES=1 when configuring.
+#ifndef ISERE_TEST_ENGINES
+#define ISERE_TEST_ENGINES 0
+#endif
+
 typedef struct {
   isere_request_t *req;
   js_vm_t *vm;
@@ -399,10 +405,10 @@ static void __on_deadline(isere_timer_t *timer)
 static js_vm_t *__new_warm(void)
 {
   uint32_t phases[ISERE_PHASE_COUNT] = { 0 };
-  // for tests: how many instances there may ever be, the first one included
   static int started = 1;
-  const char *limit = getenv("ISERE_TEST_ENGINES");
-  js_vm_t *vm = limit != NULL && started >= atoi(limit) ? NULL : js_vm_new(phases);
+  const char *set = getenv("ISERE_TEST_ENGINES");
+  int limit = set != NULL ? atoi(set) : ISERE_TEST_ENGINES;
+  js_vm_t *vm = limit > 0 && started >= limit ? NULL : js_vm_new(phases);
   if (vm != NULL) {
     started++;
     isere_metrics_js_instance(1);

@@ -20,7 +20,7 @@ set(ISERE_FEATURE_B_NOTICES "x (MIT)")
 set(ISERE_FEATURE_C_NOTICES "x (MIT)" "y (BSD)")
 set(ISERE_FEATURE_C_INTERNAL ON)
 set(ISERE_FEATURE_C_DETAIL "64 KB")
-set(TARGET_PLATFORM board)
+set(ISERE_BOARD board)
 set(ISERE_JS_ENGINES one two)
 set(ISERE_JS_ENGINE one)
 
@@ -45,11 +45,15 @@ set(ISERE_WITH_E ON)
 set(ISERE_BOARD_LACKS D)
 set(ISERE_JS_ENGINE two)
 set(CMAKE_BUILD_TYPE Debug)
+set(ISERE_HANDLER_TIMEOUT_MS 1000)
+set(ISERE_WATCHDOG_MS 0)
 isere_resolve_features()
 isere_build_summary("app 1" text)
 expect("${text}" "isère: app 1 for board
      engine      two (chosen; its default is one)
      build type  Debug
+     handlers    1000 ms at most
+     watchdog    off
      with        feature A
      with        feature B (for feature A)
      with        feature C, 64 KB (for feature E)

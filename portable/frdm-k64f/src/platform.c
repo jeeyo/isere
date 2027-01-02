@@ -8,7 +8,6 @@
 #include "task.h"
 
 #include "board.h"
-#include "board_env.h"
 #include "app.h"
 
 // heap_5 regions from the linker script: all of SRAM_L, and SRAM_U between
@@ -31,19 +30,6 @@ void platform_init()
   // unbuffered: a crash report must not be lost in a buffer, and no buffer is allocated
   setvbuf(stdout, NULL, _IONBF, 0);
   setvbuf(stderr, NULL, _IONBF, 0);
-
-  // "NAME=value;NAME=value" from the build (ISERE_BOARD_ENV)
-  static char env[] = ISERE_BOARD_ENV;
-  for (char *item = strtok(env, ";"); item != NULL; item = strtok(NULL, ";")) {
-    char *eq = strchr(item, '=');
-    if (eq != NULL) {
-      *eq = '\0';
-      setenv(item, eq + 1, 1);
-    }
-  }
-  if (ISERE_NTP_SERVER[0] != '\0') {
-    setenv("ISERE_NTP_SERVER", ISERE_NTP_SERVER, 1);
-  }
 
   printf("\nisere: FRDM-K64F, %lu MHz, build %s, heap %u bytes\n",
          (unsigned long)(SystemCoreClock / 1000000), isere_build_id, (unsigned)__heap_size);

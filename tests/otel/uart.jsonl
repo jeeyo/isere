@@ -1,0 +1,16 @@
+ptime_us":25453887,"body":"{\"t\":\"dev\"
+{"v":1,"kind":"log","uptime_us":0,"body":"isere: Pico 2, 150 MHz, build debug, heap 435268 bytes"}
+{"v":1,"kind":"log","uptime_us":438699,"body":"isere: waiting for USB Ethernet"}
+{"v":1,"kind":"log","uptime_us":1104450,"body":"isere: USB Ethernet ready, waiting for DHCP"}
+{"v":1,"kind":"log","uptime_us":21439393,"body":"isere: ip 192.0.2.50"}
+{"v":1,"kind":"log","uptime_us":21484274,"body":"isere: clock set by SNTP"}
+{"v":1,"kind":"log","uptime_us":22421275,"body":"[httpd] isere-jwks 0.1.0 listening on port 8080 (jerryscript)"}
+{"v":1,"kind":"metric","uptime_us":22801276,"body":"{\"t\":\"req\",\"path\":\"(unrouted)\",\"status\":200,\"wall_us\":211,\"cpu_us\":0,\"alloc\":0,\"peak\":0,\"net\":0,\"conn_bytes\":1026,\"call_us\":0}"}
+{"v":1,"kind":"metric","uptime_us":22810000,"body":"{\"t\":\"cron\",\"cron\":\"*/5 * * * *\",\"scheduled_ms\":1798886400000,\"status\":500,\"wall_us\":1500,\"cpu_us\":1200,\"alloc\":300,\"peak\":188000,\"net\":0}"}
+{"v":1,"kind":"metric","uptime_us":22820000,"body":"{\"t\":\"req\",\"path\":\"/long","truncated":true}
+{"v":1,"kind":"metric","uptime_us":22918078,"body":"{\"t\":\"req\",\"path\":\"/\",\"status\":200,\"wall_us\":78065,\"cpu_us\":78591,\"alloc\":5944,\"peak\":188952,\"net\":5760,\"conn_bytes\":957,\"call_us\":78555}"}
+{"v":1,"kind":"metric","uptime_us":22983524,"body":"{\"t\":\"req\",\"path\":\"/nope\",\"status\":404,\"wall_us\":15690,\"cpu_us\":16191,\"alloc\":422,\"peak\":188966,\"net\":-752,\"conn_bytes\":970,\"call_us\":16155}"}
+{"v":1,"kind":"metric","uptime_us":23029062,"body":"{\"t\":\"req\",\"path\":\"(unrouted)\",\"status\":200,\"wall_us\":3147,\"cpu_us\":0,\"alloc\":0,\"peak\":0,\"net\":0,\"conn_bytes\":3683,\"call_us\":0}"}
+{"v":1,"kind":"metric","uptime_us":23421977,"body":"{\"t\":\"dev\",\"uptime_ms\":23421,\"cpu\":0.0499,\"heap_free\":247724,\"heap_min_free\":239176,\"heap_in_use\":187544}"}
+{"v":1,"kind":"metric","uptime_us":24437879,"body":"{\"t\":\"dev\",\"uptime_ms\":24437,\"cpu\":0.0175,\"heap_free\":247724,\"heap_min_free\":239176,\"heap_in_use\":187544}"}
+{"v":1,"kind":"metric","uptime_us":25453887,"body":"{\"t\":\"dev\",\"uptime_ms\":25453,\"cpu\":0.0181,\"heap_free\":247724,\"heap_min_free\":239176,\"heap_in_use\":187544}"}

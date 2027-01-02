@@ -33,7 +33,6 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT "${K64F_CPU_FLAGS} --specs=nosys.specs -Wl,--gc-
 # QuickJS builds, but runs out of memory parsing the prelude
 set(ISERE_JS_ENGINES jerryscript)
 
-set(ISERE_BOARD_LACKS OTEL)
 set(ISERE_BOARD_SUPPORT_DIR "${ISERE_DIR}/portable/common")
 
 # the flash persistent storage is in: its sectors, and how often each can be erased at least
@@ -49,10 +48,6 @@ set(ISERE_CRON_STORAGE_CACHE_SIZE 512)
 # were resident (body, text and JSON copies on top of the ~20 KB prelude). 96 KB, with
 # the smaller network buffers and stacks below, leaves ~85 KB of heap free.
 set(JERRY_GLOBAL_HEAP_SIZE "(96)" CACHE STRING "")
-
-# environment the firmware sets at boot, "NAME=value;NAME=value" (test builds match
-# tests/e2e/lib/target.mjs DEFAULT_ENV, since a board can't be given one)
-set(ISERE_BOARD_ENV "" CACHE STRING "Environment variables set at boot")
 
 # C stack a JS engine may use on the httpd task (ISERE_HTTPD_TASK_STACK_SIZE: 20 KB)
 set(ISERE_JS_STACK_KB 14)

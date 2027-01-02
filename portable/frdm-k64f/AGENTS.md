@@ -33,7 +33,7 @@ cmake --build build-k64f -j
 - isère's own firmware is `build-k64f/isere.elf`; an app's is `build-k64f/<target>.elf` (the first argument of `isere_add_app`). Each build also writes `<target>.bin` (raw image) and `<target>.map`.
 - The link prints memory use per region (`--print-memory-usage`): `m_text` is flash (1 MB), `m_data_2` is SRAM_U. Flash is the limit to watch as an app grows: isère with JerryScript takes about 600 KB.
 - The board is fixed per build directory (the toolchain is cached); use a new directory for another board.
-- `-DISERE_BOARD_ENV="NAME=value;..."` compiles settings in, applied with `setenv()` at boot: a board has no environment variables (`tools/hil.sh` sets the 1 s test deadline this way).
+- `-DISERE_HANDLER_TIMEOUT_MS=<ms>` and `-DISERE_WATCHDOG_MS=<ms>` (0: off) change how long a handler may take and how long the watchdog waits (`tools/hil.sh` sets the 1 s test deadline this way).
 - Configure with `-DISERE_NTP_SERVER=<hostname-or-ip>` to use a reachable local NTP server on networks that block public NTP. The default is `pool.ntp.org`.
 
 ## Flash and run
@@ -70,7 +70,7 @@ After that, each request logs one NDJSON line. If it stops at `link up` and neve
 
 ## Debugging
 
-**Faults print and stop.** A hard fault (and MemManage, BusFault, UsageFault, unexpected interrupts) prints `isere: hard fault` with `pc`, `lr`, `psr`, `r0`, `r1`, `r12`, `cfsr`, `hfsr`, `mmfar`, `bfar` and the task name, then stops (`src/syscalls.c`). The watchdog resets the board within 15 seconds, unless a debugger has halted it. To keep a stopped board as it is, set a breakpoint on `board_fault`, or build with `-DISERE_BOARD_ENV=ISERE_WATCHDOG_MS=0`. A stack overflow prints `isere: stack overflow in task <name>` (`configCHECK_FOR_STACK_OVERFLOW 2`). Map `pc` and `lr` to source with:
+**Faults print and stop.** A hard fault (and MemManage, BusFault, UsageFault, unexpected interrupts) prints `isere: hard fault` with `pc`, `lr`, `psr`, `r0`, `r1`, `r12`, `cfsr`, `hfsr`, `mmfar`, `bfar` and the task name, then stops (`src/syscalls.c`). The watchdog resets the board within 15 seconds, unless a debugger has halted it. To keep a stopped board as it is, set a breakpoint on `board_fault`, or build with `-DISERE_WATCHDOG_MS=0`. A stack overflow prints `isere: stack overflow in task <name>` (`configCHECK_FOR_STACK_OVERFLOW 2`). Map `pc` and `lr` to source with:
 
 ```sh
 arm-none-eabi-addr2line -f -e build-k64f/<target>.elf 0x<pc> 0x<lr>

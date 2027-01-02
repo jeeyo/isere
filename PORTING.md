@@ -42,7 +42,7 @@ isère is built through its CMake API (`cmake/isere.cmake`), for its own firmwar
 Rules for board files:
 - Refer to files through `ISERE_DIR` (isère's root) or `CMAKE_CURRENT_LIST_DIR`, never `CMAKE_SOURCE_DIR` or `CMAKE_CURRENT_SOURCE_DIR`: in an app project those are the app's directories. Inside `isere_platform_target()`, use `CMAKE_CURRENT_FUNCTION_LIST_DIR`.
 - isère's core is an **OBJECT** library, so link-time overrides reach the link: a startup file's vector table, strong interrupt handlers over weak defaults, `syscalls.c` over the C library's stubs.
-- isère creates these targets, so a board or app must not reuse the names: `isere_core`, `isere_quickjs`, `isere_jerry_internal`, `isere_mbedtls`, `isere_littlefs`, `jerry-core`, `jerry-ext`, `amalgam`, `otelproto`, `isere_raft`. A board may add its own: the FRDM-K64F's lwIP is `lwipcore`, `lwipallapps` and `lwipmbedtls`.
+- isère creates these targets, so a board or app must not reuse the names: `isere_core`, `isere_quickjs`, `isere_jerry_internal`, `isere_mbedtls`, `isere_littlefs`, `jerry-core`, `jerry-ext`, `amalgam`, `isere_raft`. A board may add its own: the FRDM-K64F's lwIP is `lwipcore`, `lwipallapps` and `lwipmbedtls`.
 
 ### `platform_features.cmake`
 
@@ -50,7 +50,7 @@ Rules for board files:
 |---|---|
 | `ISERE_JS_ENGINES` | The engines the board can run, `quickjs` and `jerryscript`: `ISERE_JS_ENGINE` must be one of them, and is the first unless given. Required. |
 | `ISERE_BOARD_SUPPORT_DIR` | Shared directory for `logger.c` and `rtc.c` when several ports use the same files. Defaults to the board’s `src/` directory. |
-| `ISERE_BOARD_LACKS` | Optional features ([below](#optional-features)) the board can't have, such as `OTEL`. Asking for one stops the build. |
+| `ISERE_BOARD_LACKS` | Optional features ([below](#optional-features)) the board can't have, such as `STORAGE`. Asking for one stops the build. |
 | `ISERE_JS_STACK_KB` | C stack a JS engine may use, counted from where each stretch of JS work starts. It must be well below the httpd task's stack (see [Stacks](#effective-settings-measure-them)). Deep recursion beyond it raises a `RangeError` instead of overflowing. |
 | `JERRY_GLOBAL_HEAP_SIZE` | JerryScript's arena, in KB. isère keeps one engine instance, so this is allocated once. |
 | `ISERE_QUICKJS_DEFINITIONS`, `ISERE_QUICKJS_OPTIONS` | Compile definitions and options for QuickJS's sources and its binding on this board (see [What each engine needs from a port](#what-each-engine-needs-from-a-port)). |
@@ -233,7 +233,7 @@ The first port to run on hardware found these. Each is now fixed in shared code 
 - **`fetch` to `127.0.0.1` needs a loopback interface.** In lwIP that is `LWIP_HAVE_LOOPIF` and `LWIP_NETIF_LOOPBACK`; the reference verifier fetches its JWKS from `127.0.0.1`.
 - **newlib-nano's `printf` has no `%zu` or 64-bit integers**, which `/__metrics` uses. Link full newlib (drop `--specs=nano.specs`), and give every task that prints a few KB more stack for it.
 - **Size the heap for its largest block, not its total.** On a small heap, a 16 KB request buffer growing to 20 KB needs both at once. httpd now sizes buffers exactly and backs off when memory is fragmented, and answers 503 rather than a truncated 200 or a false 413 when it still can't.
-- **A board can't be given environment variables.** Settings the tests expect (such as the 1 s handler deadline in `tests/e2e/lib/target.mjs`) are compiled in with `ISERE_BOARD_ENV` and applied with `setenv()` at boot.
+- **A board can't be given environment variables.** Settings the tests expect (such as the 1 s handler deadline in `tests/e2e/lib/target.mjs`) are build options (`ISERE_HANDLER_TIMEOUT_MS`), which set the defaults in the code. On Linux the environment goes over them.
 - **Set the wall clock.** JWT expiry needs real time; the K64F port starts SNTP after DHCP and waits up to 10 s for it before serving.
 
 ### Randomness and TLS

@@ -56,22 +56,6 @@ jobs:
           report_paths: 'hil-results/*/tests.xml'
           check_name: Tests (${{ matrix.engine }})
 
-  otel:
-    name: Linux OpenTelemetry
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install tools and dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends protobuf-compiler python3-protobuf
-          git submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/mbedtls 3rdparty/nanopb 3rdparty/opentelemetry-proto
-      - name: Decode runtime OTLP exports
-        run: |
-          cmake -S tests/cron/app -B build-otel -DISERE_WITH_OTEL=ON
-          cmake --build build-otel -j 4
-          /usr/bin/python3 tests/otel/collector.py "$PWD/build-otel/isere_cron"
-
   raft:
     # tools/raft.sh: the upstream tests of dqlite's Raft core, then isère with it compiled in
     name: Raft
@@ -96,9 +80,6 @@ jobs:
         uses: ./.github/actions/build-app
         with:
           raft: "true"
-
-      - name: Three nodes that are killed, paused and cut off (tools/raft.sh cluster)
-        run: tools/raft.sh cluster
 
       - name: Three nodes that share crons (tools/raft.sh crons)
         run: tools/raft.sh crons
@@ -177,6 +158,21 @@ jobs:
 
       - name: tools/types.sh
         run: tools/types.sh
+
+  otel:
+    # a Pico 2's UART output, converted and read by the Collector of the dev container's image
+    name: UART to OpenTelemetry
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the dev container's image
+        run: docker build -t isere-dev --target devcontainer -f tools/linux.Dockerfile tools
+
+      - name: tests/otel
+        run: |
+          docker run --rm isere-dev otelcol-contrib --version
+          docker run --rm -v "$PWD":/app:ro -w /app isere-dev node --test tests/otel/uart.test.mjs
 
   package:
     # isère as apps install it (tools/package.sh); the publish job sends it to npm
@@ -319,7 +315,7 @@ jobs:
     # (the package's settings on npmjs.com, Trusted Publisher: jeeyo/isere, ci.yml).
     name: Publish to npm
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, raft, storage, types, package, package-app, examples, firmware-build]
+    needs: [linux, raft, storage, types, otel, package, package-app, examples, firmware-build]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

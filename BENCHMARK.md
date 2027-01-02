@@ -60,7 +60,7 @@ In the earlier Pico 2 build, each response waited for its request metrics line t
 | 2 | 48 | 132 |
 | 4 | 48 | 133 |
 
-At four connections, the empty endpoint's p50 fell from 62.1 to 22.9 ms and p99 fell from 152.8 to 46.7 ms. The original throughput plateau was already present at one connection. The current Pico 2 build enables UART telemetry with `-DDEBUG=ON`, which also disables core optimization. Use `-DDEBUG=OFF` for benchmarks.
+At four connections, the empty endpoint's p50 fell from 62.1 to 22.9 ms and p99 fell from 152.8 to 46.7 ms. The original throughput plateau was already present at one connection. The current Pico 2 build enables UART telemetry only with `-DCMAKE_BUILD_TYPE=Debug`, which also optimizes less. Use another build type for benchmarks.
 
 With logs off, temporary QuickJS firmware timed the USB path during the empty benchmark. Four-second windows averaged about 0.10–0.12 ms from TX enqueue to the TinyUSB copy callback and 0.42–0.45 ms from USB transfer submission to its completion callback. Raising the USB task priority from 3 to 5 moved four-connection throughput from 176 to 180 req/s in one run per setting. Both timing builds used the same instrumentation and kept HTTP metrics enabled.
 
@@ -72,7 +72,7 @@ We also tested the compiler and HTTP metrics switches. These are eight-second ru
 | Release (-O3), metrics on | 170 | 145 | 27 |
 | Default (-O2), metrics off | 190 | 160 | 28 |
 
-Set `-DISERE_BOARD_ENV=ISERE_METRICS=0` to test the build without request accounting. Release grew the benchmark binary from 1,081 to 1,237 KiB.
+Configure with `CFLAGS=-DISERE_METRICS=0` to test the build without request accounting. Release grew the benchmark binary from 1,081 to 1,237 KiB.
 
 For the soak, the standard QuickJS build rotated through hello, cached verification, static JWKS, the version endpoint, and an expected 404. It completed **5,724 mixed requests** over 60 seconds at **95 req/s**, with zero errors or engine restarts. The lowest reported free heap was **157 KiB**, and HTTP task stack use peaked at **17.1 KiB** of 36 KiB.
 
@@ -109,7 +109,7 @@ Configure a separate build directory for each board and engine. Use `linux`, `fr
 ```sh
 BOARD=pico2
 ENGINE=quickjs
-cmake -S . -B "build-${BOARD}-${ENGINE}" -DISERE_BOARD="$BOARD" -DISERE_JS_ENGINE="$ENGINE" -DDEBUG=OFF \
+cmake -S . -B "build-${BOARD}-${ENGINE}" -DISERE_BOARD="$BOARD" -DISERE_JS_ENGINE="$ENGINE" \
   '-DISERE_APP_DIRS=examples/jwks/app;tests/benchmark/app'
 cmake --build "build-${BOARD}-${ENGINE}" -j
 

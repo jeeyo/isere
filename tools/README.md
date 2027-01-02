@@ -34,60 +34,45 @@ Configuring ends with a summary of what the build will have: the engine, the bui
 |---|---|---|
 | `ISERE_BOARD` | `linux`, `frdm-k64f`, `pico2`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
 | `ISERE_JS_ENGINE` | `quickjs` or `jerryscript` on Linux and Pico 2, `jerryscript` on FRDM-K64F | `quickjs` on Linux, `jerryscript` on the boards |
-| `CMAKE_BUILD_TYPE` | CMake's own: `Debug` for debugging, `RelWithDebInfo`, `Release`, `MinSizeRel` | `RelWithDebInfo` |
+| `CMAKE_BUILD_TYPE` | CMake's own: `Debug` for debugging, `RelWithDebInfo`, `Release`, `MinSizeRel`. A Pico 2 logs over UART only in a `Debug` build | `RelWithDebInfo` |
 
-**Optional features** ([`cmake/features.cmake`](../cmake/features.cmake)):
+**What an app may also set:**
 
-| CMake option | Adds | Default |
+| CMake option | Meaning | Default |
 |---|---|---|
-| `ISERE_WITH_OTEL` | OpenTelemetry metrics (Linux only) | `OFF` |
-| `ISERE_OTEL_HOST`, `ISERE_OTEL_PORT` | where its collector is | `127.0.0.1`, `4318` |
-| `ISERE_WITH_RAFT` | dqlite's Raft core and isère's I/O for it (`src/raft`), for consensus between nodes. Turns on `ISERE_WITH_STORAGE`, and needs `3rdparty/dqlite` | on with `nodes` in `isere.json` |
+| `ISERE_HANDLER_TIMEOUT_MS` | how long a handler may take, in ms | 5000 |
+| `ISERE_WATCHDOG_MS` | how long the server may hang or be without a JS engine before the watchdog resets the board, in ms: 0 turns it off, otherwise at least 2000, and at most 16700 on the Pico 2 | 15000; off on Linux |
 | `ISERE_NODES_KEY` | the key the devices in `isere.json`'s `nodes` share ([AGENTS.md](../AGENTS.md#crons-on-several-devices)); also taken from the environment | none, and then `nodes` stops the build |
-| `ISERE_WITH_STORAGE` | persistent storage for isère itself ([PORTING.md](../PORTING.md#persistent-storage)); on its own it does nothing for an app. On a board it needs `3rdparty/littlefs` | on with `nodes` in `isere.json` |
-| `ISERE_STORAGE_KB` | what a board sets aside for it. Don't change it once a board has used it | 64, or the board's own default |
-
-With OpenTelemetry enabled, Linux sends cumulative metrics to `/v1/metrics` over
-OTLP/HTTP. A Git checkout with `3rdparty/nanopb` and `3rdparty/opentelemetry-proto`,
-`protoc`, and Python's protobuf module are required to build it. The environment can
-override `ISERE_OTEL_HOST` and `ISERE_OTEL_PORT`. Set `ISERE_OTEL_INSTANCE_ID` to identify
-an instance explicitly (otherwise it uses hostname and PID) and `ISERE_OTEL_INTERVAL_MS`
-to change the 15-second export interval. `ISERE_METRICS=0` disables request accounting and export.
-
-The exporter includes device, JS, HTTP, connection, WebSocket, configured cron, and
-cluster metrics when those features are present. It reports HTTP processing duration per
-compiled route, event-loop lag sampled every 100 ms, and cron schedule-to-start delay
-per expression as histograms in seconds. HTTP processing duration starts when request
-handling begins and ends before the response is sent. Cron delay includes any wait for
-a claim or dispatch and excludes manually triggered test runs. The last and maximum loop
-lag and per-cron delay summaries are also available in `/__metrics`.
+| `ISERE_STORAGE_KB` | what a board sets aside for what those devices agree on. Don't change it once a board has used it | 64, or the board's own default |
+| `ISERE_NTP_SERVER` | SNTP hostname or IPv4 address (FRDM-K64F and Pico 2) | `pool.ntp.org` |
+| `PICO2_USB_VID`, `PICO2_USB_PID` | The USB IDs a Pico 2 reports; the defaults are for development | `0xcafe`, `0x40a0` |
 
 **For isère's own development, tests and unusual setups:**
 
 | CMake option | Meaning | Default |
 |---|---|---|
+| `ISERE_PATH` | another isère checkout to build an app with; also taken from the environment | the isère that `isere_import.cmake` is part of |
+| `ISERE_FETCH_FROM_GIT_TAG` | the branch or tag fetched when an app has only a copy of `isere_import.cmake` | `main` |
 | `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F and Pico 2) | `PATH` or `.toolchain/` |
-| `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
-| `ISERE_NTP_SERVER` | SNTP hostname or IPv4 address (FRDM-K64F and Pico 2) | Empty, which uses `pool.ntp.org` unless supplied through `ISERE_BOARD_ENV` |
-| `DEBUG` | Compile isère core with `-O0 -g` and enable UART logs and metric samples on Pico 2 | `OFF` |
-| `PICO2_USB_VID`, `PICO2_USB_PID` | The USB IDs a Pico 2 reports; the defaults are for development | `0xcafe`, `0x40a0` |
-| `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F and Pico 2) | empty |
-| `ISERE_RAFT_TEST` | with `ISERE_WITH_RAFT`: runs a Raft node with test routes at `/__raft`, for `raft.sh cluster`. Not for anything else: the routes are open to everyone | `OFF` |
+| `ISERE_MANIFEST` | another `isere.json` to take `nodes` from; the same as `isere_add_app()`'s `MANIFEST` | the one next to the app's `CMakeLists.txt` |
+| `ISERE_APP_DIRS`, `ISERE_APP_CA_FILE` | app directories (`;`-separated) and CA bundle to embed; isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app`, none |
+| `ISERE_WITH_RAFT` | dqlite's Raft core and isère's I/O for it (`src/raft`). Turns on `ISERE_WITH_STORAGE`, and needs `3rdparty/dqlite` | on with `nodes` in `isere.json` |
+| `ISERE_WITH_STORAGE` | persistent storage for isère itself ([PORTING.md](../PORTING.md#persistent-storage)); on its own it does nothing for an app. On a board it needs `3rdparty/littlefs` | on with `nodes` in `isere.json` |
 
 What the app is and needs goes in its `isere.json`, and what the board needs (memory sizes, engines, network stack) in its `platform_features.cmake`, so neither is an option here.
 
-Older names still work: `JS_RUNTIME` for `ISERE_JS_ENGINE`, `TARGET_PLATFORM` for `ISERE_BOARD`, and `--runtime` for the scripts' `--engine`. `WITH_OTEL`, `OTEL_HOST` and `OTEL_PORT` stop the build and name their replacement.
+Two more are only for measuring and testing isère on a board. They are C macros, given when configuring a new build directory: `CFLAGS=-DISERE_METRICS=0 cmake ...` leaves out the accounting of requests, and `CFLAGS=-DISERE_TEST_ENGINES=1 cmake ...` is `ISERE_TEST_ENGINES` below.
 
-The same options apply to an app project that includes isère (see [`examples/hello-world`](../examples/hello-world)), which also takes `ISERE_PATH` to build against another isère checkout.
+The same options apply to an app project that includes isère (see [`examples/hello-world`](../examples/hello-world)).
 
 | Environment (Linux) | Meaning |
 |---|---|
 | `ISERE_CONFIG` | JSON merged over `env` from `isere.json`, e.g. `{"jwks_url":"https://…"}` |
 | `ISERE_JS_LAZY=0` | load all of the prelude up front |
-| `ISERE_HANDLER_TIMEOUT_MS` | handler deadline (default 5000) |
+| `ISERE_HANDLER_TIMEOUT_MS` | handler deadline (default 5000, or what it was built with) |
 | `ISERE_CRON_LIMIT_MS` | how long a cron's run may take (default 60000) |
-| `ISERE_WATCHDOG_MS` | how long the server may hang or be without a JS engine before the watchdog resets a board (default 15000; 0 turns it off). On Linux it is off by default, and ends the process with exit code 70 |
+| `ISERE_WATCHDOG_MS` | how long the server may hang or be without a JS engine before the process ends with exit code 70 (off by default, or what it was built with) |
 | `ISERE_TEST_ENGINES` | for tests: how many JS engine instances may be started, after which none can be |
 | `ISERE_TEST_SCHEDULED=1` | `GET /__scheduled?cron=<expression>&time=<ms>` starts a run, for whoever can reach the server: for development only |
 | `ISERE_CRON_CLOCK=<start>,<speed>` | for tests: the crons' clock counts from `<start>` (Unix time in ms) at `<speed>` times real time; at 0 no minute comes |
@@ -99,7 +84,7 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `ISERE_MAX_CONNECTIONS` | connection pool (default 12; the FRDM-K64F has 4) |
 | `ISERE_HEAP_SIZE` | heap budget (default 16 MB) |
 | `ISERE_CA_FILE` | CA bundle for HTTPS `fetch` |
-| `ISERE_METRICS=0`, `ISERE_NDJSON=0`, `ISERE_CPU_CLOCK=thread` | Metrics switches. For Pico 2 firmware, use `-DDEBUG=ON` to enable UART logs and metric samples. |
+| `ISERE_METRICS=0`, `ISERE_NDJSON=0`, `ISERE_CPU_CLOCK=thread` | Metrics switches. Pico 2 firmware logs over UART only when built with `-DCMAKE_BUILD_TYPE=Debug`. |
 
 ## The test suite
 
@@ -119,6 +104,8 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `leak.test.mjs` | valgrind: memory errors, and lost or retained memory that grows with the request count |
 
 `tests/cron` tests crons with an app of its own (`tests/cron/app`): `run.mjs` compares when expressions are due with a second reading of the syntax, over four years, and `scheduled.test.mjs` covers `scheduled()` and the scheduler. `tools/linux.sh` runs both. `tests/cron/nodes` has crons shared by several nodes; `tools/raft.sh crons` runs it.
+
+`tests/otel` checks what a Pico 2's debug build sends over the UART once it is converted to OTLP JSON, and that an OpenTelemetry Collector reads it ([guide](../portable/pico2/UART.md#capture-and-forward-to-opentelemetry)). The Collector part needs `otelcol-contrib`, which the dev container has, and is skipped without it.
 
 `tools/raft.sh` also runs the first-start and storage-loss simulator in `tests/raft/test_join.c`. It uses the real Raft core to check election and log safety under crashes, delayed and dropped messages, partitions and storage erases. It checks that all nodes can vote and commit again when faults stop after formation with a majority's storage intact. A separate run allows erases during formation and loss of a majority and checks safety. To reproduce a failing seed, run `build-raft/raft/raft-join <seed> 1`, with `any` for the second run.
 
@@ -160,7 +147,7 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 |---|---|
 | [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit and cache miss, plus what metrics cost. Use `--scenarios empty` with the benchmark app for an empty response, or `--scenarios mix` for a soak run. Reports p50, p75, p99, average, minimum and maximum client latency. |
 | [`startup.mjs`](startup.mjs) | Boot time and per-request phase timings for each engine and mode (criterion 10). |
-| [`raft.sh`](raft.sh) | dqlite's own tests of its Raft core (`ISERE_WITH_RAFT`), on its simulated cluster, with ASan/UBSan, and isère's store for Raft's state (`src/raft/store.c`) on simulated storage that loses power, littlefs on flash and cards included. On Linux or macOS; needs `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. **`raft.sh cluster`** (Linux) runs three isère processes that agree on a log through `src/raft`, kills, pauses and cuts them off from each other, and checks that nothing acknowledged is lost ([`tests/raft/cluster.test.mjs`](../tests/raft/cluster.test.mjs)); it needs Node.js and takes about a minute after the build. **`raft.sh crons`** does the same to three that share crons, and checks that a scheduled slot starts at most once and later runs resume after faults ([`tests/cron/nodes`](../tests/cron/nodes)). |
+| [`raft.sh`](raft.sh) | dqlite's own tests of its Raft core (`ISERE_WITH_RAFT`), on its simulated cluster, with ASan/UBSan, and isère's store for Raft's state (`src/raft/store.c`) on simulated storage that loses power, littlefs on flash and cards included. On Linux or macOS; needs `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. **`raft.sh crons`** (Linux) runs three isère processes that share crons, kills, pauses and cuts them off from each other, damages their storage and sends them malformed messages, and checks that a scheduled slot starts at most once and later runs resume after faults ([`tests/cron/nodes`](../tests/cron/nodes)); it needs Node.js. |
 | [`package.sh`](package.sh) | Builds the npm package that apps install, into `build-package/`. CI publishes it: [Releasing to npm](#releasing-to-npm). |
 | [`storage.sh`](storage.sh) | Persistent storage (`ISERE_WITH_STORAGE`): `include/storage.h` on files and on simulated flash, cards and drives that lose power ([`tests/storage`](../tests/storage)), and littlefs's own tests with the FRDM-K64F's flash geometry. On Linux or macOS; needs Python's `toml` package (`python3-toml`) or Python 3.15+, and `git submodule update --init 3rdparty/littlefs`. |
 | [`types.sh`](types.sh) | Checks the type declarations in `types/` with TypeScript: `tests/types`, and the example apps with their `jsconfig.json`. Needs only Node. |
@@ -184,7 +171,7 @@ A published version can't be replaced, only followed by another. There is no tok
 `--board pico2` does the same for a Raspberry Pi Pico 2 through its debug probe. Set up its network first ([USB Ethernet guide](../portable/pico2/USB_ETHERNET.md)) and pass its DHCP lease as `BOARD_HOST`. With more than one probe connected, `HIL_PROBE` picks one by its serial number.
 
 One iteration on the FRDM-K64F:
-1. builds the firmware with a unique build ID, the test routes and a 1 s handler deadline (`ISERE_BOARD_ENV`, matching what the Linux test servers get)
+1. builds the firmware with a unique build ID, the test routes and a 1 s handler deadline (`ISERE_HANDLER_TIMEOUT_MS`, 2 s on the Pico 2, matching what the Linux test servers get)
 2. halts the chip through the Kinetis MDM-AP and flashes it over SWD with OpenOCD (`target/kx.cfg`), through the board's OpenSDA CMSIS-DAP interface
 3. records the board's UART output through OpenSDA's virtual COM port, on the same USB cable
 4. reads the board's DHCP address from the `isere: ip A.B.C.D` line it prints (or takes `BOARD_HOST`)

@@ -11,8 +11,6 @@ set(PICO_PLATFORM rp2350-arm-s)
 if(ARM_TOOLCHAIN_PATH)
   set(PICO_TOOLCHAIN_PATH "${ARM_TOOLCHAIN_PATH}")
 endif()
-# The default firmware is flashed through SWD. Set OFF for SDK UF2 output.
-option(PICO_NO_PICOTOOL "Build Pico firmware without picotool" ON)
 include("${PICO_SDK_PATH}/pico_sdk_init.cmake")
 
 macro(isere_platform_init)
@@ -21,7 +19,6 @@ macro(isere_platform_init)
 endmacro()
 
 set(ISERE_JS_ENGINES jerryscript quickjs)
-set(ISERE_BOARD_LACKS OTEL)
 set(ISERE_BOARD_SUPPORT_DIR "${ISERE_DIR}/portable/common")
 # The flash chip persistent storage is in (W25Q32RV): its sectors, and how often each can be
 # erased at least.
@@ -29,7 +26,13 @@ set(ISERE_STORAGE_SECTOR_KB 4)
 set(ISERE_STORAGE_ERASES 100000)
 # Keep a full 32-cron command (including Raft headers) in littlefs metadata.
 set(ISERE_CRON_STORAGE_CACHE_SIZE 512)
-set(PICO2_UART_TELEMETRY "${DEBUG}")
+# The UART log and metrics, in a debug build only: serial output this slow delays requests.
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _build_type)
+if(_build_type STREQUAL "DEBUG")
+  set(PICO2_UART_TELEMETRY ON)
+else()
+  set(PICO2_UART_TELEMETRY OFF)
+endif()
 # What the board calls itself on USB. The defaults are for development: a product needs its own.
 set(PICO2_USB_VID 0xcafe CACHE STRING "USB vendor ID")
 set(PICO2_USB_PID 0x40a0 CACHE STRING "USB product ID")
@@ -38,7 +41,8 @@ foreach(_id PICO2_USB_VID PICO2_USB_PID)
     message(FATAL_ERROR "${_id} must be a 16-bit number such as 0xcafe, not '${${_id}}'")
   endif()
 endforeach()
-set(ISERE_BOARD_ENV "" CACHE STRING "Environment variables set at boot")
+# its watchdog counts up to 2^24 microseconds
+set(ISERE_BOARD_WATCHDOG_MAX_MS 16700)
 # Leave room for a 64 KiB response string beside the resident app and prelude.
 set(JERRY_GLOBAL_HEAP_SIZE "(176)" CACHE STRING "")
 set(ISERE_JS_STACK_KB 16)

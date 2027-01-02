@@ -1,4 +1,6 @@
 include(${LWIP_DIR}/src/Filelists.cmake)
+target_compile_definitions(isere_core PRIVATE PICO2_UART_TELEMETRY=$<BOOL:${PICO2_UART_TELEMETRY}>
+  ISERE_NTP_SERVER="${ISERE_NTP_SERVER}")
 if(PICO2_UART_TELEMETRY)
   target_compile_definitions(isere_core PRIVATE ISERE_UART_RECORDS)
 endif()
@@ -9,11 +11,6 @@ target_compile_definitions(isere_core PRIVATE PICO2_USB_VID=${PICO2_USB_VID} PIC
 target_link_libraries(isere_core PUBLIC lwipallapps lwipcore)
 # The SDK's implementation targets carry sources; build those in the executable.
 target_link_libraries(isere_core PRIVATE pico_stdlib_headers pico_rand_headers pico_unique_id_headers hardware_flash_headers hardware_watchdog_headers)
-
-string(REPLACE "\\" "\\\\" PICO2_BOARD_ENV_C "${ISERE_BOARD_ENV}")
-string(REPLACE "\"" "\\\"" PICO2_BOARD_ENV_C "${PICO2_BOARD_ENV_C}")
-configure_file("${PICO2_DIR}/board_env.h.in" "${CMAKE_CURRENT_BINARY_DIR}/pico2/board_env.h" @ONLY)
-target_include_directories(isere_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/pico2")
 
 function(isere_platform_target tgt)
   target_link_libraries(${tgt} PRIVATE pico_stdlib pico_rand pico_unique_id hardware_watchdog tinyusb_device)
