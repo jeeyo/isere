@@ -40,8 +40,10 @@ Use the Collector's [filelog receiver](https://github.com/open-telemetry/opentel
 receivers:
   filelog/pico2:
     include: [/var/log/isere/pico2.jsonl]
+    start_at: beginning
     operators:
       - type: json_parser
+        on_error: drop
       - type: move
         from: attributes.body
         to: body
