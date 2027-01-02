@@ -35,7 +35,7 @@ The UART runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DH
 
 ## UART output
 
-Boot, network, application, and runtime diagnostics use [JSON Lines on UART](UART.md). Build with `-DISERE_UART_METRICS=ON` to include the request, cron, and device metrics stream. HTTP metrics are enabled by default.
+Boot, network, application, and runtime diagnostics use [JSON Lines on UART](UART.md). Build with `-DISERE_UART_METRIC_SAMPLES=ON` to include the request, cron, and device metrics stream. HTTP metrics are enabled by default.
 
 ## Attach to an existing LAN
 

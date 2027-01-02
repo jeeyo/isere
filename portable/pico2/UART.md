@@ -21,7 +21,7 @@ The firmware buffers incomplete lines per writer to keep FreeRTOS tasks from int
 
 ## Metrics
 
-Enable the stream with `-DISERE_UART_METRICS=ON` when configuring Pico 2 firmware. Request records (`t=req`) report status, elapsed time, CPU time, and allocation and memory figures. Cron records (`t=cron`) report scheduled jobs and their resource use. Device records (`t=dev`) report uptime, CPU utilization as a fraction, and heap in bytes once per second.
+Enable the stream with `-DISERE_UART_METRIC_SAMPLES=ON` when configuring Pico 2 firmware. Request records (`t=req`) report status, elapsed time, CPU time, and allocation and memory figures. Cron records (`t=cron`) report scheduled jobs and their resource use. Device records (`t=dev`) report uptime, CPU utilization as a fraction, and heap in bytes once per second.
 
 The UART metrics stream defaults to off because synchronous request output adds latency at 115200 baud. The HTTP metrics endpoint is available in the default build.
 
