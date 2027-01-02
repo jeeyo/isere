@@ -17,23 +17,26 @@ export default {
 
 ## Build your own app
 
-An app is a directory: `index.js` handles every request, other files in it are treated as static files and served as they are, and `isere.json` at the project root names the app, gives the handler its `env` and says when its cron jobs run.
+Start from the [hello-world template](https://github.com/jeeyo/isere-hello-world) and run `npm install` in the app directory. To add isère to an existing project, run `npm install @jeeyo/isere`. The package supplies the runtime and CMake integration. CMake embeds `app/` in the firmware or Linux executable.
+
+The template includes the CMake setup. For an existing project, add a `CMakeLists.txt` like this.
 
 ```cmake
 cmake_minimum_required(VERSION 3.19)
-include(node_modules/@jeeyo/isere/cmake/isere_import.cmake)    # npm install @jeeyo/isere
+include(node_modules/@jeeyo/isere/cmake/isere_import.cmake)
 project(my_app C CXX ASM)
 isere_init()
 isere_add_app(my_app APP_DIRS app)
 ```
 
+For firmware, run the build for your board from the app directory. Pico 2 requires a package release that includes the port.
+
 ```sh
 cmake -B build-k64f -DISERE_BOARD=frdm-k64f && cmake --build build-k64f
+cmake -B build-pico2 -DISERE_BOARD=pico2 && cmake --build build-pico2
 ```
 
-For Pico 2 firmware, configure with `-DISERE_BOARD=pico2` in a separate build directory. See the [Pico 2 board guide](portable/pico2/AGENTS.md) and the [USB Ethernet guide](portable/pico2/USB_ETHERNET.md) for bridging to a wired LAN on macOS or Linux.
-
-Start with our template [`jeeyo/isere-hello-world`](https://github.com/jeeyo/isere-hello-world) or check out [`examples`](examples).
+For toolchain, flashing, and network setup, see the [FRDM-K64F guide](portable/frdm-k64f/AGENTS.md), the [Pico 2 guide](portable/pico2/AGENTS.md), and the [Pico 2 USB Ethernet guide](portable/pico2/USB_ETHERNET.md).
 
 ## Modules
 
@@ -45,14 +48,14 @@ Start with our template [`jeeyo/isere-hello-world`](https://github.com/jeeyo/ise
 
 The full list of API is in [`AGENTS.md`](AGENTS.md).
 
-## Supported boards
+## Board validation
 
 - [x] Linux simulator
 - [x] NXP FRDM-K64F: Cortex-M4F at 120 MHz, 256 KB SRAM, Ethernet
-- [ ] Raspberry Pi Pico 2: RP2350 Cortex-M33, 520 KB SRAM, USB CDC-NCM. DHCP and HTTP verified through a wired macOS bridge. [Full hardware suite results](BENCHMARK.md#pico-2-waking-usb-on-demand).
+- [ ] Raspberry Pi Pico 2: RP2350 Cortex-M33, 520 KB SRAM, USB CDC-NCM. DHCP, HTTP, and benchmarks verified through a wired macOS bridge. Seven tests failed in the full JerryScript hardware suite. [Hardware suite results](BENCHMARK.md#pico-2-waking-usb-on-demand).
 - [ ] ST NUCLEO-H5E5ZJ: Cortex-M33 at 250 MHz, 1.5 MB SRAM, Ethernet
 
-A board is listed as supported once it passes the same test suite and benchmark on hardware ([PORTING.md](PORTING.md)).
+The checkmark marks completed validation. Hardware ports earn it by passing the full test suite and benchmark on the board. [Port validation guide](PORTING.md#validating-a-port)
 
 ## Apps
 
