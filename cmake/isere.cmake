@@ -295,6 +295,11 @@ function(_isere_build_core)
     ISERE_JS_STACK_SIZE=\(${ISERE_JS_STACK_KB}*1024\)
     __STDC_FORMAT_MACROS=1
     _GNU_SOURCE)
+  foreach(time ISERE_HANDLER_TIMEOUT_MS ISERE_WATCHDOG_MS)
+    if(NOT "${${time}}" STREQUAL "")
+      target_compile_definitions(isere_core PRIVATE ${time}=${${time}})
+    endif()
+  endforeach()
   target_include_directories(isere_core PUBLIC
     ${ISERE_DIR}/include
     ${ISERE_DIR}/portable/include

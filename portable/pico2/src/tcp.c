@@ -1,7 +1,6 @@
 #include "tcp.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "FreeRTOS.h"
@@ -175,10 +174,6 @@ static void usb_task(void *arg)
   unsigned generation = 0;
   ip4_addr_t last_ip = {0};
   uint64_t clock_deadline = 0;
-  const char *ntp = getenv("ISERE_NTP_SERVER");
-  if (!ntp || !*ntp) {
-    ntp = "pool.ntp.org";
-  }
 
   for (;;) {
     tud_task_ext(0, false);
@@ -236,7 +231,7 @@ static void usb_task(void *arg)
         sntp_stop();
         if (!ip4_addr_isany_val(ip)) {
           sntp_setoperatingmode(SNTP_OPMODE_POLL);
-          sntp_setservername(0, ntp);
+          sntp_setservername(0, ISERE_NTP_SERVER);
           sntp_init();
         }
       }

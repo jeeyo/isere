@@ -50,10 +50,6 @@ set(ISERE_CRON_STORAGE_CACHE_SIZE 512)
 # the smaller network buffers and stacks below, leaves ~85 KB of heap free.
 set(JERRY_GLOBAL_HEAP_SIZE "(96)" CACHE STRING "")
 
-# environment the firmware sets at boot, "NAME=value;NAME=value" (test builds match
-# tests/e2e/lib/target.mjs DEFAULT_ENV, since a board can't be given one)
-set(ISERE_BOARD_ENV "" CACHE STRING "Environment variables set at boot")
-
 # C stack a JS engine may use on the httpd task (ISERE_HTTPD_TASK_STACK_SIZE: 20 KB)
 set(ISERE_JS_STACK_KB 14)
 

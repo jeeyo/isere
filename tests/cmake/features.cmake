@@ -45,11 +45,15 @@ set(ISERE_WITH_E ON)
 set(ISERE_BOARD_LACKS D)
 set(ISERE_JS_ENGINE two)
 set(CMAKE_BUILD_TYPE Debug)
+set(ISERE_HANDLER_TIMEOUT_MS 1000)
+set(ISERE_WATCHDOG_MS 0)
 isere_resolve_features()
 isere_build_summary("app 1" text)
 expect("${text}" "isère: app 1 for board
      engine      two (chosen; its default is one)
      build type  Debug
+     handlers    1000 ms at most
+     watchdog    off
      with        feature A
      with        feature B (for feature A)
      with        feature C, 64 KB (for feature E)

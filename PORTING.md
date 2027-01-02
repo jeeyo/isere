@@ -233,7 +233,7 @@ The first port to run on hardware found these. Each is now fixed in shared code 
 - **`fetch` to `127.0.0.1` needs a loopback interface.** In lwIP that is `LWIP_HAVE_LOOPIF` and `LWIP_NETIF_LOOPBACK`; the reference verifier fetches its JWKS from `127.0.0.1`.
 - **newlib-nano's `printf` has no `%zu` or 64-bit integers**, which `/__metrics` uses. Link full newlib (drop `--specs=nano.specs`), and give every task that prints a few KB more stack for it.
 - **Size the heap for its largest block, not its total.** On a small heap, a 16 KB request buffer growing to 20 KB needs both at once. httpd now sizes buffers exactly and backs off when memory is fragmented, and answers 503 rather than a truncated 200 or a false 413 when it still can't.
-- **A board can't be given environment variables.** Settings the tests expect (such as the 1 s handler deadline in `tests/e2e/lib/target.mjs`) are compiled in with `ISERE_BOARD_ENV` and applied with `setenv()` at boot.
+- **A board can't be given environment variables.** Settings the tests expect (such as the 1 s handler deadline in `tests/e2e/lib/target.mjs`) are build options (`ISERE_HANDLER_TIMEOUT_MS`), which set the defaults in the code. On Linux the environment goes over them.
 - **Set the wall clock.** JWT expiry needs real time; the K64F port starts SNTP after DHCP and waits up to 10 s for it before serving.
 
 ### Randomness and TLS

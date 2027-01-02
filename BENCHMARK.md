@@ -72,7 +72,7 @@ We also tested the compiler and HTTP metrics switches. These are eight-second ru
 | Release (-O3), metrics on | 170 | 145 | 27 |
 | Default (-O2), metrics off | 190 | 160 | 28 |
 
-Set `-DISERE_BOARD_ENV=ISERE_METRICS=0` to test the build without request accounting. Release grew the benchmark binary from 1,081 to 1,237 KiB.
+Configure with `CFLAGS=-DISERE_METRICS=0` to test the build without request accounting. Release grew the benchmark binary from 1,081 to 1,237 KiB.
 
 For the soak, the standard QuickJS build rotated through hello, cached verification, static JWKS, the version endpoint, and an expected 404. It completed **5,724 mixed requests** over 60 seconds at **95 req/s**, with zero errors or engine restarts. The lowest reported free heap was **157 KiB**, and HTTP task stack use peaked at **17.1 KiB** of 36 KiB.
 

@@ -69,15 +69,18 @@ lag and per-cron delay summaries are also available in `/__metrics`.
 | `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F and Pico 2) | `PATH` or `.toolchain/` |
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
-| `ISERE_NTP_SERVER` | SNTP hostname or IPv4 address (FRDM-K64F and Pico 2) | Empty, which uses `pool.ntp.org` unless supplied through `ISERE_BOARD_ENV` |
+| `ISERE_NTP_SERVER` | SNTP hostname or IPv4 address (FRDM-K64F and Pico 2) | `pool.ntp.org` |
 | `DEBUG` | Compile isère core with `-O0 -g` and enable UART logs and metric samples on Pico 2 | `OFF` |
 | `PICO2_USB_VID`, `PICO2_USB_PID` | The USB IDs a Pico 2 reports; the defaults are for development | `0xcafe`, `0x40a0` |
-| `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F and Pico 2) | empty |
+| `ISERE_HANDLER_TIMEOUT_MS` | how long a handler may take, in ms | 5000 |
+| `ISERE_WATCHDOG_MS` | how long the server may hang or be without a JS engine before the watchdog resets the board, in ms: 0 turns it off, otherwise at least 2000, and at most 16700 on the Pico 2 | 15000; off on Linux |
 | `ISERE_RAFT_TEST` | with `ISERE_WITH_RAFT`: runs a Raft node with test routes at `/__raft`, for `raft.sh cluster`. Not for anything else: the routes are open to everyone | `OFF` |
 
 What the app is and needs goes in its `isere.json`, and what the board needs (memory sizes, engines, network stack) in its `platform_features.cmake`, so neither is an option here.
 
-Older names still work: `JS_RUNTIME` for `ISERE_JS_ENGINE`, `TARGET_PLATFORM` for `ISERE_BOARD`, and `--runtime` for the scripts' `--engine`. `WITH_OTEL`, `OTEL_HOST` and `OTEL_PORT` stop the build and name their replacement.
+Older names still work: `JS_RUNTIME` for `ISERE_JS_ENGINE`, `TARGET_PLATFORM` for `ISERE_BOARD`, and `--runtime` for the scripts' `--engine`. `WITH_OTEL`, `OTEL_HOST` and `OTEL_PORT` stop the build and name their replacement, and so does `ISERE_BOARD_ENV`, which is gone.
+
+Two more are only for measuring and testing isère on a board. They are C macros, given when configuring a new build directory: `CFLAGS=-DISERE_METRICS=0 cmake ...` leaves out the accounting of requests, and `CFLAGS=-DISERE_TEST_ENGINES=1 cmake ...` is `ISERE_TEST_ENGINES` below.
 
 The same options apply to an app project that includes isère (see [`examples/hello-world`](../examples/hello-world)), which also takes `ISERE_PATH` to build against another isère checkout.
 
@@ -85,9 +88,9 @@ The same options apply to an app project that includes isère (see [`examples/he
 |---|---|
 | `ISERE_CONFIG` | JSON merged over `env` from `isere.json`, e.g. `{"jwks_url":"https://…"}` |
 | `ISERE_JS_LAZY=0` | load all of the prelude up front |
-| `ISERE_HANDLER_TIMEOUT_MS` | handler deadline (default 5000) |
+| `ISERE_HANDLER_TIMEOUT_MS` | handler deadline (default 5000, or what it was built with) |
 | `ISERE_CRON_LIMIT_MS` | how long a cron's run may take (default 60000) |
-| `ISERE_WATCHDOG_MS` | how long the server may hang or be without a JS engine before the watchdog resets a board (default 15000; 0 turns it off). On Linux it is off by default, and ends the process with exit code 70 |
+| `ISERE_WATCHDOG_MS` | how long the server may hang or be without a JS engine before the process ends with exit code 70 (off by default, or what it was built with) |
 | `ISERE_TEST_ENGINES` | for tests: how many JS engine instances may be started, after which none can be |
 | `ISERE_TEST_SCHEDULED=1` | `GET /__scheduled?cron=<expression>&time=<ms>` starts a run, for whoever can reach the server: for development only |
 | `ISERE_CRON_CLOCK=<start>,<speed>` | for tests: the crons' clock counts from `<start>` (Unix time in ms) at `<speed>` times real time; at 0 no minute comes |
@@ -184,7 +187,7 @@ A published version can't be replaced, only followed by another. There is no tok
 `--board pico2` does the same for a Raspberry Pi Pico 2 through its debug probe. Set up its network first ([USB Ethernet guide](../portable/pico2/USB_ETHERNET.md)) and pass its DHCP lease as `BOARD_HOST`. With more than one probe connected, `HIL_PROBE` picks one by its serial number.
 
 One iteration on the FRDM-K64F:
-1. builds the firmware with a unique build ID, the test routes and a 1 s handler deadline (`ISERE_BOARD_ENV`, matching what the Linux test servers get)
+1. builds the firmware with a unique build ID, the test routes and a 1 s handler deadline (`ISERE_HANDLER_TIMEOUT_MS`, 2 s on the Pico 2, matching what the Linux test servers get)
 2. halts the chip through the Kinetis MDM-AP and flashes it over SWD with OpenOCD (`target/kx.cfg`), through the board's OpenSDA CMSIS-DAP interface
 3. records the board's UART output through OpenSDA's virtual COM port, on the same USB cable
 4. reads the board's DHCP address from the `isere: ip A.B.C.D` line it prints (or takes `BOARD_HOST`)

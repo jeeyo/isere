@@ -95,6 +95,12 @@ static inline uint64_t __cpu_now(void)
   return __m.thread_clock ? platform_task_cpu_ns() : platform_now_ns();
 }
 
+// 0 turns accounting off, to measure what it costs (criterion 6). For a board, which has no
+// environment: CFLAGS=-DISERE_METRICS=0 when configuring.
+#ifndef ISERE_METRICS
+#define ISERE_METRICS 1
+#endif
+
 static int __env_flag(const char *name, int fallback)
 {
   const char *v = getenv(name);
@@ -107,8 +113,7 @@ static int __env_flag(const char *name, int fallback)
 void isere_metrics_init(uint32_t num_routes, const char *const *methods, const char *const *paths)
 {
   memset(&__m, 0, sizeof(__m));
-  // ISERE_METRICS=0 turns accounting off, to measure what it costs (criterion 6)
-  __m.enabled = __env_flag("ISERE_METRICS", 1);
+  __m.enabled = __env_flag("ISERE_METRICS", ISERE_METRICS);
   __m.ndjson = __m.enabled && __env_flag("ISERE_NDJSON", 1);
   const char *clock = getenv("ISERE_CPU_CLOCK");
   __m.thread_clock = clock != NULL && strcmp(clock, "thread") == 0;

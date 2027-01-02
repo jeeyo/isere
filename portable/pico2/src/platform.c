@@ -13,7 +13,6 @@
 #include "pico/time.h"
 
 #include "app.h"
-#include "board_env.h"
 #if PICO2_UART_TELEMETRY
 #include "pico/stdio_uart.h"
 #include "uart_records.h"
@@ -35,18 +34,6 @@ void platform_init(void)
   pico2_sys_hz = clock_get_hz(clk_sys);
   setvbuf(stdout, NULL, _IONBF, 0);
   setvbuf(stderr, NULL, _IONBF, 0);
-
-  static char env[] = ISERE_BOARD_ENV;
-  for (char *item = strtok(env, ";"); item != NULL; item = strtok(NULL, ";")) {
-    char *eq = strchr(item, '=');
-    if (eq != NULL) {
-      *eq = '\0';
-      setenv(item, eq + 1, 1);
-    }
-  }
-  if (ISERE_NTP_SERVER[0] != '\0') {
-    setenv("ISERE_NTP_SERVER", ISERE_NTP_SERVER, 1);
-  }
 
   // Use the UART switch for the serial stream while keeping HTTP metrics independent.
   setenv("ISERE_NDJSON", PICO2_UART_TELEMETRY ? "1" : "0", 1);

@@ -60,7 +60,7 @@ After DHCP assigns an address, the first boot waits up to ten seconds for SNTP b
 
 ## Watchdog
 
-The RP2350's watchdog resets the board when the firmware hangs, crashes or can't start a JS engine for 15 seconds, and `device.watchdog_reset` in `/__metrics` is `true` afterwards. USB Ethernet reconnects by itself, as after an SWD reset. The watchdog stands still while a debugger halts the core. To keep a crashed board as it is, build with `-DISERE_BOARD_ENV=ISERE_WATCHDOG_MS=0`. The longest it can wait is 16.7 seconds.
+The RP2350's watchdog resets the board when the firmware hangs, crashes or can't start a JS engine for 15 seconds, and `device.watchdog_reset` in `/__metrics` is `true` afterwards. USB Ethernet reconnects by itself, as after an SWD reset. The watchdog stands still while a debugger halts the core. To keep a crashed board as it is, build with `-DISERE_WATCHDOG_MS=0`. The longest it can wait is 16.7 seconds.
 
 ## UART output
 
@@ -109,7 +109,7 @@ node --input-type=module -e '
 cmake -S . -B build-pico2-suite -DISERE_BOARD=pico2 -DISERE_JS_ENGINE=jerryscript -DDEBUG=OFF \
   '-DISERE_APP_DIRS=examples/jwks/app;tests/e2e/app' \
   -DISERE_APP_CA_FILE="$ISERE_TEST_TLS_DIR/ca.pem" \
-  -DISERE_BOARD_ENV=ISERE_HANDLER_TIMEOUT_MS=2000
+  -DISERE_HANDLER_TIMEOUT_MS=2000
 cmake --build build-pico2-suite -j
 ```
 

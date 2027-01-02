@@ -7,7 +7,8 @@
 #                                      ISERE_WITH_RAFT and ISERE_WITH_STORAGE
 #   ISERE_WITH_RAFT
 #   ISERE_WITH_STORAGE, ISERE_STORAGE_KB
-#   ISERE_WITH_OTEL, ISERE_OTEL_HOST, ISERE_OTEL_PORT, DEBUG, ISERE_BUILD_ID, ISERE_BOARD_ENV, ISERE_NTP_SERVER
+#   ISERE_HANDLER_TIMEOUT_MS, ISERE_WATCHDOG_MS
+#   ISERE_WITH_OTEL, ISERE_OTEL_HOST, ISERE_OTEL_PORT, DEBUG, ISERE_BUILD_ID, ISERE_NTP_SERVER
 #
 # Afterwards: project(), then isere_init(), then isere_add_app() (cmake/isere.cmake).
 
@@ -35,6 +36,17 @@ foreach(_old_default IN LISTS _isere_old_defaults)
   endif()
 endforeach()
 
+# removed: it set environment variables at boot, whatever their names
+if(DEFINED ISERE_BOARD_ENV)
+  if(NOT "${ISERE_BOARD_ENV}" STREQUAL "")
+    message(FATAL_ERROR "ISERE_BOARD_ENV was removed. Use -DISERE_HANDLER_TIMEOUT_MS, -DISERE_WATCHDOG_MS "
+      "or -DISERE_NTP_SERVER, and isere.json's env for the app's own settings "
+      "(in an existing build directory, add -U ISERE_BOARD_ENV)")
+  endif()
+  unset(ISERE_BOARD_ENV CACHE)
+  unset(ISERE_BOARD_ENV)
+endif()
+
 # optimised with debug info unless asked otherwise; this applies to the engines and mbedTLS too
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
@@ -61,8 +73,11 @@ endif()
 set(ISERE_CONFIGURED_BOARD "${TARGET_PLATFORM}" CACHE INTERNAL "")
 
 if(TARGET_PLATFORM MATCHES "^(frdm-k64f|pico2)$")
-  set(ISERE_NTP_SERVER "" CACHE STRING "SNTP server hostname or IPv4 address")
-  if(NOT ISERE_NTP_SERVER STREQUAL "" AND NOT ISERE_NTP_SERVER MATCHES "^[A-Za-z0-9][A-Za-z0-9.-]*$")
+  set(ISERE_NTP_SERVER "pool.ntp.org" CACHE STRING "SNTP server hostname or IPv4 address")
+  if(ISERE_NTP_SERVER STREQUAL "")  # as scripts pass it, and the default before
+    set(ISERE_NTP_SERVER "pool.ntp.org" CACHE STRING "SNTP server hostname or IPv4 address" FORCE)
+  endif()
+  if(NOT ISERE_NTP_SERVER MATCHES "^[A-Za-z0-9][A-Za-z0-9.-]*$")
     message(FATAL_ERROR "ISERE_NTP_SERVER must be a hostname or IPv4 address")
   endif()
 endif()
@@ -85,6 +100,16 @@ set(ISERE_BUILD_ID "" CACHE STRING "Build identifier served at /__version")
 
 # the board's toolchain and sizes, before project()
 include("${ISERE_DIR}/portable/${TARGET_PLATFORM}/platform_features.cmake")
+
+# times, in ms. Empty: isère's defaults (src/engine.c, src/watchdog.c) or the board's
+# (isere_config.h). On Linux the environment variables of the same names win.
+include("${ISERE_DIR}/cmake/times.cmake")
+set(ISERE_HANDLER_TIMEOUT_MS "" CACHE STRING "How long a handler may take, in ms (empty: 5000)")
+set(ISERE_WATCHDOG_MS "" CACHE STRING "How long before the watchdog resets, in ms, 0 for never (empty: the board's default)")
+isere_check_times(_error)
+if(_error)
+  message(FATAL_ERROR "${_error}")
+endif()
 
 # the engine: one the board can run (ISERE_JS_ENGINES, set above), by default its first
 if(NOT ISERE_JS_ENGINES)

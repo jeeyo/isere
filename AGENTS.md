@@ -83,7 +83,7 @@ export default {
 - A handler may also return a plain string (200, `text/plain`). Anything else (an object, `undefined`) answers 500.
 - `Response.json(data, init)`, `request.text()`, `request.json()`, `request.arrayBuffer()` work. Bodies can be strings, `ArrayBuffer`s or typed arrays.
 - Redirects are ordinary responses: `new Response(null, { status: 302, headers: { location: target } })`.
-- A thrown error or a rejected promise answers **500**; a handler that hasn't answered after **5 s** gets **504**, and a busy loop is interrupted at that deadline.
+- A thrown error or a rejected promise answers **500**; a handler that hasn't answered after **5 s** gets **504**, and a busy loop is interrupted at that deadline. `-DISERE_HANDLER_TIMEOUT_MS=<ms>` builds with another.
 - Modules import each other with relative names: `import { verify } from './jwt.js'`. Module-level state (caches, counters) persists across requests; it is lost if the engine instance is replaced after an out-of-memory error.
 - **Work ends with the response.** When a handler responds, isère cancels that request's pending timers and `fetch`es and closes its sockets. `ctx.waitUntil(promise)` does not extend a request (only a [cron's run](#crons) waits for it), so finish everything before responding.
 
@@ -233,7 +233,7 @@ On the FRDM-K64F (Cortex-M4F at 120 MHz, 256 KB of SRAM):
 - **Source text is cheap, objects are not.** The app's source sits in flash, but compiling it puts bytecode and every string literal into the JS heap, and every object, array element and property costs heap. Large tables written as object or array literals are the usual way to run out: a 3,600-entry dictionary of short strings took about 600 KB. Keep big data out of JS objects: put it in an asset and read only the slice a request needs, compute it, or fetch it.
 - `index.js` and everything it imports is loaded once, at boot, and stays resident.
 - When JerryScript runs out of heap, the request gets a 500 and isère replaces the engine instance (module state is lost). Out-of-C-memory answers 503.
-- **A watchdog resets a board that can't serve any more**: one that hangs or crashes, or has no room left to start a JS engine for 15 seconds. Module state is lost and the board boots as usual. `device.watchdog_reset` in `/__metrics` is `true` after such a reset. Slow JavaScript doesn't trigger it, since handlers and crons have their own deadlines.
+- **A watchdog resets a board that can't serve any more**: one that hangs or crashes, or has no room left to start a JS engine for 15 seconds. Module state is lost and the board boots as usual. `device.watchdog_reset` in `/__metrics` is `true` after such a reset. Slow JavaScript doesn't trigger it, since handlers and crons have their own deadlines. `-DISERE_WATCHDOG_MS=<ms>` builds with another time, and 0 turns it off.
 
 ## Data in flash (assets)
 

@@ -38,7 +38,8 @@ foreach(_id PICO2_USB_VID PICO2_USB_PID)
     message(FATAL_ERROR "${_id} must be a 16-bit number such as 0xcafe, not '${${_id}}'")
   endif()
 endforeach()
-set(ISERE_BOARD_ENV "" CACHE STRING "Environment variables set at boot")
+# its watchdog counts up to 2^24 microseconds
+set(ISERE_BOARD_WATCHDOG_MAX_MS 16700)
 # Leave room for a 64 KiB response string beside the resident app and prelude.
 set(JERRY_GLOBAL_HEAP_SIZE "(176)" CACHE STRING "")
 set(ISERE_JS_STACK_KB 16)

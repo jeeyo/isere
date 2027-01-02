@@ -5,8 +5,11 @@
 
 #define ISERE_TCP_MAX_CONNECTIONS                 12
 
-// off: whatever runs the process restarts it. ISERE_WATCHDOG_MS in the environment turns it on
+// off: whatever runs the process restarts it. ISERE_WATCHDOG_MS, when building or in the
+// environment, turns it on
+#ifndef ISERE_WATCHDOG_MS
 #define ISERE_WATCHDOG_MS                         0
+#endif
 
 // in words (8 bytes in the POSIX port); PORTING.md (FreeRTOS configuration) has the measurement
 #ifndef ISERE_HTTPD_TASK_STACK_SIZE
