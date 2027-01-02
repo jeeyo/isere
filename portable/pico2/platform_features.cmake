@@ -21,16 +21,34 @@ macro(isere_platform_init)
 endmacro()
 
 set(ISERE_JS_ENGINES jerryscript quickjs)
-set(ISERE_BOARD_LACKS OTEL NODES RAFT STORAGE)
+set(ISERE_BOARD_LACKS OTEL)
 set(ISERE_BOARD_SUPPORT_DIR "${ISERE_DIR}/portable/common")
+# The flash chip persistent storage is in (W25Q32RV): its sectors, and how often each can be
+# erased at least.
+set(ISERE_STORAGE_SECTOR_KB 4)
+set(ISERE_STORAGE_ERASES 100000)
+# Keep a full 32-cron command (including Raft headers) in littlefs metadata.
+set(ISERE_CRON_STORAGE_CACHE_SIZE 512)
 set(PICO2_UART_TELEMETRY "${DEBUG}")
+# What the board calls itself on USB. The defaults are for development: a product needs its own.
+set(PICO2_USB_VID 0xcafe CACHE STRING "USB vendor ID")
+set(PICO2_USB_PID 0x40a0 CACHE STRING "USB product ID")
+foreach(_id PICO2_USB_VID PICO2_USB_PID)
+  if(NOT ${_id} MATCHES "^0x[0-9a-fA-F][0-9a-fA-F]?[0-9a-fA-F]?[0-9a-fA-F]?$")
+    message(FATAL_ERROR "${_id} must be a 16-bit number such as 0xcafe, not '${${_id}}'")
+  endif()
+endforeach()
 set(ISERE_BOARD_ENV "" CACHE STRING "Environment variables set at boot")
 # Leave room for a 64 KiB response string beside the resident app and prelude.
 set(JERRY_GLOBAL_HEAP_SIZE "(176)" CACHE STRING "")
 set(ISERE_JS_STACK_KB 16)
 
 # Use QuickJS's single-threaded build with newlib on the RP2350.
-set(ISERE_QUICKJS_DEFINITIONS EMSCRIPTEN _POSIX_MONOTONIC_CLOCK=200112L)
+# It groups small blocks by size in arenas of 4 KiB, of which an app leaves dozens partly
+# empty, and keeps the source text of every function for toString(). Smaller arenas and no
+# source text (patches/quickjs/0002) leave that memory to requests.
+set(ISERE_QUICKJS_DEFINITIONS EMSCRIPTEN _POSIX_MONOTONIC_CLOCK=200112L
+  JS_ARENA_SIZE=1024 ISERE_NO_FUNCTION_SOURCE)
 set(ISERE_QUICKJS_OPTIONS
   -include "${CMAKE_CURRENT_LIST_DIR}/include/quickjs_compat.h"
   -Wno-incompatible-pointer-types)

@@ -88,10 +88,10 @@ describe('risky handlers', () => {
   });
 
   it('a handler that allocates a lot answers, or fails alone if the engine runs out of heap', async () => {
-    // a few MB: fine for QuickJS on the Linux heap, more than JerryScript's 512 KB arena
+    // a few MB: fine for QuickJS on the Linux heap, more than JerryScript's 512 KB arena or a board has
     for (let i = 0; i < 3; i++) {
       const res = await request(server.url, '/__test/alloc-heavy', { timeoutMs: 10000 });
-      if (server.version.engine === 'jerryscript') assert.ok([200, 500].includes(res.status), `status ${res.status}`);
+      if (isRemote || server.version.engine === 'jerryscript') assert.ok([200, 500].includes(res.status), `status ${res.status}`);
       else assert.equal(res.status, 200);
     }
     await stillServing();

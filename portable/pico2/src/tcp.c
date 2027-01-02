@@ -28,7 +28,7 @@ static volatile bool initialized;
 uint8_t tud_network_mac_address[6];
 static bool ncm_ready;
 static unsigned usb_generation;
-enum { USB_TX_QUEUE_LEN = 8 };
+enum { USB_TX_QUEUE_LEN = 8, USB_DETACH_MS = 500 };
 
 struct tx_frame {
   uint16_t length;
@@ -164,6 +164,11 @@ static void usb_task(void *arg)
     vTaskDelete(NULL);
     return;
   }
+  // After a reset through SWD the host may not have noticed that the device was gone, and keeps
+  // using an interface nothing answers on. Stay off the bus long enough for it to see that.
+  tud_disconnect();
+  vTaskDelay(pdMS_TO_TICKS(USB_DETACH_MS));
+  tud_connect();
   printf("isere: waiting for USB Ethernet\n");
 
   bool link_up = false;

@@ -121,11 +121,11 @@ ISERE_URL=http://<ip>:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mj
 The flash probe uses the same littlefs port as distributed cron and runs without Ethernet:
 
 ```sh
-cmake -S tests/storage/k64f -B build-k64f-storage
+cmake -S tests/storage/board -B build-k64f-storage
 cmake --build build-k64f-storage -j
 ```
 
-Flash `build-k64f-storage/isere_k64f_storage_hil.elf` and watch the UART. The probe writes and syncs 500 numbered records to `hil-probe` in the storage reservation. Reset or power-cycle while it is printing `storage probe synced` lines. The next boot checks the entire recovered record before printing `storage probe recovered` and starting another batch. The recovered sequence must be at least as large as the last sequence reported synced.
+Flash `build-k64f-storage/isere_storage_hil.elf` and watch the UART. The probe writes and syncs 500 numbered records to `hil-probe` in the storage reservation. Reset or power-cycle while it is printing `storage probe synced` lines. The next boot checks the entire recovered record before printing `storage probe recovered` and starting another batch. The recovered sequence must be at least as large as the last sequence reported synced.
 
 For a mixed cluster, use the board's DHCP address and two Linux Raft listeners reachable from the board. The two Linux processes may share an IP address if they use distinct Raft and HTTP ports and distinct `ISERE_STORAGE_DIR` directories. Build the same cron app with the same `ISERE_NODES_KEY` for both platforms, and use the same `nodes` list. If the Linux binaries are in a container, publish their Raft ports on the laptop's LAN interface.
 

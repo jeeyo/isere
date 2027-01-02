@@ -88,6 +88,8 @@ A 64 KiB response built with `String.prototype.repeat()` used to need a second 6
 
 QuickJS completed the smaller benchmark app. With the full end-to-end app, it passed 82 tests, failed 66, and skipped two. The first failures were HTTP 500 responses during crypto and JWT tests. Larger HTTP requests and WebSocket tests subsequently failed as well.
 
+The cause was memory. A 32-bit Arm Linux build (run with `qemu-arm`) fails the same way when its heap is limited to 400 KB. At rest the full app held 342 KB there: QuickJS's half-empty 4 KiB arenas and the source text of functions took about 100 KB of it. With the board's settings since then (1 KiB arenas, no source text, garbage collected earlier) it holds 234 KB, and the suite passes with a 380 KB heap. It has yet to run on the board.
+
 ### FRDM-K64F: CPU cost and steady memory
 
 Moving request preparation into C lowered hello CPU time from 8.42 to 4.98 ms and raised throughput from 110 to 175 req/s in the earlier setup. A 20-minute mixed soak served 79,273 requests with zero HTTP errors or engine restarts. Free heap settled at about 99 KiB.

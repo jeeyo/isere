@@ -4,7 +4,7 @@
 #include "platform.h"
 #include "storage.h"
 
-const char isere_build_id[] = "k64f-storage-hil";
+const char isere_build_id[] = "storage-hil";
 
 static struct {
   uint32_t sequence;

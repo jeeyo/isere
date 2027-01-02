@@ -41,10 +41,18 @@
 #define MEM_SIZE                        (24 * 1024)
 #define PBUF_POOL_SIZE                  16
 /* Four HTTP connections, one listener, four outbound sockets, DHCP and SNTP. */
+#ifdef ISERE_PICO2_RAFT_SOCKETS
+/* Devices that share crons have a listener and sockets to each other besides. */
+#define MEMP_NUM_TCP_PCB                (16 + ISERE_PICO2_RAFT_SOCKETS)
+#define MEMP_NUM_TCP_PCB_LISTEN         3
+#define MEMP_NUM_TCP_SEG                (48 + 2 * ISERE_PICO2_RAFT_SOCKETS)
+#define MEMP_NUM_NETCONN                (13 + ISERE_PICO2_RAFT_SOCKETS)
+#else
 #define MEMP_NUM_TCP_PCB                16
 #define MEMP_NUM_TCP_PCB_LISTEN         2
 #define MEMP_NUM_TCP_SEG                48
 #define MEMP_NUM_NETCONN                12
+#endif
 #define MEMP_NUM_NETBUF                 4
 #define MEMP_NUM_UDP_PCB                4
 #define MEMP_NUM_ARP_QUEUE              8

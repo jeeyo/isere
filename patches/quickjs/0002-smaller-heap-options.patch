@@ -1,0 +1,65 @@
+diff --git a/quickjs.c b/quickjs.c
+index 9347c51..b777d86 100644
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -264,7 +264,9 @@ typedef struct JSMallocState {
+    object. */
+ 
+ #define JS_ARENA_ALIGN             8
++#ifndef JS_ARENA_SIZE
+ #define JS_ARENA_SIZE              4096
++#endif
+ #define JS_ARENA_BLOCK_SIZE_COUNT  31
+ #define JS_ARENA_MAX_SMALL_SIZE    512
+ #define JS_ARENA_FREE_NIL          0xffff
+@@ -25521,6 +25523,17 @@ static __exception int js_parse_class_default_ctor(JSParseState *s,
+ }
+ 
+ 
++static char *js_strndup_source(JSContext *ctx, const char *ptr, int *len)
++{
++#ifdef ISERE_NO_FUNCTION_SOURCE
++    /* keep only the bytecode: toString() then answers as for a native function */
++    *len = 0;
++    return NULL;
++#else
++    return js_strndup(ctx, ptr, *len);
++#endif
++}
++
+ static __exception int js_parse_class(JSParseState *s, bool is_class_expr,
+                                       JSParseExportEnum export_flag)
+ {
+@@ -25934,8 +25947,8 @@ static __exception int js_parse_class(JSParseState *s, bool is_class_expr,
+     /* store the class source code in the constructor. */
+     js_free(ctx, ctor_fd->source);
+     ctor_fd->source_len = s->buf_ptr - class_start_ptr;
+-    ctor_fd->source = js_strndup(ctx, (const char *)class_start_ptr, ctor_fd->source_len);
+-    if (!ctor_fd->source)
++    ctor_fd->source = js_strndup_source(ctx, (const char *)class_start_ptr, &ctor_fd->source_len);
++    if (!ctor_fd->source && ctor_fd->source_len)
+         goto fail;
+ 
+     /* consume the '}' */
+@@ -37754,8 +37767,8 @@ static __exception int js_parse_function_decl2(JSParseState *s,
+             /* the end of the function source code is after the last
+                 token of the function source stored into s->last_ptr */
+             fd->source_len = s->last_ptr - ptr;
+-            fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);
+-            if (!fd->source)
++            fd->source = js_strndup_source(ctx, (const char *)ptr, &fd->source_len);
++            if (!fd->source && fd->source_len)
+                 goto fail;
+ 
+             goto done;
+@@ -37792,8 +37805,8 @@ static __exception int js_parse_function_decl2(JSParseState *s,
+ 
+         /* save the function source code */
+         fd->source_len = s->buf_ptr - ptr;
+-        fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);
+-        if (!fd->source)
++        fd->source = js_strndup_source(ctx, (const char *)ptr, &fd->source_len);
++        if (!fd->source && fd->source_len)
+             goto fail;
+ 
+         if (next_token(s)) {

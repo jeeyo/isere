@@ -192,7 +192,7 @@ They return `ISERE_BLOCK_DEVICE_OK`, `..._BAD_SECTOR` (of a write or erase: isè
 
 How that maps to different devices:
 
-| | Chip's flash (FRDM-K64F) | Flash chip (SPI NOR) | SD card | USB drive |
+| | Chip's flash (FRDM-K64F) | Flash chip (SPI NOR; Pico 2) | SD card | USB drive |
 |---|---|---|---|---|
 | `write_size` | 8 | 256, its page: a smaller one makes writes cross pages, which wrap | 512 | 512 or 4096, as it says |
 | `ISERE_STORAGE_CACHE_SIZE` | 256 (default) | 256 (default) | 512 | its `write_size`, at least 512 |
@@ -202,7 +202,7 @@ How that maps to different devices:
 | `foreign` | 0 | 0 | 1 | 1 |
 | Gone | can't be | `FAILED`, if it doesn't answer in time | `FAILED` | `FAILED` |
 
-Only the FRDM-K64F's exists; the other columns are how the interface is meant to be used, tested on simulated devices.
+The first two exist. The Pico 2's firmware runs from the flash chip it stores on, so nothing else runs while the chip is busy, and its driver reads back what it wrote, since the chip doesn't report a worn sector. The other columns are how the interface is meant to be used, tested on simulated devices.
 
 - **The area** has `ISERE_STORAGE_SIZE` bytes (`ISERE_STORAGE_KB`, 64 unless the board's `platform_features.cmake` sets another default with `set(ISERE_STORAGE_KB ... CACHE STRING "")`). It must be a whole number of sectors, at least 5, so 128 KB sectors need 640 KB. A file larger than `ISERE_STORAGE_CACHE_SIZE`, or than an eighth of a sector, takes whole sectors of its own, and replacing one needs room for both.
 - **Where it goes:** in the flash the firmware is in, at the end, and the port must keep the firmware out of it, as the FRDM-K64F does in its linker script; flashing new firmware should leave it alone. On a card or drive, in a partition of its own, found by its type and never at a fixed place: the free space of someone's file system looks blank too.

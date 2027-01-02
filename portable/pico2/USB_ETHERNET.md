@@ -20,7 +20,7 @@ Use a **wired Ethernet uplink** from the Mac or its dock to the LAN. macOS suppo
 3. Select **isere Pico 2 Ethernet** and the wired LAN adapter. Create the bridge, then open its **Details → TCP/IP** and set **Configure IPv4** to **Using DHCP**.
 4. Find the Pico's lease in the router's DHCP table, usually under `isere-pico2`. In a `-DDEBUG=ON` build, look for `isere: ip <address>` in the UART record body. The address listed for the bridge in Network settings belongs to the Mac. A `169.254.x.x` self-assigned address on the Mac's USB interface before bridging tells you the Mac didn't get a lease on that link.
 
-For example, on the test Mac, `bridge1` contained `en7` (wired LAN) and `en8` (Pico USB Ethernet). The Mac's bridge was `10.0.0.49` and the Pico was `10.0.0.50`. Use the names and lease on your own machine.
+For example, on the test Mac, `bridge1` contained `en7` (wired LAN) and `en8` (Pico USB Ethernet). The Mac's bridge was `192.0.2.49` and the Pico was `192.0.2.50`. Use the names and lease on your own machine.
 
 ```sh
 networksetup -listallhardwareports
@@ -53,7 +53,7 @@ To watch a fresh DHCP exchange while reconnecting USB, run `sudo tcpdump -eni en
 Use the Pico's current lease. These requests can run from the USB host or from another machine on the same wired LAN.
 
 ```sh
-PICO_IP=10.0.0.50
+PICO_IP=192.0.2.50
 curl -fsS "http://$PICO_IP:8080/__version"
 curl -fsS "http://$PICO_IP:8080/__metrics"
 ```
@@ -67,14 +67,14 @@ python3 -m http.server 8000
 Set `LAN_HOST_IP` below to that machine's address. The response from the Pico should contain the server's status and body.
 
 ```sh
-LAN_HOST_IP=10.0.0.49
+LAN_HOST_IP=192.0.2.49
 curl -fsS --get \
   --data-urlencode "url=http://$LAN_HOST_IP:8000/" \
   "http://$PICO_IP:8080/__test/fetch"
 ```
 
-### When HTTP stops after an SWD reset
+### After an SWD reset
 
-We saw a warm OpenOCD reset leave macOS showing the old NCM interface while the Pico rebooted and logged `waiting for USB Ethernet`. At that point the firmware is still waiting for the host to enable NCM, so DHCP has yet to start. Unplug and reconnect the **Pico's USB data cable** to force enumeration, then look up its lease again. A targeted host-side USB reset of the Pico also restored HTTP on the existing bridge in our test. Automatic recovery after a warm reset is still open.
+We saw a warm OpenOCD reset leave macOS showing the old NCM interface while the Pico rebooted and logged `waiting for USB Ethernet`. At that point the firmware is still waiting for the host to enable NCM, so DHCP has yet to start. Unplug and reconnect the **Pico's USB data cable** to force enumeration, then look up its lease again. A targeted host-side USB reset of the Pico also restored HTTP on the existing bridge in our test. The firmware now stays off the USB bus for half a second at each boot, so that the host notices the device was gone and enumerates it again. This still has to be confirmed on hardware. If HTTP doesn't come back, replug the cable.
 
 For flashing, serial logging, and the rest of the hardware checklist, see the [Pico 2 board guide](AGENTS.md).

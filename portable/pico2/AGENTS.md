@@ -1,6 +1,8 @@
 # Raspberry Pi Pico 2
 
-The RP2350 port runs JerryScript by default or QuickJS when selected. It uses upstream FreeRTOS on Arm core 0 and lwIP over TinyUSB CDC-NCM on the Pico's USB device port. The Pico runs its own IPv4 DHCP client and gets its address, subnet, gateway and DNS from the attached network. It can receive HTTP connections on port 8080 and initiate connections with `fetch()` and `isere:sockets`. CI builds firmware with both engines. A Pico 2 on a wired macOS bridge has passed LAN DHCP, inbound and outbound HTTP, USB reconnect and HTTP during an SWD attach. The full JerryScript suite passed on the same setup. The Linux and Windows host setups still need hardware validation. QuickJS passes the smaller benchmark workloads. The full end-to-end app still fails on QuickJS, starting with crypto and JWT requests. Start with a smaller app when measuring QuickJS on the board.
+The RP2350 port runs JerryScript by default or QuickJS when selected. It uses upstream FreeRTOS on Arm core 0 and lwIP over TinyUSB CDC-NCM on the Pico's USB device port. The Pico runs its own IPv4 DHCP client and gets its address, subnet, gateway and DNS from the attached network. It can receive HTTP connections on port 8080 and initiate connections with `fetch()` and `isere:sockets`. CI builds firmware with both engines. A Pico 2 on a wired macOS bridge has passed LAN DHCP, inbound and outbound HTTP, USB reconnect and HTTP during an SWD attach. The full JerryScript suite passed on the same setup.
+
+Not validated on hardware yet: Linux and Windows hosts, the full suite on QuickJS since [its memory use was cut](#quickjs-and-memory), [persistent storage and shared crons](#persistent-storage-and-shared-crons), and [USB reconnecting by itself after an SWD reset](USB_ETHERNET.md#after-an-swd-reset).
 
 ## Build
 
@@ -20,6 +22,29 @@ cmake --build build-pico2-quickjs -j
 ```
 
 Put the compiler on `PATH` or set `-DARM_TOOLCHAIN_PATH=/path/to/toolchain/bin`. Builds produce `isere.elf` and `isere.bin` (or the app's target name). The default JerryScript arena is 176 KiB. SWD builds work without picotool. With [picotool](https://github.com/raspberrypi/picotool) 2.1.1 or later installed, set `-DPICO_NO_PICOTOOL=OFF` to enable UF2 output.
+
+### USB IDs
+
+The board shows up on USB as `cafe:40a0`, which is for development. A product needs a vendor and product ID of its own: set them with `-DPICO2_USB_VID=0x... -DPICO2_USB_PID=0x...`.
+
+### QuickJS and memory
+
+JerryScript has an arena of its own (176 KiB). QuickJS shares the C heap with connections, TLS and `fetch`, so the larger the app, the less is left for requests. The port builds QuickJS with 1 KiB allocation arenas and without the source text of functions, so `toString()` on a function gives `[native code]`, as on JerryScript. Garbage is collected before it takes half of what was free at boot. Read `js.heap_used` and `device.heap_min_free` at `/__metrics` to see what an app leaves.
+
+## Persistent storage and shared crons
+
+[`nodes`](../../AGENTS.md#crons-on-several-devices) in `isere.json` lets several boards share their crons. It keeps what they agreed on in the Pico's flash chip, in `ISERE_STORAGE_KB` (default 64, a multiple of 4) just below the last 4 KiB sector. The last sector stays free because a UF2 file may write to it. Flashing firmware through SWD or UF2 leaves the area alone as long as its size stays the same. Erasing the whole chip loses it.
+
+The firmware runs from the same flash chip, so everything stops while a sector is erased: typically tens of milliseconds, and up to 400 ms by the flash chip's data sheet. USB holds the host off meanwhile.
+
+To test the storage on a board, flash the probe and read its UART:
+
+```sh
+cmake -S tests/storage/board -B build-pico2-storage -DISERE_BOARD=pico2 -DDEBUG=ON
+cmake --build build-pico2-storage -j
+```
+
+`build-pico2-storage/isere_storage_hil.elf` writes and syncs 500 numbered records. Reset or unplug the board while it prints `storage probe synced`. The next boot checks the record, prints `storage probe recovered` with a number at least as large as the last one synced, and goes on.
 
 ## Flash and read the log
 
@@ -58,10 +83,19 @@ See [Ethernet over USB](USB_ETHERNET.md) for the CDC-NCM link, macOS and Linux b
 
 ### Run the full hardware suite
 
+`tools/hil.sh` builds, flashes, waits for the board and runs the suite and a benchmark. Generate the TLS fixture below first, and pass the Pico's DHCP lease:
+
+```sh
+BOARD_HOST=192.0.2.50 tools/hil.sh --board pico2                    # JerryScript
+BOARD_HOST=192.0.2.50 tools/hil.sh --board pico2 --engine quickjs
+```
+
+Set `HIL_PROBE=<serial number>` when more than one debug probe is connected, so that it flashes the right board. The steps by hand follow.
+
 Run this from an isère checkout on a host reachable by the Pico. Replace the example host address with the Mac bridge address or another reachable address on the test machine. Generate the CA before building so the firmware and the TLS test peer use the same fixture. The JWT expiry checks require a synchronized clock. If the Pico cannot reach the default SNTP service, add `-DISERE_NTP_SERVER=<reachable-server>` to the test build.
 
 ```sh
-export ISERE_TEST_HOST=10.0.0.49
+export ISERE_TEST_HOST=192.0.2.49
 export ISERE_TEST_TLS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/isere-tls.XXXXXX")"
 node --input-type=module -e '
   import { testCertificates } from "./tests/e2e/lib/tls.mjs";
@@ -78,6 +112,6 @@ cmake --build build-pico2-suite -j
 Flash `build-pico2-suite/isere.elf` and use the Pico's DHCP lease for `ISERE_URL`. The client connects to the Pico at that address, and the Pico connects back to the TLS fixture at `ISERE_TEST_HOST`.
 
 ```sh
-export ISERE_URL=http://10.0.0.50:8080
+export ISERE_URL=http://192.0.2.50:8080
 node --test --test-concurrency=1 tests/e2e/*.test.mjs
 ```

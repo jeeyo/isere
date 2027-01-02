@@ -5,7 +5,7 @@ Two scripts run the same black-box test suite, `tests/e2e/*.test.mjs`. It's writ
 | Script | Target | Use it |
 |---|---|---|
 | `tools/linux.sh` | Linux build on this machine | first, on every change: about three minutes per iteration, including fuzzing and valgrind |
-| `tools/hil.sh` | a real board: the NXP FRDM-K64F through its OpenSDA port | once the Linux loop is green |
+| `tools/hil.sh` | a real board: the NXP FRDM-K64F through its OpenSDA port, or a Raspberry Pi Pico 2 through a debug probe | once the Linux loop is green |
 
 Both write `hil-results/<build-id>/`, containing:
 - `summary.json`: each step's outcome and timing
@@ -71,6 +71,7 @@ lag and per-cron delay summaries are also available in `/__metrics`.
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
 | `ISERE_NTP_SERVER` | SNTP hostname or IPv4 address (FRDM-K64F and Pico 2) | Empty, which uses `pool.ntp.org` unless supplied through `ISERE_BOARD_ENV` |
 | `DEBUG` | Compile isère core with `-O0 -g` and enable UART logs and metric samples on Pico 2 | `OFF` |
+| `PICO2_USB_VID`, `PICO2_USB_PID` | The USB IDs a Pico 2 reports; the defaults are for development | `0xcafe`, `0x40a0` |
 | `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F and Pico 2) | empty |
 | `ISERE_RAFT_TEST` | with `ISERE_WITH_RAFT`: runs a Raft node with test routes at `/__raft`, for `raft.sh cluster`. Not for anything else: the routes are open to everyone | `OFF` |
 
@@ -177,7 +178,7 @@ A published version can't be replaced, only followed by another. There is no tok
 
 ## `tools/hil.sh`
 
-For Pico 2 hardware checks, use the [board guide](../portable/pico2/AGENTS.md) and [USB Ethernet guide](../portable/pico2/USB_ETHERNET.md).
+`--board pico2` does the same for a Raspberry Pi Pico 2 through its debug probe. Set up its network first ([USB Ethernet guide](../portable/pico2/USB_ETHERNET.md)) and pass its DHCP lease as `BOARD_HOST`. With more than one probe connected, `HIL_PROBE` picks one by its serial number.
 
 One iteration on the FRDM-K64F:
 1. builds the firmware with a unique build ID, the test routes and a 1 s handler deadline (`ISERE_BOARD_ENV`, matching what the Linux test servers get)
@@ -210,5 +211,5 @@ On macOS, a serial port's settings reset when its last handle closes, so `hil.sh
 ```zsh
 tools/hil.sh                                  # FRDM-K64F, JerryScript, full iteration
 tools/hil.sh --no-bench                       # build, flash and tests only
-BOARD_HOST=10.0.0.46 tools/hil.sh --skip-flash  # re-test the firmware already on the board
+BOARD_HOST=192.0.2.46 tools/hil.sh --skip-flash  # re-test the firmware already on the board
 ```

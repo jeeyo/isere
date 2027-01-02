@@ -16,6 +16,14 @@ list(APPEND ISERE_CORE_SOURCES
 if(PICO2_UART_TELEMETRY)
   list(APPEND ISERE_CORE_SOURCES ${PICO2_DIR}/src/uart_records.c)
 endif()
+if(ISERE_WITH_NODES)
+  string(REPLACE "," ";" _pico2_nodes "${ISERE_NODES}")
+  list(LENGTH _pico2_nodes _pico2_node_count)
+  # One socket in each direction per peer, plus room to replace an inbound
+  # connection that is still open when the peer reconnects.
+  math(EXPR _pico2_raft_sockets "2 * (${_pico2_node_count} - 1) + 1")
+  set(LWIP_DEFINITIONS ISERE_PICO2_RAFT_SOCKETS=${_pico2_raft_sockets})
+endif()
 if(ISERE_JS_ENGINE STREQUAL quickjs)
   # Fetching and parsing JWKS needs more C stack with QuickJS.
   set(ISERE_JS_STACK_KB 24)

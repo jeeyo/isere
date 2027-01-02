@@ -9,11 +9,14 @@
 # Boards:
 #   frdm-k64f (default)  NXP FRDM-K64F through its OpenSDA USB port (SWD and UART in one
 #                        cable), Ethernet to the LAN; the address comes from its UART log
+#   pico2                Raspberry Pi Pico 2 through a CMSIS-DAP probe, and its own USB port
+#                        bridged to the LAN (portable/pico2/USB_ETHERNET.md). Its standard
+#                        firmware logs nothing, so set BOARD_HOST to its DHCP lease, which
+#                        stays the same from build to build
 #
 # Usage: tools/hil.sh [options]
-#   --board NAME          frdm-k64f (default)
-#   --engine NAME         jerryscript (default on frdm-k64f, where QuickJS does not fit)
-#                         or quickjs
+#   --board NAME          frdm-k64f (default) or pico2
+#   --engine NAME         jerryscript (default), or quickjs on pico2
 #   --skip-build          flash the existing build in build-<board>-<engine>/
 #   --skip-flash          don't build or flash; test whatever is already running
 #   --bench-duration SEC  wrk duration per concurrency level (default 30)
@@ -23,7 +26,10 @@
 # Environment overrides:
 #   OPENOCD          openocd to use (default: the one on PATH)
 #   HIL_SERIAL       the board's UART device (default: the only /dev/cu.usbmodem*)
-#   BOARD_HOST       board address (frdm-k64f: read from the UART)
+#   HIL_PROBE        serial number of the debug probe to flash through. Set it when several
+#                    are connected, or OpenOCD takes the first
+#   BOARD_HOST       board address (frdm-k64f: read from the UART; pico2: required)
+#   ISERE_NTP_SERVER time server to build in, where the board can't reach pool.ntp.org
 #   ISERE_TEST_TLS_DIR  existing TLS fixture directory; embeds its ca.pem
 #   BOARD_PORT       board HTTP port (default 8080)
 #   HIL_RESULTS_DIR  where results go (default <repo>/hil-results)
@@ -65,7 +71,8 @@ done
 
 case "$BOARD" in
   frdm-k64f) ENGINE="${ENGINE:-jerryscript}" ;;
-  *) echo "unknown board: $BOARD (frdm-k64f)" >&2; exit 2 ;;
+  pico2) ENGINE="${ENGINE:-jerryscript}" ;;
+  *) echo "unknown board: $BOARD (frdm-k64f or pico2)" >&2; exit 2 ;;
 esac
 
 BASE_URL="http://${BOARD_HOST:-unknown}:${BOARD_PORT}"
@@ -92,7 +99,7 @@ find_serial() {
 do_preflight() {
   local tools="curl awk node"
   [ $SKIP_BUILD -eq 1 ] || tools="$tools cmake make"
-  # the K64F build also finds the toolchain in the repository's .toolchain/ folder
+  # the board builds also find the toolchain in the repository's .toolchain/ folder
   if [ $SKIP_BUILD -eq 0 ] && ! ls -d "$REPO"/.toolchain/arm-gnu-toolchain-*/bin >/dev/null 2>&1; then
     tools="$tools arm-none-eabi-gcc"
   fi
@@ -106,12 +113,15 @@ do_preflight() {
 
 do_build() {
   local ca_file=""
+  local timeout_ms=1000
   if [ -n "${ISERE_TEST_TLS_DIR:-}" ]; then ca_file="$ISERE_TEST_TLS_DIR/ca.pem"; fi
+  # some of the suite's outbound TLS handlers take it longer
+  [ "$BOARD" != pico2 ] || timeout_ms=2000
   mkdir -p "$BUILD_DIR"
   ( cd "$BUILD_DIR" \
     && cmake "$REPO" -DISERE_BOARD="$BOARD" -DISERE_JS_ENGINE="$ENGINE" -DISERE_BUILD_ID="$BUILD_ID" \
        -DISERE_APP_DIRS="$REPO/examples/jwks/app;$REPO/tests/e2e/app" -DISERE_APP_CA_FILE="$ca_file" \
-       -DISERE_BOARD_ENV="ISERE_HANDLER_TIMEOUT_MS=1000" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+       -DISERE_BOARD_ENV="ISERE_HANDLER_TIMEOUT_MS=$timeout_ms" -DISERE_NTP_SERVER="${ISERE_NTP_SERVER:-}" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) > "$RESULTS/build.log" 2>&1
 }
 
@@ -131,10 +141,15 @@ start_serial() {
 do_flash() {
   local elf="$BUILD_DIR/isere.elf"
   [ -f "$elf" ] || { log "no firmware at $elf"; return 1; }
-  # a blank or crashed K64F may be reset-looping: halt it through the MDM-AP first
-  run_with_timeout "$FLASH_TIMEOUT" "$OPENOCD_BIN" \
-    -f interface/cmsis-dap.cfg -c "transport select swd" -f target/kx.cfg -c "adapter speed 4000" \
-    -c init -c "kinetis mdm halt" -c "program $elf verify" -c "reset run" -c shutdown \
+  set -- -f interface/cmsis-dap.cfg
+  [ -z "${HIL_PROBE:-}" ] || set -- "$@" -c "adapter serial $HIL_PROBE"
+  case "$BOARD" in
+    # a blank or crashed K64F may be reset-looping: halt it through the MDM-AP first
+    frdm-k64f) set -- "$@" -c "transport select swd" -f target/kx.cfg -c "adapter speed 4000" \
+      -c init -c "kinetis mdm halt" -c "program $elf verify" -c "reset run" -c shutdown ;;
+    pico2) set -- "$@" -f target/rp2350.cfg -c "adapter speed 5000" -c "program $elf verify reset exit" ;;
+  esac
+  run_with_timeout "$FLASH_TIMEOUT" "$OPENOCD_BIN" "$@" \
     > "$RESULTS/openocd.log" 2>&1 && grep -q "Verified OK" "$RESULTS/openocd.log"
 }
 
@@ -157,6 +172,9 @@ do_wait_address() {
 
 log "board $BOARD, build $BUILD_ID, engine $ENGINE, results in $RESULTS"
 
+if [ "$BOARD" = pico2 ] && [ -z "$BOARD_HOST" ]; then
+  fail 2 preflight "set BOARD_HOST to the Pico 2's address (its DHCP lease, hostname isere-pico2)"
+fi
 step preflight do_preflight || fail 2 preflight "required tools are missing"
 
 if [ $SKIP_FLASH -eq 1 ]; then

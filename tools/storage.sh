@@ -41,9 +41,9 @@ if [ "$WHAT" != littlefs ]; then
   rm -rf "$BUILD/files"
   echo "storage-files $BUILD/isere/storage-files $BUILD/files 1 2000" >> "$LOGS/plan"
   # cache size, kind, write size, sector size, sectors: the FRDM-K64F, serial NOR flash, the
-  # fewest sectors, others, large sectors; an SD card or USB drive, the fewest sectors, a drive
+  # fewest sectors, others, large sectors, the Pico 2 with shared crons; an SD card or USB drive, the fewest sectors, a drive
   # with 4 KB blocks
-  for device in "256 flash 8 4096 16" "256 flash 256 4096 15" "256 flash 8 4096 5" "256 flash 8 2048 32" "256 flash 32 131072 5" \
+  for device in "256 flash 8 4096 16" "256 flash 256 4096 15" "256 flash 8 4096 5" "256 flash 8 2048 32" "256 flash 32 131072 5" "512 flash 256 4096 16" \
                 "512 block 512 4096 16" "512 block 512 4096 5" "4096 block 4096 16384 8"; do
     for seed in 1 2 3; do
       echo "storage-device-${device// /-}-seed$seed $BUILD/isere/storage-device-$device $seed 8000" >> "$LOGS/plan"

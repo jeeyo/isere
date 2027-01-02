@@ -243,7 +243,6 @@ jobs:
           source: app
 
       - name: Build one with "nodes", which needs more of the package
-        if: matrix.board != 'pico2'
         run: |
           cmake -S app/nodes -B build-nodes -DISERE_BOARD=${{ matrix.board }} -DISERE_JS_ENGINE=${{ matrix.engine }} \
             -DISERE_NODES_KEY=for-these-tests-only ${ARM_TOOLCHAIN_PATH:+-DARM_TOOLCHAIN_PATH="$ARM_TOOLCHAIN_PATH"}

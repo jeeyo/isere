@@ -6,7 +6,7 @@
 enum { STRING_LANGUAGE, STRING_MANUFACTURER, STRING_PRODUCT, STRING_SERIAL, STRING_MAC };
 enum { INTERFACE_NCM, INTERFACE_DATA, INTERFACE_COUNT };
 
-/* Development VID/PID for CDC-NCM, distinct from the previous ECM device. A distributed USB product needs its own IDs. */
+/* PICO2_USB_VID and PICO2_USB_PID: the defaults are for development, and a product needs its own. */
 static const tusb_desc_device_t device = {
   .bLength = sizeof(tusb_desc_device_t),
   .bDescriptorType = TUSB_DESC_DEVICE,
@@ -15,8 +15,8 @@ static const tusb_desc_device_t device = {
   .bDeviceSubClass = MISC_SUBCLASS_COMMON,
   .bDeviceProtocol = MISC_PROTOCOL_IAD,
   .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
-  .idVendor = 0xcafe,
-  .idProduct = 0x40a0,
+  .idVendor = PICO2_USB_VID,
+  .idProduct = PICO2_USB_PID,
   .bcdDevice = 0x0100,
   .iManufacturer = STRING_MANUFACTURER,
   .iProduct = STRING_PRODUCT,
