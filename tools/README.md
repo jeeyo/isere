@@ -105,6 +105,8 @@ The same options apply to an app project that includes isère (see [`examples/he
 
 `tests/cron` tests crons with an app of its own (`tests/cron/app`): `run.mjs` compares when expressions are due with a second reading of the syntax, over four years, and `scheduled.test.mjs` covers `scheduled()` and the scheduler. `tools/linux.sh` runs both. `tests/cron/nodes` has crons shared by several nodes; `tools/raft.sh crons` runs it.
 
+`tests/otel` checks what a Pico 2's debug build sends over the UART once it is converted to OTLP JSON, and that an OpenTelemetry Collector reads it ([guide](../portable/pico2/UART.md#capture-and-forward-to-opentelemetry)). The Collector part needs `otelcol-contrib`, which the dev container has, and is skipped without it.
+
 `tools/raft.sh` also runs the first-start and storage-loss simulator in `tests/raft/test_join.c`. It uses the real Raft core to check election and log safety under crashes, delayed and dropped messages, partitions and storage erases. It checks that all nodes can vote and commit again when faults stop after formation with a majority's storage intact. A separate run allows erases during formation and loss of a majority and checks safety. To reproduce a failing seed, run `build-raft/raft/raft-join <seed> 1`, with `any` for the second run.
 
 The cron Raft transport tags messages with the founding storage IDs and sends the actual term in a denied pre-vote reply when the sender is ahead. Until a peer confirms that formation finished, erasing one of the prepared disks can leave the other nodes waiting. A replacement in an established cluster waits for all peers to report their terms before it starts catching up. `tools/raft.sh crons` also checks first start and recovery after storage loss on Linux.
