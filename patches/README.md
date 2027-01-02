@@ -7,4 +7,6 @@ To change a library: edit it in `3rdparty/<library>`, then `git -C 3rdparty/<lib
 | Patch | What it fixes |
 |---|---|
 | `jerryscript/0001-release-async-promise-on-abort.patch` | An async function aborted (by the handler deadline) after it has resumed from an `await` kept a reference to its own promise, so the promise and everything its `.then` reactions hold (about 240 B per request in isère) were never freed. `opfunc_resume_executable_object` takes that reference before resuming. It is handed over at `VM_OC_ASYNC_EXIT`, which an abort unwinds past. |
+| `jerryscript/0002-avoid-large-repeat-temporary.patch` | Builds a large `String.prototype.repeat()` result directly in its final storage, avoiding a temporary buffer as large as the result. |
 | `quickjs/0001-carry-request-context-in-promise-reactions.patch` | Carries the isère request or cron ID from the point a promise reaction is registered to the job that executes it, including native `await` continuations. |
+| `quickjs/0002-smaller-heap-options.patch` | Two build options for boards, off by default: `JS_ARENA_SIZE` sets the size of the arenas QuickJS groups small blocks in (4 KiB, of which an app leaves dozens partly empty), and `ISERE_NO_FUNCTION_SOURCE` drops the source text it keeps of every function for `toString()`. |

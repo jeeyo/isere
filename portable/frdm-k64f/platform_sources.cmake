@@ -9,6 +9,7 @@ if(NOT EXISTS "${LWIP_DIR}/src/Filelists.cmake")
 endif()
 
 list(APPEND ISERE_CORE_SOURCES
+  ${ISERE_DIR}/portable/common/lwip/tcp.c
   ${K64F_DIR}/src/board.c
   ${K64F_DIR}/src/ethernetif.c
   ${K64F_DIR}/src/syscalls.c

@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.19)
+set(ISERE_BOARD frdm-k64f CACHE STRING "Board for the flash storage probe")
+set(ISERE_WITH_STORAGE ON CACHE BOOL "Build persistent storage for the probe")
+include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/isere_import.cmake")
+project(isere_storage_hil C CXX ASM)
+isere_init()
+
+add_executable(isere_storage_hil probe.c)
+target_link_libraries(isere_storage_hil PRIVATE isere_core)
+isere_platform_target(isere_storage_hil)

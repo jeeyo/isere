@@ -447,6 +447,11 @@ static int __after_run(js_vm_t *vm)
   if (warm) {
     js_vm_free(vm);
     isere_metrics_js_instance(0);
+    // a board may not have had room for both. Take the place of the one just freed now: once
+    // anything else is allocated in it, no piece large enough may ever be free again
+    if (__e.warm == NULL) {
+      __e.warm = __new_warm();
+    }
   }
   return 1;
 }

@@ -43,7 +43,7 @@ int main(void)
 
   memset(&logger, 0, sizeof(isere_logger_t));
   if (isere_logger_init(&logger) < 0) {
-    fprintf(stderr, "Unable to initialize logger module");
+    fprintf(stderr, "Unable to initialize logger module\n");
     return EXIT_FAILURE;
   }
 

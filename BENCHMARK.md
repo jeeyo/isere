@@ -1,184 +1,128 @@
 # Benchmark
 
-Two platforms, measured the same way with [`tools/bench.mjs`](tools/bench.mjs): the **NXP FRDM-K64F** (JerryScript; the hardware isère is for) and the **Linux** build (both engines; development and CI). Each cell is 50 s with one request in flight per connection, over keep-alive. Every run had no errors and no engine restarts, except jwks-miss on JerryScript (Linux): one engine restart and one 500 per cell, which the commit before these changes shows too (see [Known issue](#known-issue)).
+## Test setup
 
-| Scenario | Each request |
-|---|---|
-| hello | `GET /`: the smallest JS handler |
-| jwks-hit | `GET /verify` with an RS256 token, JWKS cached |
-| jwks-miss | the same with `jwks_ttl_ms: 0`, so the JWKS is fetched from the server itself over loopback first (Linux only: a board can't take the config change) |
-| mix | in turn: `/`, `/verify`, `/.well-known/jwks.json` (static), `/__version`, a 404 |
+All builds used the same JWKS example with a [small overlay](tests/benchmark/app/index.js) that adds the empty response and a hello handler. The benchmark client was on the same Mac for all runs.
 
-## FRDM-K64F
+- **Linux** ran both engines in an Ubuntu 24.04 arm64 container, with the client using loopback in the same container.
+- **FRDM-K64F** ran JerryScript on a 120 MHz Cortex-M4F with onboard Ethernet. The Mac reached it through a tunnel interface.
+- **Pico 2** ran both engines on a 150 MHz RP2350, through USB full-speed CDC-NCM and a wired macOS bridge.
 
-- **Board:** Cortex-M4F at 120 MHz, FreeRTOS `ARM_CM4F`, lwIP 2.2.1 over the on-board 100 Mbit/s Ethernet, `RelWithDebInfo` with GCC 14.2.
-- **Memory:** 212,616 bytes of heap, of which JerryScript's arena takes 96 KB; 4 connections; a per-request NDJSON line on the UART.
-- **App:** `examples/jwks/app` with `tests/e2e/app` laid over it, as `tools/hil.sh` builds it.
-- **Client:** a Mac on Wi-Fi to the same LAN (ping 3.5–9 ms, 5.0 ms on average).
+The empty endpoint (`GET /__bench/empty`) runs a JavaScript handler that returns HTTP 204 with no body. Hello returns a short text response. Cached RS256 verifies a signed token on each request with a warmed key cache. Uncached RS256 refetches the JWKS over loopback for each request on Linux.
 
-| scenario | conns | req/s | p50 | p99 | CPU/req | alloc/req | peak heap | heap Δ/req after GC | min free heap |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| hello | 1 | 90 | 10.98 ms | 17.75 ms | 4.87 ms | 1056 B | 104 KB | 0.000 B | 96 KB |
-| hello | 2 | 160 | 12.32 ms | 20.03 ms | 4.94 ms | 1056 B | 106 KB | 0.000 B | 96 KB |
-| hello | 4 | 175 | 22.46 ms | 36.47 ms | 4.98 ms | 1056 B | 108 KB | 0.000 B | 96 KB |
-| jwks-hit | 1 | 17 | 59.2 ms | 64.9 ms | 52.3 ms | 8029 B | 110 KB | 0.000 B | 95 KB |
-| jwks-hit | 2 | 19 | 106.7 ms | 113.1 ms | 52.5 ms | 8028 B | 112 KB | 0.000 B | 95 KB |
-| jwks-hit | 4 | 19 | 160.6 ms | 324.0 ms | 52.5 ms | 8028 B | 115 KB | 0.000 B | 93 KB |
-| mix | 1 | 51 | 9.90 ms | 64.5 ms | 12.96 ms | 2481 B | 110 KB | 0.000 B | 93 KB |
-| mix | 2 | 68 | 13.05 ms | 109.4 ms | 12.66 ms | 2422 B | 112 KB | 0.000 B | 93 KB |
-| mix | 4 | 74 | 59.1 ms | 171.9 ms | 12.51 ms | 2374 B | 117 KB | 0.009 B | 90 KB |
+## Application workloads
 
-- **The board is CPU-bound.** A JS hello costs 4.9 ms of CPU and an RS256 verification 52 ms, at every concurrency level, so throughput tops out at about 200 hellos or 19 verifications a second and more connections only queue.
-- **Memory stays flat.** In a 20-minute soak (mix at 2 connections, `/__metrics` every 30 s): 79,273 requests at 66 req/s, p50 12.0 ms, 0 errors and 0 engine restarts. Free heap held at 101,720 bytes from the second minute to the last, and its lowest mark (92,311) never moved; JerryScript's heap stayed between 57.4 and 61.6 KB.
-- **GC adds a tail to the smallest handler.** JerryScript collects every 3 KB of growth (1/32 of the arena), so nearly every request collects a little: 1,500 hellos took 4.05 ms of CPU at p50 and 7.42 ms at p99; 400 verifications 54.55 ms and 54.71 ms.
-- **The client-side tail is the Wi-Fi.** `/__version`, which runs no JS, answers in 5.7 ms at p50 and 10.0 ms at p99 over keep-alive: about one Wi-Fi round trip.
+Latency is in milliseconds and includes the network round trip. Each row is one run with four keep-alive connections and one request in flight per connection. Linux and FRDM-K64F ran for ten seconds per row, and Pico 2 ran for eight seconds with UART metrics logging off. Across the 17 runs shown, there were zero HTTP errors or engine restarts.
 
-To reproduce: `node tools/bench.mjs --url http://<board ip>:8080` against a board running isère's firmware (`tools/hil.sh` builds and flashes it).
+### Linux
 
-### What the request path in C changed
+| Workload | Engine | req/s | p50 (ms) | p75 (ms) | p99 (ms) | avg (ms) | min (ms) | max (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Empty endpoint | QuickJS | 155,772 | 0.024 | 0.024 | 0.045 | 0.025 | 0.011 | 9.598 |
+| Empty endpoint | JerryScript | 42,122 | 0.091 | 0.111 | 0.147 | 0.094 | 0.028 | 7.140 |
+| Hello | QuickJS | 127,069 | 0.026 | 0.041 | 0.058 | 0.031 | 0.012 | 9.945 |
+| Hello | JerryScript | 34,677 | 0.095 | 0.163 | 0.216 | 0.115 | 0.028 | 5.847 |
+| Cached RS256 | QuickJS | 12,085 | 0.270 | 0.479 | 0.517 | 0.330 | 0.083 | 3.273 |
+| Cached RS256 | JerryScript | 7,103 | 0.425 | 0.836 | 0.853 | 0.562 | 0.149 | 1.694 |
+| Uncached RS256 | QuickJS | 6,322 | 0.160 | 0.163 | 0.184 | 0.632 | 0.118 | 5,001.861 |
+| Uncached RS256 | JerryScript | 1,845 | 0.526 | 0.632 | 0.812 | 2.166 | 0.269 | 5,004.936 |
 
-The same app and the commit before it (`8a45aa3`), on this board, a run apart:
+Both Linux engines saw an uncached verification request take about five seconds, even though p99 stayed below 1 ms.
 
-| scenario | CPU/req before | after | req/s at 4 conns before | after |
-|---|---:|---:|---:|---:|
-| hello | 8.42 ms | 4.98 ms | 110 | 175 |
-| jwks-hit | 90.85 ms | 52.53 ms | 11 | 19 |
-| mix | 21.22 ms | 12.51 ms | 45 | 74 |
+### FRDM-K64F
 
-- The request reaches JS with its headers already lower-cased and merged, adopted as the `Headers` object rather than appended one by one and then copied by `new Request()`, and its body stays in C until the handler reads it.
-- `new URL()` is split in C, and `searchParams`, `origin` and `href` are computed when read.
-- `Uint8Array.fromBase64` and its siblings are C functions on JerryScript, which lacks them, so the JWT example decodes a 256-byte signature in C instead of a JS loop over `atob`'s output.
-- They cost 736 bytes more of JerryScript's heap at boot (measured on Linux with the board's 96 KB arena and the old app).
+| Workload | Engine | req/s | p50 (ms) | p75 (ms) | p99 (ms) | avg (ms) | min (ms) | max (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Empty endpoint | JerryScript | 235 | 12.859 | 25.356 | 26.629 | 16.998 | 6.447 | 35.287 |
+| Hello | JerryScript | 182 | 17.418 | 32.707 | 34.074 | 21.910 | 8.209 | 47.228 |
+| Cached RS256 | JerryScript | 18 | 164.626 | 328.487 | 331.362 | 217.578 | 64.444 | 333.723 |
 
-### Postgres (`lib/postgres.js`)
+### Pico 2
 
-The table was measured with the client's first version (`lib/pg.js`, before it took postgres.js's API); the current one has not been measured on the board. On Linux with JerryScript and a 96 KB heap, one-query handler and `isere:sockets` included, against that version and against today's API written wholly in JS:
+| Workload | Engine | req/s | p50 (ms) | p75 (ms) | p99 (ms) | avg (ms) | min (ms) | max (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Empty endpoint | JerryScript | 134 | 22.518 | 44.331 | 46.005 | 29.800 | 13.241 | 46.913 |
+| Empty endpoint | QuickJS | 176 | 17.128 | 33.848 | 35.094 | 22.739 | 11.529 | 36.091 |
+| Hello | JerryScript | 110 | 27.407 | 54.170 | 55.978 | 36.358 | 13.990 | 56.614 |
+| Hello | QuickJS | 149 | 20.153 | 39.857 | 41.365 | 26.773 | 13.551 | 47.132 |
+| Cached RS256 | JerryScript | 23 | 133.893 | 265.099 | 268.520 | 176.202 | 51.368 | 269.324 |
+| Cached RS256 | QuickJS | 28 | 107.406 | 213.756 | 215.825 | 142.031 | 42.927 | 216.736 |
 
-| client | JS heap resident | JS heap in use after GC | JS time per query (median, two runs) |
-|---|---:|---:|---:|
-| first version, JS | 27.4 KB | 52.0 KB | 0.264, 0.253 ms |
-| postgres.js's API, JS | 37.5 KB | 62.2 KB | 0.282, 0.277 ms |
-| the same with the protocol, dates and SCRAM in C (`src/pg.c`) | 32.1 KB | 56.8 KB | 0.234, 0.234 ms |
+## Tuning and earlier experiments
 
-The C costs 560 bytes of flash net of the JS it replaced.
+### Pico 2: request logging and USB priority
 
-[`tools/pg_bench.mjs`](tools/pg_bench.mjs) against `examples/postgres` built for this board with the database's CA embedded (`-DPOSTGRES_CA_FILE`), and a PostgreSQL 18.1 on the LAN (one instance; TLS 1.3 only, an ECDSA P-256 certificate, SCRAM-SHA-256 with 4,096 iterations). Each request is `POST /query` with one `select 1 as one`; the server's own `Server-Timing`, the median of 7.
+In the earlier Pico 2 build, each response waited for its request metrics line to go out over the blocking 115200-baud UART. For the off run, we disabled only those records with `ISERE_NDJSON=0` and kept the compiler settings, HTTP metrics, and other UART logs the same.
 
-| request | wall | CPU (JS) | peak C heap |
-|---|---:|---:|---:|
-| new plain connection: TCP, SCRAM login, query | 793 ms | 793 ms | 136,034 B |
-| new TLS connection: the same plus SSLRequest and the handshake | 1,592 ms | 805 ms | 164,570 B |
-| parked TLS connection: the query alone | 49.0 ms | 48.9 ms | 135,315 B |
+| Keep-alive connections | UART request logging, req/s | UART request logging off, req/s |
+| ---: | ---: | ---: |
+| 1 | 47 | 124 |
+| 2 | 48 | 132 |
+| 4 | 48 | 133 |
 
-- **The login is PBKDF2.** About 744 ms of a new connection is SCRAM, nearly all of it 4,096 iterations of HMAC-SHA-256 in C. A server with fewer iterations (`scram_iterations`, PostgreSQL 16 and later) logs in faster.
-- **The TLS 1.3 handshake takes about 800 ms**, ECDHE and the ECDSA certificate check on P-256 in software, and runs in C outside the JS deadline (so CPU excludes it). At its peak, a TLS connection holds about 29 KB more C heap than a plain one, most of it mbedTLS' 16 KB input buffer.
-- **Parking is what makes it usable:** 49 ms a query instead of 1.6 s. In 30 s of sequential queries on the parked connection: 492 queries, p50 49.2 ms, max 49.6 ms, no errors.
-- **A statement costs about 28 ms of JS** (5 in one request: 153 ms; none, only unparking and parking: 12.5 ms). Before writing each request's messages into one buffer with plain byte arithmetic, and reading replies by offset, it was 45 ms: on JerryScript, a typed array or `DataView` per 2- or 4-byte field was most of the cost.
-- **Memory:** after the load test, JerryScript's heap held 53,120 B and `index.js` (the client with `isere:sockets` and the example) 28,520 B resident; the C heap's lowest free mark was 45,212 B of 210,928, set by the first TLS handshake and not moved by the load.
-- **TLS 1.3** (mbedTLS through PSA crypto) made the firmware 28.9 KB larger and its static RAM 664 B larger. mbedTLS' max fragment length can't shrink the input buffer here: its TLS 1.3 client offers only `record_size_limit` (RFC 8449), which OpenSSL, and so PostgreSQL, doesn't implement.
+At four connections, the empty endpoint's p50 fell from 62.1 to 22.9 ms and p99 fell from 152.8 to 46.7 ms. The original throughput plateau was already present at one connection. The current Pico 2 build enables UART telemetry with `-DDEBUG=ON`, which also disables core optimization. Use `-DDEBUG=OFF` for benchmarks.
 
-## Linux
+With logs off, temporary QuickJS firmware timed the USB path during the empty benchmark. Four-second windows averaged about 0.10–0.12 ms from TX enqueue to the TinyUSB copy callback and 0.42–0.45 ms from USB transfer submission to its completion callback. Raising the USB task priority from 3 to 5 moved four-connection throughput from 176 to 180 req/s in one run per setting. Both timing builds used the same instrumentation and kept HTTP metrics enabled.
 
-- **Host:** Apple-silicon Mac, Docker (colima, 6 vCPUs, 8 GB), Ubuntu 24.04 aarch64 (`tools/linux.Dockerfile`), the commit that adds these tables.
-- **Server:** `RelWithDebInfo`, defaults (16 MB heap budget, 12 connections, 100 Hz tick), `ISERE_NDJSON=0`, a fresh server per cell, the same app as the board's.
-- **Client:** `tools/bench.mjs` in the same container.
+We also tested the compiler and HTTP metrics switches. These are eight-second runs on the same board with four keep-alive connections and UART request logging off.
 
-### QuickJS
+| QuickJS build | Empty req/s | Hello req/s | Cached RS256 req/s |
+| --- | ---: | ---: | ---: |
+| Default (-O2), metrics on | 176 | 149 | 28 |
+| Release (-O3), metrics on | 170 | 145 | 27 |
+| Default (-O2), metrics off | 190 | 160 | 28 |
 
-| scenario | conns | req/s | p50 | p99 | CPU/req | alloc/req | peak heap | net/req | heap Δ/req after GC | min free heap |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| hello | 1 | 19535 | 0.050 ms | 0.069 ms | 7.6 µs | 299 B | 359 KB | 256.0 B | 0.000 B | 16018 KB |
-| hello | 2 | 42434 | 0.050 ms | 0.069 ms | 6.6 µs | 299 B | 360 KB | 256.0 B | 0.000 B | 16018 KB |
-| hello | 4 | 116331 | 0.031 ms | 0.078 ms | 5.1 µs | 299 B | 362 KB | 256.0 B | 0.000 B | 16015 KB |
-| jwks-hit | 1 | 7556 | 0.130 ms | 0.162 ms | 79.8 µs | 92718 B | 428 KB | 256.0 B | 0.000 B | 15954 KB |
-| jwks-hit | 2 | 11916 | 0.164 ms | 0.208 ms | 76.2 µs | 92718 B | 437 KB | 256.0 B | 0.000 B | 15945 KB |
-| jwks-hit | 4 | 11973 | 0.250 ms | 0.538 ms | 76.2 µs | 92718 B | 453 KB | 256.0 B | 0.000 B | 15930 KB |
-| jwks-miss | 1 | 5795 | 0.170 ms | 0.220 ms | 108.3 µs | 96343 B | 436 KB | 3044.0 B | -0.013 B | 15948 KB |
-| jwks-miss | 2 | 5859 | 0.170 ms | 0.219 ms | 106.9 µs | 96343 B | 446 KB | 3044.0 B | -0.013 B | 15938 KB |
-| jwks-miss | 4 | 5918 | 0.170 ms | 0.217 ms | 106.1 µs | 96343 B | 464 KB | 3043.8 B | 0.000 B | 15920 KB |
-| mix | 1 | 15665 | 0.050 ms | 0.138 ms | 18.1 µs | 18663 B | 428 KB | 153.6 B | 0.000 B | 15954 KB |
-| mix | 2 | 26845 | 0.054 ms | 0.185 ms | 18.6 µs | 18663 B | 437 KB | 153.6 B | 0.000 B | 15941 KB |
-| mix | 4 | 39525 | 0.106 ms | 0.287 ms | 17.8 µs | 18663 B | 441 KB | 153.6 B | 0.000 B | 15939 KB |
+Set `-DISERE_BOARD_ENV=ISERE_METRICS=0` to test the build without request accounting. Release grew the benchmark binary from 1,081 to 1,237 KiB.
 
-Metrics cost: 114,724 req/s with, 112,420 without (within noise).
+For the soak, the standard QuickJS build rotated through hello, cached verification, static JWKS, the version endpoint, and an expected 404. It completed **5,724 mixed requests** over 60 seconds at **95 req/s**, with zero errors or engine restarts. The lowest reported free heap was **157 KiB**, and HTTP task stack use peaked at **17.1 KiB** of 36 KiB.
 
-### JerryScript
+### Pico 2: waking USB on demand
 
-| scenario | conns | req/s | p50 | p99 | CPU/req | alloc/req | peak heap | net/req | heap Δ/req after GC | min free heap |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| hello | 1 | 11734 | 0.081 ms | 0.109 ms | 37.5 µs | 361 B | 523 KB | 280.0 B | 0.000 B | 15854 KB |
-| hello | 2 | 21604 | 0.090 ms | 0.120 ms | 39.0 µs | 361 B | 524 KB | 280.0 B | 0.000 B | 15854 KB |
-| hello | 4 | 21870 | 0.137 ms | 0.295 ms | 39.1 µs | 361 B | 527 KB | 280.0 B | 0.000 B | 15854 KB |
-| jwks-hit | 1 | 5272 | 0.192 ms | 0.236 ms | 137.5 µs | 9596 B | 529 KB | 280.0 B | 0.000 B | 15852 KB |
-| jwks-hit | 2 | 6931 | 0.284 ms | 0.345 ms | 136.2 µs | 9811 B | 531 KB | 280.0 B | 0.000 B | 15851 KB |
-| jwks-hit | 4 | 6816 | 0.447 ms | 0.934 ms | 139.1 µs | 9596 B | 534 KB | 280.0 B | 0.000 B | 15847 KB |
-| jwks-miss | 1 | 1437 | 0.629 ms | 1.471 ms | 628.4 µs | 14888 B | 534 KB | 2382.5 B | 0.010 B | 15340 KB |
-| jwks-miss | 2 | 1409 | 0.635 ms | 1.495 ms | 636.1 µs | 14880 B | 536 KB | 2381.6 B | 0.010 B | 15339 KB |
-| jwks-miss | 4 | 1348 | 0.627 ms | 1.477 ms | 624.6 µs | 14884 B | 541 KB | 2381.0 B | 0.010 B | 15334 KB |
-| mix | 1 | 12338 | 0.061 ms | 0.206 ms | 35.4 µs | 2229 B | 529 KB | 168.0 B | 0.000 B | 15852 KB |
-| mix | 2 | 19482 | 0.054 ms | 0.321 ms | 37.5 µs | 2298 B | 531 KB | 169.7 B | 0.000 B | 15851 KB |
-| mix | 4 | 22650 | 0.174 ms | 0.510 ms | 38.1 µs | 2536 B | 534 KB | 168.0 B | 0.000 B | 15848 KB |
+Switching from 1 ms polling to waking the USB task on controller events and queued output moved four-connection JerryScript hello from 42 to 45 req/s in five-second runs. Idle CPU samples varied too much to establish a saving.
 
-Metrics cost: 32,548 req/s with, 32,012 without (within noise).
+### Pico 2 hardware validation
 
-### Known issue
+The JerryScript end-to-end suite passed 149 tests with one expected skip on the wired macOS bridge. It exercised inbound HTTP, outbound TCP and TLS, deadline handling, and WebSockets. The test build used an embedded test CA, a local SNTP source, and a two-second handler deadline. See the [hardware suite setup](portable/pico2/AGENTS.md#run-the-full-hardware-suite).
 
-jwks-miss on JerryScript runs out of engine heap once in each 50 s cell: one engine restart, answered as one 500. The commit before these changes (`8a45aa3`) does the same (one restart and one 500 in 53,098 requests), so it predates them; it did not happen at `281f738`, where these tables were last measured. QuickJS and the board (which has no jwks-miss) are not affected.
+A 64 KiB response built with `String.prototype.repeat()` used to need a second 64 KiB buffer during string creation. JerryScript now writes large repeated strings directly into their final buffer. The Pico 2 also reserves a 176 KiB JerryScript arena, up from 128 KiB. The full suite's minimum reported free C heap was 67 KiB.
 
-### Against the commit before
+QuickJS completed the smaller benchmark app. With the full end-to-end app, it passed 82 tests, failed 66, and skipped two. The first failures were HTTP 500 responses during crypto and JWT tests. Larger HTTP requests and WebSocket tests subsequently failed as well.
 
-Each cell 15 s, the same container, one after the other:
+The cause was memory. A 32-bit Arm Linux build (run with `qemu-arm`) fails the same way when its heap is limited to 400 KB. At rest the full app held 342 KB there: QuickJS's half-empty 4 KiB arenas and the source text of functions took about 100 KB of it. With the board's settings since then (1 KiB arenas, no source text, garbage collected earlier) it holds 234 KB, and the suite passes with a 420 KB heap. From 400 KB down to 340 KB only the 64 KiB response fails, with a 503: it is in memory twice while it is sent. The board behaves as the model said: with these settings the suite passes 147 tests with three skips, and the third skip is the 64 KiB response, which answers 503.
 
-| engine | scenario | CPU/req before | after | req/s at 4 conns before | after |
-|---|---|---:|---:|---:|---:|
-| QuickJS | hello | 8.1 µs | 5.1 µs | 78,103 | 114,440 |
-| QuickJS | jwks-hit | 116.8 µs | 76.1 µs | 8,061 | 12,025 |
-| QuickJS | mix | 27.2 µs | 17.7 µs | 29,501 | 39,918 |
-| JerryScript | hello | 45.2 µs | 38.8 µs | 19,337 | 22,006 |
-| JerryScript | jwks-hit | 274.9 µs | 139.1 µs | 3,539 | 6,818 |
-| JerryScript | mix | 73.5 µs | 38.0 µs | 12,473 | 22,667 |
+Running the suite also showed a fault after JerryScript ran out of heap. isère started the replacement engine before freeing the old one, and a Pico 2 has no room for both. Requests could then take pieces of the freed memory, and in one run no engine fitted again, with 432 KB free: every handler answered 500 until a reset. isère now tries again as soon as the old engine is freed. In a counted run, all four restarts needed that second try and all four succeeded.
 
-### A new connection for every request
+Other checks on the board: after each of three SWD resets, HTTP was back on the macOS bridge in about 32 seconds without replugging the cable. The storage probe recovered a whole record, at least as new as the last one synced, after 15 of 15 resets at random moments while it was writing, and so did the FRDM-K64F. In a cluster with two Linux processes, the Pico 2 led and ran crons, and voted again after a reset while leading, after its storage was erased, and after changing to the QuickJS firmware. No minute was missed or ran twice over six minutes.
 
-For clients that can't keep a connection open, such as devices that wake, post and sleep (`tools/bench.mjs --close`). `builtin` is `/__version`, which runs no JS, so it measures connection handling alone. Not yet measured on the FRDM-K64F.
+### FRDM-K64F: CPU cost and steady memory
 
-| scenario | conns | QuickJS req/s | p50 | p99 | JerryScript req/s | p50 | p99 |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| builtin | 1 | 15703 | 0.062 ms | 0.100 ms | 15599 | 0.062 ms | 0.099 ms |
-| builtin | 4 | 28457 | 0.137 ms | 0.249 ms | 27956 | 0.140 ms | 0.259 ms |
-| hello | 1 | 13523 | 0.069 ms | 0.113 ms | 9565 | 0.099 ms | 0.151 ms |
-| hello | 4 | 29307 | 0.130 ms | 0.245 ms | 20416 | 0.191 ms | 0.265 ms |
+Moving request preparation into C lowered hello CPU time from 8.42 to 4.98 ms and raised throughput from 110 to 175 req/s in the earlier setup. A 20-minute mixed soak served 79,273 requests with zero HTTP errors or engine restarts. Free heap settled at about 99 KiB.
 
-Against keep-alive, a new connection per request costs a hello about 30% of its throughput at one connection (13.5k vs 19.5k req/s on QuickJS); the engine's own cost per request is unchanged.
+### Postgres: connection reuse dominates
 
-### Startup
+On the FRDM-K64F, a single query on a fresh TLS connection took 1.59 s versus 49 ms on a parked connection. A 30-second run on a parked connection completed 492 queries with zero errors.
 
-| engine | boot to first request (inside / client) | boot phases µs (runtime, context, prelude, module) | per-request call | p50 latency |
-|---|---|---|---:|---:|
-| quickjs | 3.73 ms / 4.9 ms | 24 / 658 / 606 / 751 | 11 µs | 175 µs |
-| jerryscript | 3.04 ms / 4.0 ms | 207 / 0 / 678 / 1287 | 27 µs | 152 µs |
+## Reproduce
 
-Boot is measured from `main()` (inside) and from spawning the process (client), with the prelude's parts compiled on first use (the default), and includes compiling every module of the app; all of it is paid once, and a request only pays the call.
-
-To reproduce:
+Configure a separate build directory for each board and engine. Use `linux`, `frdm-k64f`, or `pico2` as the board. Use JerryScript on the FRDM-K64F. For the embedded boards, follow their [FRDM-K64F](portable/frdm-k64f/AGENTS.md) or [Pico 2](portable/pico2/AGENTS.md) build and flash guides.
 
 ```sh
-docker run --rm -v "$PWD":/app -w /app isere-linux node tools/bench.mjs \
-  --build quickjs=build-linux-quickjs --build jerryscript=build-linux-jerryscript
-docker run --rm -v "$PWD":/app -w /app isere-linux node tools/startup.mjs \
-  --build quickjs=build-linux-quickjs --build jerryscript=build-linux-jerryscript
+BOARD=pico2
+ENGINE=quickjs
+cmake -S . -B "build-${BOARD}-${ENGINE}" -DISERE_BOARD="$BOARD" -DISERE_JS_ENGINE="$ENGINE" -DDEBUG=OFF \
+  '-DISERE_APP_DIRS=examples/jwks/app;tests/benchmark/app'
+cmake --build "build-${BOARD}-${ENGINE}" -j
+
+# After flashing, set BOARD_URL to the board's HTTP address. Use 10 seconds on FRDM-K64F.
+node tools/bench.mjs --url "$BOARD_URL" --duration 8 --conns 4 \
+  --scenarios empty,hello,jwks-hit
+
+# Inside the Linux development container, after building both engines.
+node tools/bench.mjs --build quickjs=build-linux-quickjs --build jerryscript=build-linux-jerryscript \
+  --duration 10 --conns 4 --scenarios empty,hello,jwks-hit,jwks-miss --overhead 0
+
+# Optional soak pass over the mixed workload.
+node tools/bench.mjs --url "$BOARD_URL" --duration 60 --conns 4 --scenarios mix
 ```
 
-## Reading the tables
-
-| Column | Source |
-|---|---|
-| req/s, p50, p99 | the client, end to end |
-| CPU/req, alloc/req, peak heap, net/req | each response's `Server-Timing` header, averaged (peak: the highest) |
-| heap Δ/req after GC | `/__metrics?gc=1` before and after the cell, divided by its requests: memory the server keeps |
-| min free heap | `/__metrics`: the lowest free heap during the cell, of 212,616 bytes on the FRDM-K64F and of the 16 MB budget on Linux |
-
-- **net/req** is taken when the response is written, so it includes garbage the next collection frees; **heap Δ/req after GC** is what stays.
-- JerryScript's alloc and net figures are its arena's growth during the request plus ArrayBuffer storage; allocations freed within one stretch of work don't show.
-- At one connection, throughput is bound by the client's round trip more than by the server.
-- **Metrics cost** is `/` at 4 connections with `ISERE_METRICS=1` and `=0`, alternated twice.
+The runner also records per-request CPU and allocation data from `Server-Timing` and free heap from `/__metrics`. Use `--json` or `--md` to save the output.

@@ -14,6 +14,8 @@ Everything here is permissively licensed except dqlite, which is [LGPL-3.0 with 
 | [lwIP](#lwip) | boards | BSD-3-Clause | [lwip-BSD-3-Clause](licenses/lwip-BSD-3-Clause.txt) |
 | [newlib and libgcc](#newlib-and-libgcc) | boards | BSD-style; GPL-3.0 with the GCC Runtime Library Exception | [newlib](licenses/newlib.txt) |
 | [NXP MCUXpresso SDK](#nxp-mcuxpresso-sdk) | FRDM-K64F | BSD-3-Clause | [nxp-BSD-3-Clause](licenses/nxp-BSD-3-Clause.txt) |
+| [Raspberry Pi Pico SDK](#pico-2-usb) | Pico 2 | BSD-3-Clause | [pico-sdk-BSD-3-Clause](licenses/pico-sdk-BSD-3-Clause.txt) |
+| [TinyUSB](#pico-2-usb) | Pico 2 | MIT | [TinyUSB-MIT](licenses/TinyUSB-MIT.txt) |
 | [Arm CMSIS](#arm-cmsis) | FRDM-K64F | Apache-2.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
 | [nanopb](#opentelemetry-export) | `ISERE_WITH_OTEL` | Zlib | [nanopb-Zlib](licenses/nanopb-Zlib.txt) |
 | [opentelemetry-proto](#opentelemetry-export) | `ISERE_WITH_OTEL` | Apache-2.0 | [Apache-2.0](licenses/Apache-2.0.txt) |
@@ -82,6 +84,10 @@ libgcc, the compiler's support library, is GPL-3.0 with the GCC Runtime Library 
 ## NXP MCUXpresso SDK
 
 <https://github.com/nxp-mcuxpresso/mcux-sdk> and <https://github.com/nxp-mcuxpresso/mcux-sdk-examples>, vendored in `portable/frdm-k64f/sdk/`. Copyright 1997-2016 Freescale Semiconductor, Inc.; Copyright 2016-2024 NXP. The first repository as a whole is under NXP's own agreement, but each file vendored here is marked BSD-3-Clause.
+
+## Pico 2 USB
+
+[Raspberry Pi Pico SDK 2.2.0](https://github.com/raspberrypi/pico-sdk/tree/2.2.0), copyright Raspberry Pi (Trading) Ltd. The SDK pins the [TinyUSB revision](https://github.com/hathach/tinyusb/tree/86ad6e56c1700e85f1c5678607a762cfe3aa2f47) used for the CDC-NCM device. The files used by the Pico 2 firmware build are vendored under [`portable/pico2/sdk/`](portable/pico2/sdk/README.md).
 
 ## Arm CMSIS
 

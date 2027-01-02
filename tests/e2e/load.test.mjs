@@ -46,7 +46,11 @@ async function burst(url, concurrency, durationMs, { keepAlive }) {
 
 describe('load', () => {
   let server;
-  before(async () => { server = await startServer({ env: { ISERE_NDJSON: '0' } }); });
+  let restarts;   // a board may have been running, and restarted its engine, before this
+  before(async () => {
+    server = await startServer({ env: { ISERE_NDJSON: '0' } });
+    restarts = (await metrics(server.url)).js.restarts;
+  });
   after(async () => {
     const result = await server.stop();
     assert.ok(!result.hung, 'server did not shut down on SIGINT');
@@ -70,6 +74,6 @@ describe('load', () => {
   it('fetched the JWKS once for all of it', async () => {
     const m = await metrics(server.url);
     assert.equal(m.routes.find((r) => r.path === '/.well-known/jwks.json').count > 0, true);
-    assert.equal(m.js.restarts, 0);
+    assert.equal(m.js.restarts, restarts);
   });
 });

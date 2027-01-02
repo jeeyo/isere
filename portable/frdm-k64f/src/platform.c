@@ -41,6 +41,9 @@ void platform_init()
       setenv(item, eq + 1, 1);
     }
   }
+  if (ISERE_NTP_SERVER[0] != '\0') {
+    setenv("ISERE_NTP_SERVER", ISERE_NTP_SERVER, 1);
+  }
 
   printf("\nisere: FRDM-K64F, %lu MHz, build %s, heap %u bytes\n",
          (unsigned long)(SystemCoreClock / 1000000), isere_build_id, (unsigned)__heap_size);

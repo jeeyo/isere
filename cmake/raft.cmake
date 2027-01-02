@@ -37,7 +37,7 @@ function(isere_add_raft)
   target_include_directories(isere_raft PUBLIC ${ISERE_RAFT_INCLUDE_DIRS})
   target_compile_definitions(isere_raft PRIVATE _GNU_SOURCE)
   target_compile_options(isere_raft PRIVATE -std=gnu11 -w)
-  if(CMAKE_SYSTEM_NAME STREQUAL Generic)
+  if(CMAKE_SYSTEM_NAME MATCHES "^(Generic|PICO)$")  # a board; PICO is the Pico SDK
     target_include_directories(isere_raft PRIVATE "${ISERE_DIR}/src/raft/compat/newlib")
     target_compile_options(isere_raft PRIVATE -include raft_board.h)
   else()

@@ -12,6 +12,8 @@ project(isere C CXX ASM)
 # lay tests/e2e/app over it
 set(ISERE_APP_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/examples/jwks/app" CACHE STRING "App directories to embed (;-separated)")
 
+set(ISERE_APP_CA_FILE "" CACHE FILEPATH "CA bundle embedded in the isère example firmware")
+
 isere_init()
 # the jwks example's isere.json: name, version and env
-isere_add_app(isere APP_DIRS ${ISERE_APP_DIRS} MANIFEST examples/jwks/isere.json)
+isere_add_app(isere APP_DIRS ${ISERE_APP_DIRS} MANIFEST examples/jwks/isere.json CA_FILE "${ISERE_APP_CA_FILE}")

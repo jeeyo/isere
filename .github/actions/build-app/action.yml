@@ -13,7 +13,7 @@ name: Build an isère app
 description: Checks out what the board needs, installs its toolchain, and builds the app
 inputs:
   board:
-    description: linux or frdm-k64f
+    description: linux, frdm-k64f or pico2
     default: linux
   engine:
     description: "quickjs or jerryscript (default: the board's)"
@@ -48,7 +48,7 @@ runs:
         modules="3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls"
         case "$BOARD" in
           linux) ;;
-          frdm-k64f) modules="$modules 3rdparty/lwip" ;;
+          frdm-k64f|pico2) modules="$modules 3rdparty/lwip" ;;
           *) echo "::error::build-app doesn't know the board '$BOARD'"; exit 1 ;;
         esac
         if [ "$RAFT" = true ]; then modules="$modules 3rdparty/dqlite"; fi
@@ -61,7 +61,7 @@ runs:
         git -C "$isere" submodule update --init $modules
 
     - name: Install Arm GNU Toolchain 14.2.Rel1 (checksum-pinned)
-      if: inputs.board == 'frdm-k64f'
+      if: inputs.board != 'linux'
       shell: bash
       env:
         ARM_GCC: arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi

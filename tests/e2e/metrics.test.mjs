@@ -34,33 +34,34 @@ const median = (xs) => {
   return s[Math.floor(s.length / 2)];
 };
 
-// The CPU `path` costs beyond a no-op. On a slow board a request costs 2.4 ms more when a
+// The CPU `path` costs beyond the baseline. On a slow board a request costs 2.4 ms more when a
 // garbage collection lands in it (the FRDM-K64F collects every 3 KB of JS heap growth, so
 // every second or third request), and the rhythm shifts with anything that changes the
 // heap, even another build of the same code; it can lock onto one side of alternating
 // requests and skew every paired difference by the whole collection. So the heap is
 // collected before each measured request, which leaves no collection inside it: the
 // measurements then agree to within 0.1 ms.
-async function extraCpu(url, path, n = CALIBRATION_RUNS) {
+async function extraCpu(url, path, baseline = '/__calibrate/noop') {
+  const n = CALIBRATION_RUNS;
   const timingOf = async (p) => {
     assert.equal((await request(url, '/__metrics?gc=1')).status, 200);
     const res = await request(url, p, { timeoutMs: 10000 });
     assert.equal(res.status, 200);
     return serverTiming(res.headers['server-timing']);
   };
-  const noop = [];
+  const baselines = [];
   const measured = [];
   for (let i = 0; i < n; i++) {
-    noop.push(await timingOf('/__calibrate/noop'));
+    baselines.push(await timingOf(baseline));
     measured.push(await timingOf(path));
   }
   const pick = (runs, k) => median(runs.map((r) => r[k]));
-  const noopMs = pick(noop, 'cpuMs');
+  const baselineMs = pick(baselines, 'cpuMs');
   return {
-    ms: pick(measured, 'cpuMs') - noopMs,
-    wallMs: pick(measured, 'wallMs') - pick(noop, 'wallMs'),
-    noopMs,
-    detail: `medians of ${n}: ${pick(measured, 'cpuMs').toFixed(3)} - no-op ${noopMs.toFixed(3)}`,
+    ms: pick(measured, 'cpuMs') - baselineMs,
+    wallMs: pick(measured, 'wallMs') - pick(baselines, 'wallMs'),
+    baselineMs,
+    detail: `medians of ${n}: ${pick(measured, 'cpuMs').toFixed(3)} - baseline ${baselineMs.toFixed(3)}`,
   };
 }
 
@@ -158,13 +159,10 @@ describe('metrics accuracy (calibration)', () => {
   });
 
   it('reports a 100 ms sleep as 100 ms of wall time, ±10%, and almost no CPU', async () => {
-    // the timer and promise around the sleep cost a little JS work: well under 0.5 ms on a
-    // fast host, about 0.5 ms on a 120 MHz board. Sleeping itself must cost nothing; a
-    // busy-wait would cost the whole 100 ms.
-    const extra = await extraCpu(server.url, '/__calibrate/sleep');
-    // wall time beyond a no-op's, which on a board is itself about 11 ms of JS work
-    assert.ok(Math.abs(extra.wallMs - 100) <= 10, `wall ${extra.wallMs.toFixed(3)} ms more than a no-op`);
-    const allowed = Math.max(0.5, extra.noopMs * 0.25);
-    assert.ok(extra.ms < allowed, `sleep cost ${extra.ms.toFixed(3)} ms more CPU than a no-op, allowed ${allowed.toFixed(2)} (${extra.detail})`);
+    // Keep the timer and its promise in both requests to isolate the cost of waiting.
+    const extra = await extraCpu(server.url, '/__calibrate/sleep?ms=101', '/__calibrate/sleep?ms=001');
+    assert.ok(Math.abs(extra.wallMs - 100) <= 10, `wall ${extra.wallMs.toFixed(3)} ms more than the short sleep`);
+    const allowed = Math.max(0.5, extra.baselineMs * 0.25);
+    assert.ok(Math.abs(extra.ms) < allowed, `sleep CPU difference ${extra.ms.toFixed(3)} ms, allowed ${allowed.toFixed(2)} (${extra.detail})`);
   });
 });

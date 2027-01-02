@@ -76,7 +76,13 @@ describe('risky handlers', () => {
       return;
     }
     const res = await request(server.url, '/__test/big-body');
-    assert.equal(res.status, 200);
+    // QuickJS takes its memory from the same heap, so this app may leave too little on a board
+    if (isRemote && res.status === 503 && JSON.parse((await request(server.url, '/__version')).body).engine === 'quickjs') {
+      assert.equal((await request(server.url, '/')).status, 200, 'the requests after it work');
+      t.skip('no memory left for a 64 KB response next to QuickJS');
+      return;
+    }
+    assert.equal(res.status, 200, res.status === 200 ? undefined : res.body);
     assert.equal(res.raw.length, 64 * 1024);
     assert.ok(res.raw.every((b) => b === 0x5a));
   });
@@ -88,10 +94,10 @@ describe('risky handlers', () => {
   });
 
   it('a handler that allocates a lot answers, or fails alone if the engine runs out of heap', async () => {
-    // a few MB: fine for QuickJS on the Linux heap, more than JerryScript's 512 KB arena
+    // a few MB: fine for QuickJS on the Linux heap, more than JerryScript's 512 KB arena or a board has
     for (let i = 0; i < 3; i++) {
       const res = await request(server.url, '/__test/alloc-heavy', { timeoutMs: 10000 });
-      if (server.version.engine === 'jerryscript') assert.ok([200, 500].includes(res.status), `status ${res.status}`);
+      if (isRemote || server.version.engine === 'jerryscript') assert.ok([200, 500].includes(res.status), `status ${res.status}`);
       else assert.equal(res.status, 200);
     }
     await stillServing();

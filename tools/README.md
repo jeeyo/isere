@@ -5,7 +5,7 @@ Two scripts run the same black-box test suite, `tests/e2e/*.test.mjs`. It's writ
 | Script | Target | Use it |
 |---|---|---|
 | `tools/linux.sh` | Linux build on this machine | first, on every change: about three minutes per iteration, including fuzzing and valgrind |
-| `tools/hil.sh` | a real board: the NXP FRDM-K64F through its OpenSDA port | once the Linux loop is green |
+| `tools/hil.sh` | a real board: the NXP FRDM-K64F through its OpenSDA port, or a Raspberry Pi Pico 2 through a debug probe | once the Linux loop is green |
 
 Both write `hil-results/<build-id>/`, containing:
 - `summary.json`: each step's outcome and timing
@@ -32,8 +32,8 @@ Configuring ends with a summary of what the build will have: the engine, the bui
 
 | CMake option | Values | Default |
 |---|---|---|
-| `ISERE_BOARD` | `linux`, `frdm-k64f`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
-| `ISERE_JS_ENGINE` | `quickjs`, `jerryscript`; the FRDM-K64F runs only `jerryscript` | the board's: `quickjs` on Linux, `jerryscript` on the FRDM-K64F |
+| `ISERE_BOARD` | `linux`, `frdm-k64f`, `pico2`; fixed per build directory (other ports: `PORTING.md`) | `linux` |
+| `ISERE_JS_ENGINE` | `quickjs` or `jerryscript` on Linux and Pico 2, `jerryscript` on FRDM-K64F | `quickjs` on Linux, `jerryscript` on the boards |
 | `CMAKE_BUILD_TYPE` | CMake's own: `Debug` for debugging, `RelWithDebInfo`, `Release`, `MinSizeRel` | `RelWithDebInfo` |
 
 **Optional features** ([`cmake/features.cmake`](../cmake/features.cmake)):
@@ -66,10 +66,13 @@ lag and per-cron delay summaries are also available in `/__metrics`.
 
 | CMake option | Meaning | Default |
 |---|---|---|
-| `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F) | `PATH` or `.toolchain/` |
+| `ARM_TOOLCHAIN_PATH` | `arm-none-eabi-gcc`'s directory (FRDM-K64F and Pico 2) | `PATH` or `.toolchain/` |
 | `ISERE_APP_DIRS` | app directories to embed (`;`-separated); isère's own build only (the scripts add `tests/e2e/app`) | `examples/jwks/app` |
 | `ISERE_BUILD_ID` | the ID served at `/__version` | the git commit; for an app, `<app commit>+isere.<isère commit>` |
-| `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F) | empty |
+| `ISERE_NTP_SERVER` | SNTP hostname or IPv4 address (FRDM-K64F and Pico 2) | Empty, which uses `pool.ntp.org` unless supplied through `ISERE_BOARD_ENV` |
+| `DEBUG` | Compile isère core with `-O0 -g` and enable UART logs and metric samples on Pico 2 | `OFF` |
+| `PICO2_USB_VID`, `PICO2_USB_PID` | The USB IDs a Pico 2 reports; the defaults are for development | `0xcafe`, `0x40a0` |
+| `ISERE_BOARD_ENV` | `NAME=value;...` set with `setenv()` at boot (FRDM-K64F and Pico 2) | empty |
 | `ISERE_RAFT_TEST` | with `ISERE_WITH_RAFT`: runs a Raft node with test routes at `/__raft`, for `raft.sh cluster`. Not for anything else: the routes are open to everyone | `OFF` |
 
 What the app is and needs goes in its `isere.json`, and what the board needs (memory sizes, engines, network stack) in its `platform_features.cmake`, so neither is an option here.
@@ -94,7 +97,7 @@ The same options apply to an app project that includes isère (see [`examples/he
 | `ISERE_MAX_CONNECTIONS` | connection pool (default 12; the FRDM-K64F has 4) |
 | `ISERE_HEAP_SIZE` | heap budget (default 16 MB) |
 | `ISERE_CA_FILE` | CA bundle for HTTPS `fetch` |
-| `ISERE_METRICS=0`, `ISERE_NDJSON=0`, `ISERE_CPU_CLOCK=thread` | metrics switches |
+| `ISERE_METRICS=0`, `ISERE_NDJSON=0`, `ISERE_CPU_CLOCK=thread` | Metrics switches. For Pico 2 firmware, use `-DDEBUG=ON` to enable UART logs and metric samples. |
 
 ## The test suite
 
@@ -127,6 +130,8 @@ ISERE_BUILD_DIR=build-linux-quickjs node --test --test-concurrency=1 'tests/e2e/
 ISERE_URL=http://<board ip>:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mjs'   # a running board
 ```
 
+For outbound socket tests on hardware, set `ISERE_TEST_HOST` to a host address the board can reach. For TLS cases, generate a reusable fixture and set `ISERE_TEST_TLS_DIR` before building the firmware. The [Pico 2 hardware suite guide](../portable/pico2/AGENTS.md#run-the-full-hardware-suite) shows how to create it. `tools/hil.sh` embeds `ca.pem` from that directory when it builds the firmware.
+
 Against the Linux build, each file starts its own `isere` on port 8080 (override it with `ISERE_PORT`) and stops it with SIGINT; a non-zero exit fails the file. Set `ISERE_VALGRIND=0` to skip valgrind.
 
 ## `tools/linux.sh`
@@ -150,7 +155,7 @@ docker run --rm -v "$PWD":/app -w /app isere-linux tools/linux.sh
 
 | Script | What it does |
 |---|---|
-| [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit, cache miss and a mix, plus what metrics cost. It writes `BENCHMARK.md` tables. |
+| [`bench.mjs`](bench.mjs) | The benchmark (criterion 7): each engine at 1, 2 and 4 connections over hello, JWKS cache hit and cache miss, plus what metrics cost. Use `--scenarios empty` with the benchmark app for an empty response, or `--scenarios mix` for a soak run. Reports p50, p75, p99, average, minimum and maximum client latency. |
 | [`startup.mjs`](startup.mjs) | Boot time and per-request phase timings for each engine and mode (criterion 10). |
 | [`raft.sh`](raft.sh) | dqlite's own tests of its Raft core (`ISERE_WITH_RAFT`), on its simulated cluster, with ASan/UBSan, and isère's store for Raft's state (`src/raft/store.c`) on simulated storage that loses power, littlefs on flash and cards included. On Linux or macOS; needs `git submodule update --init 3rdparty/dqlite 3rdparty/littlefs`. **`raft.sh cluster`** (Linux) runs three isère processes that agree on a log through `src/raft`, kills, pauses and cuts them off from each other, and checks that nothing acknowledged is lost ([`tests/raft/cluster.test.mjs`](../tests/raft/cluster.test.mjs)); it needs Node.js and takes about a minute after the build. **`raft.sh crons`** does the same to three that share crons, and checks that a scheduled slot starts at most once and later runs resume after faults ([`tests/cron/nodes`](../tests/cron/nodes)). |
 | [`package.sh`](package.sh) | Builds the npm package that apps install, into `build-package/`. CI publishes it: [Releasing to npm](#releasing-to-npm). |
@@ -172,6 +177,8 @@ A release candidate, such as `0.2.0-rc.1`, is published the same way, under npm'
 A published version can't be replaced, only followed by another. There is no token: npm accepts releases from this workflow (the package's settings on npmjs.com, **Trusted Publisher**: GitHub Actions, `jeeyo/isere`, `ci.yml`).
 
 ## `tools/hil.sh`
+
+`--board pico2` does the same for a Raspberry Pi Pico 2 through its debug probe. Set up its network first ([USB Ethernet guide](../portable/pico2/USB_ETHERNET.md)) and pass its DHCP lease as `BOARD_HOST`. With more than one probe connected, `HIL_PROBE` picks one by its serial number.
 
 One iteration on the FRDM-K64F:
 1. builds the firmware with a unique build ID, the test routes and a 1 s handler deadline (`ISERE_BOARD_ENV`, matching what the Linux test servers get)
@@ -204,5 +211,5 @@ On macOS, a serial port's settings reset when its last handle closes, so `hil.sh
 ```zsh
 tools/hil.sh                                  # FRDM-K64F, JerryScript, full iteration
 tools/hil.sh --no-bench                       # build, flash and tests only
-BOARD_HOST=10.0.0.46 tools/hil.sh --skip-flash  # re-test the firmware already on the board
+BOARD_HOST=192.0.2.46 tools/hil.sh --skip-flash  # re-test the firmware already on the board
 ```

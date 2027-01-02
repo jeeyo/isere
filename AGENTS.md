@@ -129,7 +129,7 @@ With `nodes`, several devices share the crons: they agree among themselves which
 - **Every device needs the time**, and takes part once its clock is set. For a new claim, a majority must report clocks within one minute of the leader's clock and have reached the slot's minute. If a majority advances together and then corrects its clock, previously consumed minutes still stay consumed.
 - **First start** needs every configured device online at once so they can save the same list of founding storage IDs. A replacement with empty storage waits to hear from every peer, then catches up before it votes. The other devices keep running crons if they still have a voting majority. `nodes.voting` in `/__metrics` shows whether a device can vote.
 - **Storage erased during first start** can leave formation waiting indefinitely if no device finished founding. In that case a coordinated reset of storage on all devices starts a fresh cluster. Storage created by the earlier `ISERE_NODES_NEW` prototype has no founding record and requires a fresh cluster.
-- **Tested on Linux and in a mixed cluster** with one FRDM-K64F and two Linux processes. The board led, ran a cron, and regained its vote after its flash storage was erased.
+- **Tested on Linux and in mixed clusters** of two Linux processes with an FRDM-K64F, and with a Raspberry Pi Pico 2. The board led, ran a cron, and regained its vote after its flash storage was erased.
 
 ## What exists in JS
 
@@ -147,7 +147,7 @@ isère's prelude provides a Cloudflare Workers-like subset. Only these globals e
 | `Uint8Array.fromBase64`, `Uint8Array.fromHex`, and `toBase64()`, `toHex()` on a `Uint8Array` | As in ES2026, with `alphabet` (`base64`, `base64url`), `lastChunkHandling` and `omitPadding`; not `setFromBase64`/`setFromHex`. |
 | `WebSocketPair`, `WebSocket`, `MessageEvent`, `CloseEvent` | Server-side sockets the Workers way: `const [client, server] = Object.values(new WebSocketPair())`, `server.accept()`, `server.addEventListener('message', ...)`, then `return new Response(null, { status: 101, webSocket: client })`. A non-upgrade request answered this way gets 426. `send()` takes strings and bytes; binary messages arrive as `ArrayBuffer`. Messages up to 16 KB (`ISERE_WS_MAX_MESSAGE`), 64 KB queued per socket before it is closed with 1008, a ping every 30 s. Each event gets the handler deadline: a runaway listener closes its socket with 1011, a throwing one is logged. One connection is always kept for plain HTTP, so a board with 4 connections holds 3 sockets. No outgoing sockets (`new WebSocket(url)` throws), no subprotocol negotiation or compression. |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask`, `performance.now()` | Timers belong to the request that set them and are cancelled when it responds. |
-| `console.log/info/warn/error` | Lines go to stderr on Linux and to the UART on a board. |
+| `console.log/info/warn/error` | Output goes to the process streams on Linux and to UART on the FRDM-K64F. On the Pico 2, build with `-DDEBUG=ON` to emit JSON Lines over UART. |
 | `isere.asset(name)` | A file of the app by its path (`"table.bin"`), read from flash in slices; see below. |
 | `isere.spin(ms)`, `isere.alloc(bytes)` | Calibration helpers; not for apps. |
 
@@ -212,7 +212,7 @@ What differs:
 
 ## JavaScript: write for both engines
 
-An app runs on QuickJS (quickjs-ng, near ES2023) or JerryScript (ES2020-ish), chosen at build time with `-DISERE_JS_ENGINE=` (default: QuickJS on Linux, JerryScript on the FRDM-K64F). The FRDM-K64F board only fits **JerryScript**, so write for it:
+An app runs on QuickJS (quickjs-ng, near ES2023) or JerryScript (ES2020-ish), chosen at build time with `-DISERE_JS_ENGINE=` (default: QuickJS on Linux, JerryScript on the FRDM-K64F and Pico 2). The FRDM-K64F board only fits **JerryScript**, so write for it:
 
 - **No optional chaining (`?.`) or nullish coalescing (`??`)**: they are syntax errors in JerryScript. Use `x && x.y` and `x !== undefined && x !== null ? x : d`.
 - Available in both: `let`/`const`, classes, arrow functions, `async`/`await`, Promises, template literals, destructuring, spread, ES modules, `Map`/`Set`, typed arrays, **`BigInt`**, `Array.prototype.at`, `flatMap`, `padStart`, `Object.fromEntries`, `encodeURI`/`decodeURI`.
@@ -300,6 +300,7 @@ Each board has its own guide, next to its port: what it needs, how to build, fla
 |---|---|---|---|---|
 | Linux (development, tests, CI) | `linux` (default) | QuickJS or JerryScript | validated in CI | [`portable/linux/AGENTS.md`](portable/linux/AGENTS.md) |
 | NXP FRDM-K64F | `frdm-k64f` | JerryScript only | validated on hardware | [`portable/frdm-k64f/AGENTS.md`](portable/frdm-k64f/AGENTS.md) |
+| Raspberry Pi Pico 2 | `pico2` | JerryScript (default) or QuickJS | validated on hardware with macOS, both engines and shared crons included | [`portable/pico2/AGENTS.md`](portable/pico2/AGENTS.md) |
 
 A new port adds its `AGENTS.md` and a row here ([`PORTING.md`](PORTING.md) is how to write the port itself).
 

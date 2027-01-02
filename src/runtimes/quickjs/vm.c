@@ -29,6 +29,7 @@ struct js_vm {
   JSValue ws_dispatch;  // __isere_dispatch.ws: socket events
   JSValue scheduled;    // __isere_dispatch.scheduled: crons
   size_t *resident;     // per app module, measured while loading it
+  size_t gc_limit;      // the JS heap at which garbage is collected, at the latest
 };
 
 typedef struct {
@@ -1293,7 +1294,20 @@ js_vm_t *js_vm_new(uint32_t phase_us[ISERE_PHASE_COUNT])
     js_vm_free(vm);
     return NULL;
   }
+  // at most half of what is free now may fill with garbage; the rest stays for connections, TLS
+  // and what a request really uses
+  vm->gc_limit = js_vm_heap_used(vm) + isere_mem_free() / 2;
   return vm;
+}
+
+// QuickJS collects when its heap has grown by half since the last collection (and not below
+// 256 KB at first), which on a board can be more than there is. Each collection sets that
+// threshold again, so this runs before every entry into JS.
+static void __bound_garbage(js_vm_t *vm)
+{
+  if (vm->gc_limit != 0 && JS_GetGCThreshold(vm->rt) > vm->gc_limit) {
+    JS_SetGCThreshold(vm->rt, vm->gc_limit);
+  }
 }
 
 uint32_t js_vm_free(js_vm_t *vm)
@@ -1377,6 +1391,7 @@ int js_vm_dispatch(js_vm_t *vm, isere_request_t *req)
     JS_NewUint32(ctx, (uint32_t)req->body.len),
   };
 
+  __bound_garbage(vm);
   JSValue r = JS_Call(ctx, vm->dispatch, JS_UNDEFINED, 8, args);
   for (int i = 0; i < 8; i++) {
     JS_FreeValue(ctx, args[i]);
@@ -1398,6 +1413,7 @@ int js_vm_scheduled(js_vm_t *vm, isere_request_t *req)
     JS_NewString(ctx, req->cron),
     JS_NewInt64(ctx, (int64_t)req->scheduled_ms),
   };
+  __bound_garbage(vm);
   JSValue r = JS_Call(ctx, vm->scheduled, JS_UNDEFINED, 4, args);
   for (int i = 0; i < 4; i++) {
     JS_FreeValue(ctx, args[i]);
@@ -1413,6 +1429,7 @@ int js_vm_scheduled(js_vm_t *vm, isere_request_t *req)
 int js_vm_run_job(js_vm_t *vm)
 {
   JSContext *ctx1;
+  __bound_garbage(vm);
   int r = JS_ExecutePendingJob(vm->rt, &ctx1);
   if (r < 0) {
     // an interrupted job: the error is reported and draining goes on
@@ -1427,6 +1444,7 @@ int js_vm_call(js_vm_t *vm, js_ref_t fn)
   JSContext *ctx = vm->ctx;
   // the callback may clear its own timer, which releases `fn`
   JSValue f = JS_DupValue(ctx, ((qjs_ref_t *)fn)->value);
+  __bound_garbage(vm);
   JSValue r = JS_Call(ctx, f, JS_UNDEFINED, 0, NULL);
   JS_FreeValue(ctx, f);
   if (JS_IsException(r)) {
@@ -1483,6 +1501,7 @@ void js_vm_fetch_done(js_vm_t *vm, js_ref_t fn, const isere_fetch_result_t *resu
   }
 
   JSValue f = JS_DupValue(ctx, ((qjs_ref_t *)fn)->value);
+  __bound_garbage(vm);
   JSValue r = JS_Call(ctx, f, JS_UNDEFINED, argc, args);
   JS_FreeValue(ctx, f);
   for (int i = 0; i < argc; i++) {
@@ -1506,6 +1525,7 @@ void js_vm_callback(js_vm_t *vm, js_ref_t fn, const char *error, const uint8_t *
     args[argc++] = kind == JS_CB_BYTES ? JS_NewUint8ArrayCopy(ctx, data, len) : JS_NULL;
   }
   JSValue f = JS_DupValue(ctx, ((qjs_ref_t *)fn)->value);
+  __bound_garbage(vm);
   JSValue r = JS_Call(ctx, f, JS_UNDEFINED, argc, args);
   JS_FreeValue(ctx, f);
   for (int i = 0; i < argc; i++) {
@@ -1526,6 +1546,7 @@ int js_vm_ws_event(js_vm_t *vm, uint32_t id, int type, const uint8_t *data, size
   args[2] = type == JS_WS_BINARY ? JS_NewUint8ArrayCopy(ctx, data, len)
     : JS_NewStringLen(ctx, (const char *)data, len);
   args[3] = JS_NewInt32(ctx, code);
+  __bound_garbage(vm);
   JSValue r = JS_Call(ctx, vm->ws_dispatch, JS_UNDEFINED, 4, args);
   for (int i = 0; i < 4; i++) {
     JS_FreeValue(ctx, args[i]);

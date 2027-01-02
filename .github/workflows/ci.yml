@@ -212,6 +212,8 @@ jobs:
           - { board: linux, engine: quickjs }
           - { board: linux, engine: jerryscript }
           - { board: frdm-k64f, engine: jerryscript }
+          - { board: pico2, engine: jerryscript }
+          - { board: pico2, engine: quickjs }
     steps:
       - uses: actions/checkout@v4
 
@@ -295,20 +297,20 @@ jobs:
           kill %1
 
   firmware-build:
-    # the FRDM-K64F firmware, build only: isère's own build and the examples, with the board's
-    # default engine
-    name: FRDM-K64F build (${{ matrix.project }})
+    # Build isère and the examples with the board's default engine.
+    name: Firmware build (${{ matrix.board }}, ${{ matrix.project }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
+        board: [frdm-k64f, pico2]
         project: [isere, hello-world, jwks]
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/build-app
         with:
-          board: frdm-k64f
+          board: ${{ matrix.board }}
           source: ${{ matrix.project == 'isere' && '.' || format('examples/{0}', matrix.project) }}
 
   publish:

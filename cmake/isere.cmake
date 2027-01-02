@@ -23,6 +23,9 @@ macro(isere_init)
       enable_language(${_isere_lang})
     endif()
   endforeach()
+  if(COMMAND isere_platform_init)
+    isere_platform_init()
+  endif()
   _isere_build_core()
 endmacro()
 
@@ -103,6 +106,10 @@ function(_isere_build_core)
       "  git -C ${ISERE_DIR} submodule update --init 3rdparty/FreeRTOS 3rdparty/quickjs 3rdparty/jerryscript 3rdparty/mbedtls")
   endif()
 
+  if(NOT ISERE_BOARD_SUPPORT_DIR)
+    set(ISERE_BOARD_SUPPORT_DIR "${ISERE_DIR}/portable/${TARGET_PLATFORM}/src")
+  endif()
+
   set(ISERE_CORE_SOURCES
     ${ISERE_DIR}/src/outbound.c
     ${ISERE_DIR}/src/cron.c
@@ -121,8 +128,8 @@ function(_isere_build_core)
     ${ISERE_DIR}/src/socket.c
     ${ISERE_DIR}/src/ws.c
     ${ISERE_DIR}/src/internals/uv_poll.c
-    ${ISERE_DIR}/portable/${TARGET_PLATFORM}/src/logger.c
-    ${ISERE_DIR}/portable/${TARGET_PLATFORM}/src/rtc.c
+    ${ISERE_BOARD_SUPPORT_DIR}/logger.c
+    ${ISERE_BOARD_SUPPORT_DIR}/rtc.c
     ${ISERE_DIR}/portable/${TARGET_PLATFORM}/src/tcp.c
     ${ISERE_DIR}/portable/${TARGET_PLATFORM}/src/platform.c
     ${FREERTOS_DIR}/croutine.c

@@ -7,7 +7,7 @@ import tls from 'node:tls';
 import { startServer, isRemote } from './lib/target.mjs';
 import { request } from './lib/http.mjs';
 import { hasOpenssl } from './lib/jwt.mjs';
-import { testCertificates } from './lib/tls.mjs';
+import { readTestCertificates, testCertificates } from './lib/tls.mjs';
 
 // an address of this machine the server under test can reach: on a board, the network
 // decides (the route this machine takes to the board may be one the board can't take back)
@@ -116,9 +116,12 @@ describe('outbound sockets', { skip: host === null && 'set ISERE_TEST_HOST to an
   });
 });
 
+const tlsFixtureDir = process.env.ISERE_TEST_TLS_DIR;
+
 describe('outbound sockets over TLS', {
   skip: (host === null && 'set ISERE_TEST_HOST to an address of this machine the board can reach') ||
-    (!hasOpenssl() && 'needs the openssl CLI'),
+    (isRemote && !tlsFixtureDir && 'set ISERE_TEST_TLS_DIR and embed its ca.pem in the test firmware') ||
+    (!isRemote && !hasOpenssl() && 'needs the openssl CLI'),
 }, () => {
   // on Linux, by name: the certificate is checked against it
   const tlsHost = isRemote ? host : 'localhost';
@@ -126,7 +129,7 @@ describe('outbound sockets over TLS', {
   let server, echo, starttls;
 
   before(async () => {
-    const certs = testCertificates({ extraIp: isRemote ? host : undefined });
+    const certs = isRemote ? readTestCertificates(tlsFixtureDir) : testCertificates();
     server = await startServer({ env: { ISERE_CA_FILE: certs.ca } });
     // TLS from the first byte, echoing
     echo = tls.createServer({ key: certs.key, cert: certs.cert }, (c) => { c.on('error', () => {}); c.pipe(c); });

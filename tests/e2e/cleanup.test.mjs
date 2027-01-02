@@ -6,6 +6,7 @@
 // a board never shuts down) and checks nothing in it outlived its requests.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 
 import { startServer, isRemote } from './lib/target.mjs';
 import { request } from './lib/http.mjs';
@@ -17,7 +18,7 @@ const MAX_GROWTH_PER_REQUEST = 64;
 describe('engine cleanup per request', () => {
   let server;
   before(async () => {
-    // on Linux, a short deadline keeps the timeout cases quick (a board keeps its 5 s)
+    // On Linux, shorten the timeout cases. A board uses its firmware deadline.
     server = await startServer({ env: { ISERE_HANDLER_TIMEOUT_MS: '500' } });
   });
   after(async () => { await server.stop(); });
@@ -63,7 +64,27 @@ describe('engine cleanup per request', () => {
   // (patches/jerryscript/0001-release-async-promise-on-abort.patch)
   it('an endless await loop interrupted at the deadline', () => leavesNothing('/__test/await-loop', { status: 504, times: 6 }));
   it('a fetch still in flight at the response', async () => {
-    await leavesNothing(() => `/__test/fetch-pending?url=${encodeURIComponent(`${server.url}/__test/slow?ms=100`)}`, { times: 10 });
+    const host = isRemote ? process.env.ISERE_TEST_HOST : undefined;
+    if (!host) {
+      await leavesNothing(`/__test/fetch-pending?url=${encodeURIComponent(`${server.url}/__test/slow?ms=100`)}`, { times: 10 });
+      return;
+    }
+
+    // A peer on the test host leaves the board's four inbound connections for the requests under test.
+    const peer = createServer((req, res) => {
+      const later = setTimeout(() => res.end('slow response'), 100);
+      res.once('close', () => clearTimeout(later));
+    });
+    await new Promise((resolve, reject) => {
+      peer.once('error', reject);
+      peer.listen(0, '0.0.0.0', resolve);
+    });
+    try {
+      const slow = `http://${host}:${peer.address().port}/slow`;
+      await leavesNothing(`/__test/fetch-pending?url=${encodeURIComponent(slow)}`, { times: 10 });
+    } finally {
+      await new Promise((resolve) => peer.close(resolve));
+    }
   });
   // fails before it connects, so its socket watcher was never started
   it('a fetch to a host that does not resolve', () => leavesNothing('/__test/fetch?url=http%3A%2F%2Fno-such-host.invalid%2F', { status: 502, times: 10 }));
