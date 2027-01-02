@@ -1,2 +1,4 @@
 #pragma once
 #define ISERE_BOARD_ENV "@PICO2_BOARD_ENV_C@"
+#define ISERE_NTP_SERVER "@ISERE_NTP_SERVER@"
+#cmakedefine01 ISERE_UART_METRICS

@@ -34,7 +34,7 @@ cmake --build build-k64f -j
 - The link prints memory use per region (`--print-memory-usage`): `m_text` is flash (1 MB), `m_data_2` is SRAM_U. Flash is the limit to watch as an app grows: isère with JerryScript takes about 600 KB.
 - The board is fixed per build directory (the toolchain is cached); use a new directory for another board.
 - `-DISERE_BOARD_ENV="NAME=value;..."` compiles settings in, applied with `setenv()` at boot: a board has no environment variables (`tools/hil.sh` sets the 1 s test deadline this way).
-- Set `ISERE_NTP_SERVER` in `ISERE_BOARD_ENV` to use a reachable local NTP server on networks that block public NTP. The default is `pool.ntp.org`.
+- Configure with `-DISERE_NTP_SERVER=<hostname-or-ip>` to use a reachable local NTP server on networks that block public NTP. The default is `pool.ntp.org`.
 
 ## Flash and run
 

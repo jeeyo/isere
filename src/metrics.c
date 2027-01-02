@@ -12,6 +12,11 @@
 #include "app.h"
 #include "cron.h"
 #include "cron_nodes.h"
+#ifdef ISERE_UART_RECORDS
+#include "uart_records.h"
+#else
+#define isere_uart_metrics_record(active) ((void)0)
+#endif
 #ifdef ISERE_WITH_OTEL
 #include "otel.h"
 #endif
@@ -234,6 +239,7 @@ void isere_metrics_record(int route, int status, const char *path, size_t path_l
   r->hist[isere_metrics_bucket(m->wall_us)]++;
 
   if (__m.ndjson) {
+    isere_uart_metrics_record(true);
     // the request's own path (JSON-escaped), or (unrouted) for what never reached a route
     fputs("{\"t\":\"req\",\"path\":\"", stdout);
     if (route < 0 || (uint32_t)route >= __m.num_routes || path_len == 0) {
@@ -252,6 +258,7 @@ void isere_metrics_record(int route, int status, const char *path, size_t path_l
       status, m->wall_us, m->cpu_ns / 1000, m->mem.allocated, m->mem.peak_in_use, m->mem.net,
       m->conn_bytes, m->phase_us[ISERE_PHASE_CALL]);
     fflush(stdout);
+    isere_uart_metrics_record(false);
   }
 }
 
@@ -259,11 +266,13 @@ void isere_metrics_cron(const char *expression, uint64_t scheduled_ms, int statu
   const isere_request_metrics_t *m)
 {
   if (__m.ndjson) {
+    isere_uart_metrics_record(true);
     printf("{\"t\":\"cron\",\"cron\":\"%s\",\"scheduled_ms\":%" PRIu64 ",\"status\":%d,\"wall_us\":%" PRIu64
       ",\"cpu_us\":%" PRIu64 ",\"alloc\":%" PRIu64 ",\"peak\":%zu,\"net\":%" PRId64 "}\n",
       expression, scheduled_ms, status, m->wall_us, m->cpu_ns / 1000, m->mem.allocated, m->mem.peak_in_use,
       m->mem.net);
     fflush(stdout);
+    isere_uart_metrics_record(false);
   }
 }
 
@@ -366,12 +375,14 @@ void isere_metrics_tick(void)
   __m.last_busy_ns = busy;
 
   if (__m.ndjson) {
+    isere_uart_metrics_record(true);
     isere_mem_stats_t mem;
     isere_mem_get_stats(&mem);
     printf("{\"t\":\"dev\",\"uptime_ms\":%" PRIu64 ",\"cpu\":%.4f,\"heap_free\":%zu,\"heap_min_free\":%zu"
       ",\"heap_in_use\":%zu}\n",
       (now - __m.boot_us) / 1000, __m.cpu_utilisation, isere_mem_free(), isere_mem_min_free(), mem.in_use);
     fflush(stdout);
+    isere_uart_metrics_record(false);
   }
 #ifdef ISERE_WITH_OTEL
   if (__m.enabled) {

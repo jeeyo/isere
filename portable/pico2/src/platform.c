@@ -13,6 +13,7 @@
 
 #include "app.h"
 #include "board_env.h"
+#include "uart_records.h"
 
 uint32_t pico2_sys_hz;
 // SDK linker symbols for newlib's heap, used by FreeRTOS heap_3 as well.
@@ -24,6 +25,7 @@ static size_t watched_stack_bytes;
 void platform_init(void)
 {
   stdio_uart_init();
+  isere_uart_records_init();
   pico2_sys_hz = clock_get_hz(clk_sys);
   setvbuf(stdout, NULL, _IONBF, 0);
   setvbuf(stderr, NULL, _IONBF, 0);
@@ -36,9 +38,12 @@ void platform_init(void)
       setenv(item, eq + 1, 1);
     }
   }
+  if (ISERE_NTP_SERVER[0] != '\0') {
+    setenv("ISERE_NTP_SERVER", ISERE_NTP_SERVER, 1);
+  }
 
   // Request logs use the blocking UART. Keep HTTP metrics enabled.
-  setenv("ISERE_NDJSON", "0", 0);
+  setenv("ISERE_NDJSON", ISERE_UART_METRICS ? "1" : "0", ISERE_UART_METRICS);
 
   printf("\nisere: Pico 2, %lu MHz, build %s, heap %u bytes\n",
          (unsigned long)(pico2_sys_hz / 1000000), isere_build_id, (unsigned)platform_heap_size());

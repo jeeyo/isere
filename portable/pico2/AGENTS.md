@@ -31,11 +31,11 @@ openocd -f interface/cmsis-dap.cfg -f target/rp2350.cfg \
   -c 'program build-pico2/isere.elf verify reset exit'
 ```
 
-The UART runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DHCP`, then `isere: ip <address>`. The first boot waits up to ten seconds for SNTP before serving. For a lab with a local time server, build with `-DISERE_BOARD_ENV=ISERE_NTP_SERVER=<hostname-or-ip>`. For SWD debugging, run OpenOCD with the same interface and target options, then use `arm-none-eabi-gdb build-pico2/isere.elf` and `target extended-remote localhost:3333`.
+The UART runs at 115200 8N1. Look for `isere: USB Ethernet ready, waiting for DHCP`, then `isere: ip <address>` in the JSON log bodies. The first boot waits up to ten seconds for SNTP before serving. For a lab with a local time server, build with `-DISERE_NTP_SERVER=<hostname-or-ip>`. For SWD debugging, run OpenOCD with the same interface and target options, then use `arm-none-eabi-gdb build-pico2/isere.elf` and `target extended-remote localhost:3333`.
 
-## Request logging
+## UART output
 
-Pico 2 keeps HTTP metrics enabled and turns off the UART metrics stream by default. Synchronous request records at 115200 baud delay the response. Boot and application logs still go to UART. To capture request logs for a diagnostic build, configure with `-DISERE_BOARD_ENV=ISERE_NDJSON=1` or include `ISERE_NDJSON=1` in the existing semicolon-separated board environment.
+Boot, network, application, and runtime diagnostics use [JSON Lines on UART](UART.md). Build with `-DISERE_UART_METRICS=ON` to include the request, cron, and device metrics stream. HTTP metrics are enabled by default.
 
 ## Attach to an existing LAN
 

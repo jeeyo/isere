@@ -8,6 +8,7 @@ endif()
 list(APPEND ISERE_CORE_SOURCES
   ${ISERE_DIR}/portable/common/lwip/tcp.c
   ${PICO2_DIR}/src/usb_descriptor.c
+  ${PICO2_DIR}/src/uart_records.c
   ${FREERTOS_PORT}/port.c
   ${FREERTOS_PORT}/portasm.c
   ${FREERTOS_DIR}/portable/MemMang/heap_3.c

@@ -1,4 +1,5 @@
 include(${LWIP_DIR}/src/Filelists.cmake)
+target_compile_definitions(isere_core PRIVATE ISERE_UART_RECORDS)
 target_include_directories(isere_core PUBLIC ${LWIP_INCLUDE_DIRS})
 target_include_directories(isere_core PRIVATE "${PICO_TINYUSB_PATH}/src")
 target_link_libraries(isere_core PUBLIC lwipallapps lwipcore)

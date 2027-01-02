@@ -7,7 +7,7 @@
 #                                      ISERE_WITH_RAFT and ISERE_WITH_STORAGE
 #   ISERE_WITH_RAFT
 #   ISERE_WITH_STORAGE, ISERE_STORAGE_KB
-#   ISERE_WITH_OTEL, ISERE_OTEL_HOST, ISERE_OTEL_PORT, DEBUG, ISERE_BUILD_ID, ISERE_BOARD_ENV
+#   ISERE_WITH_OTEL, ISERE_OTEL_HOST, ISERE_OTEL_PORT, DEBUG, ISERE_BUILD_ID, ISERE_BOARD_ENV, ISERE_NTP_SERVER
 #
 # Afterwards: project(), then isere_init(), then isere_add_app() (cmake/isere.cmake).
 
@@ -59,6 +59,13 @@ if(DEFINED ISERE_CONFIGURED_BOARD AND NOT ISERE_CONFIGURED_BOARD STREQUAL TARGET
   message(FATAL_ERROR "this build directory is for ${ISERE_CONFIGURED_BOARD}; use a new one for ${TARGET_PLATFORM}")
 endif()
 set(ISERE_CONFIGURED_BOARD "${TARGET_PLATFORM}" CACHE INTERNAL "")
+
+if(TARGET_PLATFORM MATCHES "^(frdm-k64f|pico2)$")
+  set(ISERE_NTP_SERVER "" CACHE STRING "SNTP server hostname or IPv4 address")
+  if(NOT ISERE_NTP_SERVER STREQUAL "" AND NOT ISERE_NTP_SERVER MATCHES "^[A-Za-z0-9][A-Za-z0-9.-]*$")
+    message(FATAL_ERROR "ISERE_NTP_SERVER must be a hostname or IPv4 address")
+  endif()
+endif()
 
 option(DEBUG "Debug mode" OFF)
 option(ISERE_WITH_OTEL "OpenTelemetry exporter" OFF)
