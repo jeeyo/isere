@@ -70,7 +70,7 @@ After that, each request logs one NDJSON line. If it stops at `link up` and neve
 
 ## Debugging
 
-**Faults print and stop.** A hard fault (and MemManage, BusFault, UsageFault, unexpected interrupts) prints `isere: hard fault` with `pc`, `lr`, `psr`, `r0`, `r1`, `r12`, `cfsr`, `hfsr`, `mmfar`, `bfar` and the task name, then stops (`src/syscalls.c`). The watchdog resets the board within 15 seconds, unless a debugger has halted it. To keep a stopped board as it is, build with `-DISERE_BOARD_ENV=ISERE_WATCHDOG_MS=0`. A stack overflow prints `isere: stack overflow in task <name>` (`configCHECK_FOR_STACK_OVERFLOW 2`). Map `pc` and `lr` to source with:
+**Faults print and stop.** A hard fault (and MemManage, BusFault, UsageFault, unexpected interrupts) prints `isere: hard fault` with `pc`, `lr`, `psr`, `r0`, `r1`, `r12`, `cfsr`, `hfsr`, `mmfar`, `bfar` and the task name, then stops (`src/syscalls.c`). The watchdog resets the board within 15 seconds, unless a debugger has halted it. To keep a stopped board as it is, set a breakpoint on `board_fault`, or build with `-DISERE_BOARD_ENV=ISERE_WATCHDOG_MS=0`. A stack overflow prints `isere: stack overflow in task <name>` (`configCHECK_FOR_STACK_OVERFLOW 2`). Map `pc` and `lr` to source with:
 
 ```sh
 arm-none-eabi-addr2line -f -e build-k64f/<target>.elf 0x<pc> 0x<lr>

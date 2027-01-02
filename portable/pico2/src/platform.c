@@ -7,6 +7,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "hardware/clocks.h"
+#include "hardware/sync.h"
 #include "hardware/watchdog.h"
 #include "pico/rand.h"
 #include "pico/time.h"
@@ -155,6 +156,24 @@ int platform_watchdog_caused_reset(void)
     caused = watchdog_enable_caused_reboot();
   }
   return caused;
+}
+
+// Where the SDK ends up after a fault, a panic or a failed assertion: wait for the watchdog, with
+// interrupts off so that no other task feeds it. The SDK has breakpoints here. Flashing leaves
+// the chip in debug mode until its power goes, a breakpoint then halts it with no debugger
+// there, and the watchdog stands still.
+__attribute__((noreturn)) void _exit(int status)
+{
+  (void)status;
+  (void)save_and_disable_interrupts();
+  for (;;) {
+    tight_loop_contents();
+  }
+}
+
+__attribute__((noreturn)) void isr_hardfault(void)
+{
+  _exit(1);
 }
 
 void vApplicationStackOverflowHook(TaskHandle_t task, char *name)
