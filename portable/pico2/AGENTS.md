@@ -29,7 +29,7 @@ The board shows up on USB as `cafe:40a0`, which is for development. A product ne
 
 ### QuickJS and memory
 
-JerryScript has an arena of its own (176 KiB). QuickJS shares the C heap with connections, TLS and `fetch`, so the larger the app, the less is left for requests. The port builds QuickJS with 1 KiB allocation arenas and without the source text of functions, so `toString()` on a function gives `[native code]`, as on JerryScript. Garbage is collected before it takes half of what was free at boot. Read `js.heap_used` and `device.heap_min_free` at `/__metrics` to see what an app leaves.
+JerryScript has an arena of its own (176 KiB). QuickJS shares the C heap with connections, TLS and `fetch`, so the larger the app, the less is left for requests. The port builds QuickJS with 1 KiB allocation arenas and without the source text of functions, so `toString()` on a function gives `[native code]`, as on JerryScript. Garbage is collected before it takes half of what was free at boot. A response body is in memory twice while it is sent, so a large app may have no room for one of 64 KiB and answer 503. Read `js.heap_used` and `device.heap_min_free` at `/__metrics` to see what an app leaves.
 
 ## Persistent storage and shared crons
 

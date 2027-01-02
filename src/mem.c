@@ -4,8 +4,9 @@
 
 #include "platform.h"
 
-// 16 bytes keeps the payload as aligned as the underlying allocator's blocks
-#define HEADER_SIZE 16
+// keeps the payload as aligned as the underlying allocator's blocks: 16 bytes on a 64-bit host,
+// 8 on a board, where QuickJS has hundreds of blocks
+#define HEADER_SIZE (2 * sizeof(size_t))
 
 static isere_mem_stats_t __stats = { 0 };
 static isere_mem_account_t *__account = NULL;

@@ -88,7 +88,7 @@ A 64 KiB response built with `String.prototype.repeat()` used to need a second 6
 
 QuickJS completed the smaller benchmark app. With the full end-to-end app, it passed 82 tests, failed 66, and skipped two. The first failures were HTTP 500 responses during crypto and JWT tests. Larger HTTP requests and WebSocket tests subsequently failed as well.
 
-The cause was memory. A 32-bit Arm Linux build (run with `qemu-arm`) fails the same way when its heap is limited to 400 KB. At rest the full app held 342 KB there: QuickJS's half-empty 4 KiB arenas and the source text of functions took about 100 KB of it. With the board's settings since then (1 KiB arenas, no source text, garbage collected earlier) it holds 234 KB, and the suite passes with a 380 KB heap. It has yet to run on the board.
+The cause was memory. A 32-bit Arm Linux build (run with `qemu-arm`) fails the same way when its heap is limited to 400 KB. At rest the full app held 342 KB there: QuickJS's half-empty 4 KiB arenas and the source text of functions took about 100 KB of it. With the board's settings since then (1 KiB arenas, no source text, garbage collected earlier) it holds 234 KB, and the suite passes with a 420 KB heap. From 400 KB down to 340 KB only the 64 KiB response fails, with a 503: it is in memory twice while it is sent. The Pico 2 has roughly 390 KB for it, so expect that one to fail there. The suite has yet to run on the board with these settings.
 
 ### FRDM-K64F: CPU cost and steady memory
 
