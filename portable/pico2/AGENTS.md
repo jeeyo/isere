@@ -58,6 +58,10 @@ openocd -f interface/cmsis-dap.cfg -f target/rp2350.cfg \
 
 After DHCP assigns an address, the first boot waits up to ten seconds for SNTP before serving HTTP. For a lab with a local time server, build with `-DISERE_NTP_SERVER=<hostname-or-ip>`. For SWD debugging, run OpenOCD with the same interface and target options, then use `arm-none-eabi-gdb build-pico2/isere.elf` and `target extended-remote localhost:3333`.
 
+## Watchdog
+
+The RP2350's watchdog resets the board when the firmware hangs, crashes or can't start a JS engine for 15 seconds, and `device.watchdog_reset` in `/__metrics` is `true` afterwards. USB Ethernet reconnects by itself, as after an SWD reset. The watchdog stands still while a debugger halts the core. To keep a crashed board as it is, build with `-DISERE_BOARD_ENV=ISERE_WATCHDOG_MS=0`. The longest it can wait is 16.7 seconds.
+
 ## UART output
 
 Use a separate debug build for boot, network, application, and runtime logs plus request, cron, and device samples.

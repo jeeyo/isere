@@ -21,6 +21,7 @@
 #include "platform.h"
 #include "request.h"
 #include "tcp.h"
+#include "watchdog.h"
 #include "ws.h"
 #include "isere_config.h"
 #ifdef ISERE_RAFT_TEST
@@ -1521,6 +1522,7 @@ static void __on_connection(uv_loop_t *loop, uv__io_t *w, unsigned int events)
 static void __on_tick(isere_timer_t *timer)
 {
   isere_metrics_tick();
+  isere_engine_ensure();
   isere_timer_start(timer, 1000);
 }
 
@@ -1549,6 +1551,8 @@ static void __httpd_task(void *param)
   platform_stack_watch(ISERE_HTTPD_TASK_STACK_SIZE * sizeof(StackType_t));
 
   while (!isere_tcp_is_initialized()) {
+    // the cable may be out for as long as it likes
+    isere_watchdog_feed();
     vTaskDelay(100 / portTICK_PERIOD_MS);
   }
 
@@ -1596,6 +1600,7 @@ static void __httpd_task(void *param)
 #endif
 
   while (!httpd->should_exit) {
+    isere_watchdog_feed();
     // bounded so a shutdown request is noticed promptly
     isere_loop_run_once(100);
   }

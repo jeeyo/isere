@@ -4,7 +4,16 @@
 
 #include "lwip/sockets.h"
 #include "lwip/inet.h"
-#include "lwip/netdb.h"
+#include "lwip/dns.h"
+#include "lwip/tcpip.h"
+
+#include "FreeRTOS.h"
+#include "semphr.h"
+
+#include "watchdog.h"
+
+// longer than lwIP tries: 7 s for each of two DNS servers
+#define LOOKUP_MAX_S 30
 
 int isere_tcp_socket_new()
 {
@@ -158,13 +167,46 @@ int isere_tcp_local_port(int fd)
   return lwip_ntohs(addr.sin_port);
 }
 
+typedef struct {
+  SemaphoreHandle_t done;
+  ip_addr_t address;
+  int found;
+} lookup_t;
+
+// on lwIP's task
+static void __on_lookup(const char *name, const ip_addr_t *address, void *arg)
+{
+  (void)name;
+  lookup_t *lookup = (lookup_t *)arg;
+  if (address != NULL) {
+    lookup->address = *address;
+    lookup->found = 1;
+  }
+  xSemaphoreGive(lookup->done);
+}
+
 int isere_tcp_resolve(const char *host, char *ip_addr, size_t ip_addr_len)
 {
-  struct hostent *he = lwip_gethostbyname(host);
-  if (he == NULL || he->h_addrtype != AF_INET) {
+  lookup_t lookup = { .done = xSemaphoreCreateBinary() };
+  if (lookup.done == NULL) {
     return -1;
   }
-  return inet_ntoa_r(*(struct in_addr *)he->h_addr_list[0], ip_addr, (int)ip_addr_len) != NULL ? 0 : -1;
+  LOCK_TCPIP_CORE();
+  err_t err = dns_gethostbyname_addrtype(host, &lookup.address, __on_lookup, &lookup, LWIP_DNS_ADDRTYPE_IPV4);
+  UNLOCK_TCPIP_CORE();
+  if (err == ERR_OK) {
+    lookup.found = 1;
+  } else if (err == ERR_INPROGRESS) {
+    // lwIP always answers in the end, and writes to `lookup` then, so there is no giving up.
+    // If it doesn't, its task is stuck: let the watchdog act.
+    for (int s = 0; xSemaphoreTake(lookup.done, pdMS_TO_TICKS(1000)) != pdTRUE; s++) {
+      if (s < LOOKUP_MAX_S) {
+        isere_watchdog_feed();
+      }
+    }
+  }
+  vSemaphoreDelete(lookup.done);
+  return lookup.found && ipaddr_ntoa_r(&lookup.address, ip_addr, (int)ip_addr_len) != NULL ? 0 : -1;
 }
 
 int isere_tcp_poll(struct pollfd *fds, unsigned int nfds, int timeout)

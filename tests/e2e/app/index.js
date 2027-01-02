@@ -24,6 +24,7 @@ import * as rejectionUnhandled from './t_rejection_unhandled.js'
 import * as slow from './t_slow.js'
 import * as never from './t_never.js'
 import * as busyLoop from './t_busy_loop.js'
+import * as spin from './t_spin.js'
 import * as awaitLoop from './t_await_loop.js'
 import * as recursion from './t_recursion.js'
 import * as fetchTest from './t_fetch.js'
@@ -64,6 +65,7 @@ const endpoints = {
   '/__test/slow': [slow, 'GET'],
   '/__test/never': [never, 'GET'],
   '/__test/busy-loop': [busyLoop, 'GET'],
+  '/__test/spin': [spin, 'GET'],
   '/__test/await-loop': [awaitLoop, 'GET'],
   '/__test/recursion': [recursion, 'GET'],
   '/__test/fetch': [fetchTest, '*'],

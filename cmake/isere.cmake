@@ -121,6 +121,7 @@ function(_isere_build_core)
     ${ISERE_DIR}/src/http_parser.c
     ${ISERE_DIR}/src/httpd.c
     ${ISERE_DIR}/src/loop.c
+    ${ISERE_DIR}/src/watchdog.c
     ${ISERE_DIR}/src/mem.c
     ${ISERE_DIR}/src/metrics.c
     ${ISERE_DIR}/src/pg.c

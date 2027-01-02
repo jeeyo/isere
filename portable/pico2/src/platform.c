@@ -7,6 +7,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "hardware/clocks.h"
+#include "hardware/watchdog.h"
 #include "pico/rand.h"
 #include "pico/time.h"
 
@@ -134,6 +135,26 @@ size_t platform_stack_used(void)
   }
   size_t free_bytes = (size_t)uxTaskGetStackHighWaterMark(watched_task) * sizeof(StackType_t);
   return watched_stack_bytes > free_bytes ? watched_stack_bytes - free_bytes : 0;
+}
+
+void platform_watchdog_start(uint32_t timeout_ms)
+{
+  watchdog_enable(timeout_ms, true);  // at most 16.7 s; stands still while a debugger halts the core
+}
+
+void platform_watchdog_feed(void)
+{
+  watchdog_update();
+}
+
+int platform_watchdog_caused_reset(void)
+{
+  // asked before the watchdog is started again, which marks the next reset as its own
+  static int8_t caused = -1;
+  if (caused < 0) {
+    caused = watchdog_enable_caused_reboot();
+  }
+  return caused;
 }
 
 void vApplicationStackOverflowHook(TaskHandle_t task, char *name)

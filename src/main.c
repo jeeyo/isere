@@ -18,6 +18,7 @@
 #include "httpd.h"
 #include "platform.h"
 #include "tcp.h"
+#include "watchdog.h"
 
 // Everything the tasks keep a pointer to is static: on Cortex-M, vTaskStartScheduler()
 // resets the main stack pointer, and interrupts then reuse main()'s stack frame.
@@ -40,6 +41,11 @@ int main(void)
   platform_init();
   uint64_t boot_us = platform_now_us();
   isere_mem_init(platform_heap_size());
+  if (platform_watchdog_caused_reset()) {
+    printf("isere: the watchdog reset the board\n");
+  }
+  // from here on: whatever fails below leaves nothing to feed it, and the board tries again
+  isere_watchdog_start();
 
   memset(&logger, 0, sizeof(isere_logger_t));
   if (isere_logger_init(&logger) < 0) {

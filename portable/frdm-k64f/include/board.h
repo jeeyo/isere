@@ -25,6 +25,11 @@ void board_uart_write(const char *buf, size_t len);
 void board_uart_write_polled(const char *buf, size_t len);
 uint32_t board_uart_dropped(void);
 
+// the chip's watchdog
+void board_watchdog_start(uint32_t timeout_ms);
+void board_watchdog_feed(void);
+int board_watchdog_caused_reset(void);
+
 // wall clock: SNTP sets it, platform_time_ms() reads it
 void board_set_epoch(uint32_t sec, uint32_t us);
 int board_has_epoch(void);

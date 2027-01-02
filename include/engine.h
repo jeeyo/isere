@@ -23,6 +23,8 @@ extern "C" {
 
 int isere_engine_init(void);
 void isere_engine_deinit(void);
+// starts an instance if there is none because the last one left no room for the next
+void isere_engine_ensure(void);
 // runs the garbage collector of the warm instance (for /__metrics?gc=1)
 void isere_engine_gc(void);
 // bytes the instance's engine holds on its heap

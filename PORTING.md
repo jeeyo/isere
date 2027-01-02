@@ -71,6 +71,7 @@ Further sizes have defaults in the headers and can be overridden here:
 - the per-connection head and body budgets: `ISERE_HTTPD_HEAD_BUDGET` and `ISERE_HTTPD_BODY_BUDGET` in `include/httpd.h`
 - the largest `fetch` response: `ISERE_FETCH_MAX_RESPONSE` in `src/fetch.c`
 - the handler deadline: `ISERE_HANDLER_TIMEOUT_MS` in `src/engine.c`
+- how long the watchdog waits: `ISERE_WATCHDOG_MS` in `src/watchdog.c` (15 s), 0 for a port without one
 
 ## Choosing a JavaScript engine
 
@@ -138,6 +139,10 @@ Every isère module runs on **one task**, the httpd task, around one event loop.
 | `platform_malloc()`, `platform_free()` | The heap underneath isère's accounting allocator. Use the C library's `malloc` if it's thread-safe, otherwise `pvPortMalloc`. Avoid heap_3's critical sections where they are expensive: on the POSIX port they cost two syscalls per call, which halved QuickJS's throughput. |
 | `platform_heap_size()` | The heap budget isère accounts against. "Free heap" and out-of-memory behaviour derive from it. |
 | `platform_stack_watch()`, `platform_stack_used()` | The httpd task's stack high-water mark, reported at `/__metrics`. On FreeRTOS hardware it comes from `uxTaskGetStackHighWaterMark`. |
+| `platform_watchdog_start(timeout_ms)`, `platform_watchdog_feed()` | The hardware watchdog: resets the board when it isn't fed for that long. Let it stand still while a debugger halts the processor. Leave both empty on a port without one. |
+| `platform_watchdog_caused_reset()` | Whether the watchdog is why the board started, for `/__metrics` and the boot log. |
+
+`src/watchdog.c` decides when to feed it: on each turn of the event loop, while JavaScript runs (which has its own deadline), and before each flash erase. It stops feeding while no JS engine can be started. Platform code that can hold up the httpd task for more than a few seconds without being stuck has to call `isere_watchdog_feed()` while it waits, as the DNS lookup in `portable/common/lwip/tcp.c` does.
 
 ### `tcp.c`: [`include/tcp.h`](include/tcp.h)
 
