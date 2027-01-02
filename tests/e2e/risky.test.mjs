@@ -76,7 +76,7 @@ describe('risky handlers', () => {
       return;
     }
     const res = await request(server.url, '/__test/big-body');
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, res.status === 200 ? undefined : res.body);
     assert.equal(res.raw.length, 64 * 1024);
     assert.ok(res.raw.every((b) => b === 0x5a));
   });

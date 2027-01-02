@@ -41,11 +41,11 @@ Both Linux engines saw an uncached verification request take about five seconds,
 
 | Workload | Engine | req/s | p50 (ms) | p75 (ms) | p99 (ms) | avg (ms) | min (ms) | max (ms) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Empty endpoint | JerryScript | 133 | 22.877 | 44.744 | 46.662 | 30.125 | 13.773 | 47.769 |
+| Empty endpoint | JerryScript | 134 | 22.518 | 44.331 | 46.005 | 29.800 | 13.241 | 46.913 |
 | Empty endpoint | QuickJS | 176 | 17.128 | 33.848 | 35.094 | 22.739 | 11.529 | 36.091 |
-| Hello | JerryScript | 108 | 27.992 | 55.277 | 57.838 | 37.130 | 15.519 | 60.010 |
+| Hello | JerryScript | 110 | 27.407 | 54.170 | 55.978 | 36.358 | 13.990 | 56.614 |
 | Hello | QuickJS | 149 | 20.153 | 39.857 | 41.365 | 26.773 | 13.551 | 47.132 |
-| Cached RS256 | JerryScript | 22 | 137.417 | 272.430 | 276.213 | 181.042 | 54.519 | 276.215 |
+| Cached RS256 | JerryScript | 23 | 133.893 | 265.099 | 268.520 | 176.202 | 51.368 | 269.324 |
 | Cached RS256 | QuickJS | 28 | 107.406 | 213.756 | 215.825 | 142.031 | 42.927 | 216.736 |
 
 ## Tuning and earlier experiments
@@ -78,7 +78,15 @@ For the soak, the standard QuickJS build rotated through hello, cached verificat
 
 ### Pico 2: waking USB on demand
 
-Switching from 1 ms polling to waking the USB task on controller events and queued output moved four-connection JerryScript hello from 42 to 45 req/s in five-second runs. Idle CPU samples varied too much to establish a saving. The full JerryScript hardware suite had 142 passes, seven failures, and one skip. The failures involved TLS fixture trust, handler deadlines, a 64 KiB response, and CPU timing calibration. The larger test app exhausted QuickJS heap during JWT verification.
+Switching from 1 ms polling to waking the USB task on controller events and queued output moved four-connection JerryScript hello from 42 to 45 req/s in five-second runs. Idle CPU samples varied too much to establish a saving.
+
+### Pico 2 hardware validation
+
+The JerryScript end-to-end suite passed 149 tests with one expected skip on the wired macOS bridge. It exercised inbound HTTP, outbound TCP and TLS, deadline handling, and WebSockets. The test build used an embedded test CA, a local SNTP source, and a two-second handler deadline. See the [hardware suite setup](portable/pico2/AGENTS.md#run-the-full-hardware-suite).
+
+A 64 KiB response built with `String.prototype.repeat()` used to need a second 64 KiB buffer during string creation. JerryScript now writes large repeated strings directly into their final buffer. The Pico 2 also reserves a 176 KiB JerryScript arena, up from 128 KiB. The full suite's minimum reported free C heap was 67 KiB.
+
+QuickJS completed the smaller benchmark app. With the full end-to-end app, it passed 82 tests, failed 66, and skipped two. The first failures were HTTP 500 responses during crypto and JWT tests. Larger HTTP requests and WebSocket tests subsequently failed as well.
 
 ### FRDM-K64F: CPU cost and steady memory
 

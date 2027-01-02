@@ -11,13 +11,15 @@ const SLEEP_MS = 100
 
 export default {
   async fetch(request) {
-    const path = new URL(request.url).pathname
+    const url = new URL(request.url)
+    const path = url.pathname
     if (path === '/__calibrate/cpu') {
       isere.spin(CPU_MS)
     } else if (path === '/__calibrate/alloc') {
       isere.alloc(ALLOC_BYTES)
     } else if (path === '/__calibrate/sleep') {
-      await new Promise((resolve) => setTimeout(resolve, SLEEP_MS))
+      const duration = Number(url.searchParams.get('ms') || SLEEP_MS)
+      await new Promise((resolve) => setTimeout(resolve, duration))
     }
     return new Response('ok\n')
   },

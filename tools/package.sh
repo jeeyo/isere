@@ -41,7 +41,7 @@ EOF
 
 # library <name> <path>...: those paths at the commit isère pins
 library() {
-  local name=$1 commit url changes=none
+  local name=$1 commit url changes=
   shift
   url=$(git config --blob HEAD:.gitmodules "submodule.3rdparty/$name.url")
   commit=$(git ls-files -s "3rdparty/$name" | cut -d' ' -f2)
@@ -52,9 +52,9 @@ library() {
     [ -e "$patch" ] || continue
     patch -s -p1 -d "$STAGE/3rdparty/$name" < "$patch"
     cp "$patch" "$STAGE/3rdparty/$name/"
-    changes="\`$name/$(basename "$patch")\`"
+    changes="${changes:+$changes, }\`$name/$(basename "$patch")\`"
   done
-  echo "| [$name](${url%.git}) | \`$commit\` | $changes |" >> "$STAGE/3rdparty/README.md"
+  echo "| [$name](${url%.git}) | \`$commit\` | ${changes:-none} |" >> "$STAGE/3rdparty/README.md"
 }
 library FreeRTOS LICENSE.md include croutine.c event_groups.c list.c queue.c stream_buffer.c tasks.c timers.c \
   portable/MemMang portable/GCC/ARM_CM4F portable/GCC/ARM_CM33_NTZ/non_secure portable/ThirdParty/GCC/Posix

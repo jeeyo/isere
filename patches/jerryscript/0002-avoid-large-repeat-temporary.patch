@@ -1,0 +1,66 @@
+diff --git a/jerry-core/ecma/base/ecma-helpers-string.c b/jerry-core/ecma/base/ecma-helpers-string.c
+index 449410a..3dfc881 100644
+--- a/jerry-core/ecma/base/ecma-helpers-string.c
++++ b/jerry-core/ecma/base/ecma-helpers-string.c
+@@ -284,6 +284,33 @@ ecma_new_ecma_string_from_utf8_buffer (lit_utf8_size_t length, /**< length of th
+   return (ecma_string_t *) long_string_p;
+ } /* ecma_new_ecma_string_from_utf8_buffer */
+
++/**
++ * Repeat a large string directly into its result buffer.
++ *
++ * @return pointer to the repeated string
++ */
++ecma_string_t *
++ecma_repeat_large_string (ecma_string_t *string_p, /**< string to repeat */
++                          lit_utf8_size_t size, /**< original string size in bytes */
++                          lit_utf8_size_t count) /**< number of repetitions */
++{
++  lit_utf8_size_t total_size = size * count;
++  JERRY_ASSERT (total_size > UINT16_MAX && lit_get_magic_string_ex_count () == 0);
++
++  lit_utf8_byte_t *bytes_p;
++  ecma_string_t *result_p =
++    ecma_new_ecma_string_from_utf8_buffer (ecma_string_get_length (string_p) * count, total_size, &bytes_p);
++
++  ecma_string_to_cesu8_bytes (string_p, bytes_p, size);
++  for (lit_utf8_size_t offset = size; offset < total_size; offset += size)
++  {
++    memcpy (bytes_p + offset, bytes_p, size);
++  }
++
++  result_p->u.hash = lit_utf8_string_calc_hash (bytes_p, total_size);
++  return result_p;
++} /* ecma_repeat_large_string */
++
+ /**
+  * Checks whether a string has a special representation, that is, the string is either a magic string,
+  * an external magic string, or an uint32 number, and creates an ecma string using the special representation,
+diff --git a/jerry-core/ecma/base/ecma-helpers.h b/jerry-core/ecma/base/ecma-helpers.h
+index 0e98ea2..37d66e3 100644
+--- a/jerry-core/ecma/base/ecma-helpers.h
++++ b/jerry-core/ecma/base/ecma-helpers.h
+@@ -337,6 +337,7 @@ bool ecma_compare_ecma_strings_relational (const ecma_string_t *string1_p, const
+ lit_utf8_size_t ecma_string_get_length (const ecma_string_t *string_p);
+ lit_utf8_size_t ecma_string_get_utf8_length (const ecma_string_t *string_p);
+ lit_utf8_size_t ecma_string_get_size (const ecma_string_t *string_p);
++ecma_string_t *ecma_repeat_large_string (ecma_string_t *string_p, lit_utf8_size_t size, lit_utf8_size_t count);
+ lit_utf8_size_t ecma_string_get_utf8_size (const ecma_string_t *string_p);
+ ecma_char_t ecma_string_get_char_at_pos (const ecma_string_t *string_p, lit_utf8_size_t index);
+
+diff --git a/jerry-core/ecma/builtin-objects/ecma-builtin-string-prototype.c b/jerry-core/ecma/builtin-objects/ecma-builtin-string-prototype.c
+index 8616fbf..a3a1f43 100644
+--- a/jerry-core/ecma/builtin-objects/ecma-builtin-string-prototype.c
++++ b/jerry-core/ecma/builtin-objects/ecma-builtin-string-prototype.c
+@@ -1215,6 +1215,11 @@ ecma_builtin_string_prototype_object_repeat (ecma_string_t *original_string_p, /
+
+   lit_utf8_size_t total_size = size * (lit_utf8_size_t) repeat_count;
+
++  if (total_size > UINT16_MAX && lit_get_magic_string_ex_count () == 0)
++  {
++    return ecma_make_string_value (ecma_repeat_large_string (original_string_p, size, (lit_utf8_size_t) repeat_count));
++  }
++
+   JMEM_DEFINE_LOCAL_ARRAY (str_buffer, total_size, lit_utf8_byte_t);
+
+   ecma_string_to_cesu8_bytes (original_string_p, str_buffer, size);

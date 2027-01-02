@@ -24,6 +24,7 @@
 #   OPENOCD          openocd to use (default: the one on PATH)
 #   HIL_SERIAL       the board's UART device (default: the only /dev/cu.usbmodem*)
 #   BOARD_HOST       board address (frdm-k64f: read from the UART)
+#   ISERE_TEST_TLS_DIR  existing TLS fixture directory; embeds its ca.pem
 #   BOARD_PORT       board HTTP port (default 8080)
 #   HIL_RESULTS_DIR  where results go (default <repo>/hil-results)
 #
@@ -104,10 +105,12 @@ do_preflight() {
 }
 
 do_build() {
+  local ca_file=""
+  if [ -n "${ISERE_TEST_TLS_DIR:-}" ]; then ca_file="$ISERE_TEST_TLS_DIR/ca.pem"; fi
   mkdir -p "$BUILD_DIR"
   ( cd "$BUILD_DIR" \
     && cmake "$REPO" -DISERE_BOARD="$BOARD" -DISERE_JS_ENGINE="$ENGINE" -DISERE_BUILD_ID="$BUILD_ID" \
-       -DISERE_APP_DIRS="$REPO/examples/jwks/app;$REPO/tests/e2e/app" \
+       -DISERE_APP_DIRS="$REPO/examples/jwks/app;$REPO/tests/e2e/app" -DISERE_APP_CA_FILE="$ca_file" \
        -DISERE_BOARD_ENV="ISERE_HANDLER_TIMEOUT_MS=1000" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     && make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" ) > "$RESULTS/build.log" 2>&1
 }

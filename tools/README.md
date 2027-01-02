@@ -129,6 +129,8 @@ ISERE_BUILD_DIR=build-linux-quickjs node --test --test-concurrency=1 'tests/e2e/
 ISERE_URL=http://<board ip>:8080 node --test --test-concurrency=1 'tests/e2e/*.test.mjs'   # a running board
 ```
 
+For outbound socket tests on hardware, set `ISERE_TEST_HOST` to a host address the board can reach. For TLS cases, generate a reusable fixture and set `ISERE_TEST_TLS_DIR` before building the firmware. The [Pico 2 hardware suite guide](../portable/pico2/AGENTS.md#run-the-full-hardware-suite) shows how to create it. `tools/hil.sh` embeds `ca.pem` from that directory when it builds the firmware.
+
 Against the Linux build, each file starts its own `isere` on port 8080 (override it with `ISERE_PORT`) and stops it with SIGINT; a non-zero exit fails the file. Set `ISERE_VALGRIND=0` to skip valgrind.
 
 ## `tools/linux.sh`

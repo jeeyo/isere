@@ -52,7 +52,7 @@ The full list of API is in [`AGENTS.md`](AGENTS.md).
 
 - [x] Linux simulator
 - [x] NXP FRDM-K64F: Cortex-M4F at 120 MHz, 256 KB SRAM, Ethernet
-- [ ] Raspberry Pi Pico 2: RP2350 Cortex-M33, 520 KB SRAM, USB CDC-NCM. DHCP, HTTP, and benchmarks verified through a wired macOS bridge. Seven tests failed in the full JerryScript hardware suite. [Hardware suite results](BENCHMARK.md#pico-2-waking-usb-on-demand).
+- [x] Raspberry Pi Pico 2: RP2350 Cortex-M33, 520 KB SRAM, USB CDC-NCM. The full JerryScript suite and benchmarks passed on a wired macOS bridge. [Hardware suite results](BENCHMARK.md#pico-2-hardware-validation).
 - [ ] ST NUCLEO-H5E5ZJ: Cortex-M33 at 250 MHz, 1.5 MB SRAM, Ethernet
 
 The checkmark marks completed validation. Hardware ports earn it by passing the full test suite and benchmark on the board. [Port validation guide](PORTING.md#validating-a-port)

@@ -25,7 +25,8 @@ set(ISERE_BOARD_LACKS OTEL NODES RAFT STORAGE)
 set(ISERE_BOARD_SUPPORT_DIR "${ISERE_DIR}/portable/common")
 set(PICO2_UART_TELEMETRY "${DEBUG}")
 set(ISERE_BOARD_ENV "" CACHE STRING "Environment variables set at boot")
-set(JERRY_GLOBAL_HEAP_SIZE "(128)" CACHE STRING "")
+# Leave room for a 64 KiB response string beside the resident app and prelude.
+set(JERRY_GLOBAL_HEAP_SIZE "(176)" CACHE STRING "")
 set(ISERE_JS_STACK_KB 16)
 
 # Use QuickJS's single-threaded build with newlib on the RP2350.
