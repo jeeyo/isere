@@ -35,7 +35,7 @@ With UART telemetry enabled, the port runs at 115200 8N1. Look for `isere: USB E
 
 ## UART output
 
-Build with `-DISERE_UART_TELEMETRY=ON` for [JSON Lines on UART](UART.md), including boot, network, application, and runtime logs plus request, cron, and device samples. Standard firmware leaves the UART stream off and serves HTTP metrics.
+Build with `-DDEBUG=ON` for [JSON Lines on UART](UART.md), including boot, network, application, and runtime logs plus request, cron, and device samples. Standard firmware leaves the UART stream off and serves HTTP metrics.
 
 ## Attach to an existing LAN
 

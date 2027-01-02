@@ -13,7 +13,7 @@ list(APPEND ISERE_CORE_SOURCES
   ${FREERTOS_DIR}/portable/MemMang/heap_3.c
   ${LWIP_DIR}/contrib/ports/freertos/sys_arch.c
 )
-if(ISERE_UART_TELEMETRY)
+if(PICO2_UART_TELEMETRY)
   list(APPEND ISERE_CORE_SOURCES ${PICO2_DIR}/src/uart_records.c)
 endif()
 if(ISERE_JS_ENGINE STREQUAL quickjs)

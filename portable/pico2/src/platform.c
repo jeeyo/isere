@@ -12,7 +12,7 @@
 
 #include "app.h"
 #include "board_env.h"
-#if ISERE_UART_TELEMETRY
+#if PICO2_UART_TELEMETRY
 #include "pico/stdio_uart.h"
 #include "uart_records.h"
 #endif
@@ -26,7 +26,7 @@ static size_t watched_stack_bytes;
 
 void platform_init(void)
 {
-#if ISERE_UART_TELEMETRY
+#if PICO2_UART_TELEMETRY
   stdio_uart_init();
   isere_uart_records_init();
 #endif
@@ -47,7 +47,7 @@ void platform_init(void)
   }
 
   // Use the UART switch for the serial stream while keeping HTTP metrics independent.
-  setenv("ISERE_NDJSON", ISERE_UART_TELEMETRY ? "1" : "0", 1);
+  setenv("ISERE_NDJSON", PICO2_UART_TELEMETRY ? "1" : "0", 1);
 
   printf("\nisere: Pico 2, %lu MHz, build %s, heap %u bytes\n",
          (unsigned long)(pico2_sys_hz / 1000000), isere_build_id, (unsigned)platform_heap_size());

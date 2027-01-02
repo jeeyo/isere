@@ -1,6 +1,6 @@
 # Pico 2 UART export
 
-Build Pico 2 firmware with `-DISERE_UART_TELEMETRY=ON` to emit logs and metric samples as JSON Lines on UART0 at **115200 baud, 8N1**. Each complete line is one UTF-8 JSON object. The [board guide](AGENTS.md) shows how to connect the Pico 2 to a debug probe.
+Build Pico 2 firmware with `-DDEBUG=ON` to emit logs and metric samples as JSON Lines on UART0 at **115200 baud, 8N1**. This flag also builds the isère core without compiler optimization. Each complete line is one UTF-8 JSON object. The [board guide](AGENTS.md) shows how to connect the Pico 2 to a debug probe.
 
 | Field | Meaning |
 | --- | --- |
